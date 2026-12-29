@@ -100,7 +100,7 @@ def update_book(
         if idea.company not in followed
     ]
     days = [day for c in known.values() for listing in c.listings for day in listing.prices]
-    return IdeaBook(today, max(days), search.steps, search.ideas, (*tracked, *fresh))
+    return IdeaBook(today, max(days), search.steps, search.ideas, (*tracked, *fresh), search.bets)
 
 
 def find_stop(stopped_on: date | None, books: Iterable[IdeaBook], today: date) -> date | None:

@@ -11,18 +11,34 @@ from typing import NamedTuple
 
 from shared.table_cells import find_habits, month_number, simple_text
 
-_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+# « 2026-12-03 », « 2026/12/3 », « 2026. 12. 03. » et « 20261203 ».
+_YEAR_FIRST = re.compile(r"(\d{4})([-/.]) ?(\d{1,2})\2 ?(\d{1,2})\.?")
+_ALL_DIGITS = re.compile(r"(20\d{2})(\d{2})(\d{2})")
 _NUMBERS = re.compile(r"(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{4}|\d{2}))?\.?")
 _DAY_THEN_MONTH = re.compile(r"(\d{1,2})(?:er|st|nd|rd|th)? ([a-z]{3,9})(?: (\d{4}|\d{2}))?")
 _MONTH_THEN_DAY = re.compile(r"([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)?(?: (\d{4}))?")
 # Les mêmes au milieu d'une phrase, et entières.
-_ISO_INSIDE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
+_YEAR_FIRST_INSIDE = re.compile(r"(?<![\d/.\-])(\d{4})([-/.]) ?(\d{1,2})\2 ?(\d{1,2})(?!\d)")
 _NUMBERS_INSIDE = re.compile(r"(?<![\d/.\-])(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|\d{2})(?![\d/\-])")
-_DAY_THEN_MONTH_INSIDE = re.compile(r"\b(\d{1,2})(?:er|st|nd|rd|th)? ([a-z]{3,9}) (\d{4})\b")
+_DAY_THEN_MONTH_INSIDE = re.compile(r"\b(\d{1,2})(?:er|st|nd|rd|th)? ([a-z]{3,9}) (\d{4}|\d{2})\b")
 _MONTH_THEN_DAY_INSIDE = re.compile(r"\b([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)? (\d{4})\b")
 # « 12/2026 » et « décembre 2026 ».
 _MONTH_INSIDE = re.compile(r"(?<![\d/.\-])(\d{1,2})[/.\-](\d{4})(?!\d)")
 _WRITTEN_MONTH_INSIDE = re.compile(r"\b([a-z]{3,9}) (\d{4})\b")
+# « 28 déc 14:30 » n'est pas en 2014.
+_HOUR = re.compile(r"\b\d{1,2} ?[:hH] ?\d{2}\b")
+# Devant une date, en français, anglais, allemand, espagnol, italien, portugais et néerlandais.
+_WEEKDAYS = frozenset(
+    """
+    lundi mardi mercredi jeudi vendredi samedi dimanche lun mar mer jeu ven sam dim
+    monday tuesday wednesday thursday friday saturday sunday mon tue tues wed thu thur thurs fri sat
+    sun montag dienstag mittwoch donnerstag freitag samstag sonnabend sonntag mo di mi do fr sa so
+    lunes martes miercoles jueves viernes sabado domingo mie jue vie sab dom
+    lunedi martedi mercoledi giovedi venerdi domenica gio
+    segunda terca quarta quinta sexta seg ter qua qui sex
+    maandag dinsdag woensdag donderdag vrijdag zaterdag zondag ma wo vr za zo
+    """.split()
+)
 
 _CENTURY = 2000
 _LEAP_YEAR = 2024
@@ -66,9 +82,9 @@ def is_day(text: str) -> bool:
     """Vrai si le texte n'est qu'une date, avec ou sans année.
 
     Args:
-        text: Une cellule.
+        text: Une cellule. Un jour de la semaine peut précéder la date, et une étoile la suivre.
     """
-    return any(_read(text, month_first) is not None for month_first in (False, True))
+    return _is_date(_bare(text))
 
 
 def add_years(rows: Sequence[Sequence[str]], others: Sequence[str], today: date) -> list[list[str]]:
@@ -85,6 +101,7 @@ def add_years(rows: Sequence[Sequence[str]], others: Sequence[str], today: date)
         others: Le reste du relevé, sans les libellés.
         today: Date du jour.
     """
+    rows = [[_bare(text) for text in row] for row in rows]
     order = _is_month_first([text for row in rows for text in row], others)
     readings = [_reading(rows, others, today, one) for one in (False, True) if order in (one, None)]
     if order is None:
@@ -94,6 +111,17 @@ def add_years(rows: Sequence[Sequence[str]], others: Sequence[str], today: date)
             return _undecided(rows, readings, _reading(rows, others, today, None))
         readings = inside
     return _completed(rows, readings[0])
+
+
+def _bare(text: str) -> str:
+    """« jeu. 03/12* » devient « 03/12 ». « Mar 3 », lui, est le 3 mars."""
+    text = text.strip("* ")
+    first, _, rest = text.partition(" ")
+    return rest if simple_text(first) in _WEEKDAYS and not _is_date(text) else text
+
+
+def _is_date(text: str) -> bool:
+    return any(_read(text, month_first) is not None for month_first in (False, True))
 
 
 class _Reading(NamedTuple):
@@ -127,7 +155,7 @@ def _undecided(
 
 def _with_year(text: str, day_first: str, month_first: str) -> str:
     found = _NUMBERS.fullmatch(text)
-    one, other = _ISO.fullmatch(day_first), _ISO.fullmatch(month_first)
+    one, other = _YEAR_FIRST.fullmatch(day_first), _YEAR_FIRST.fullmatch(month_first)
     if not (found and one and other) or found[3] or one[1] != other[1]:
         return text
     return f"{text.rstrip('.')}{text[found.end(1)]}{one[1]}"
@@ -175,7 +203,9 @@ def _read(text: str, month_first: bool | None) -> _Day | None:
     « 03/05 » est le 3 mai ou le 5 mars : si rien ne le dit (`month_first` vaut `None`), on ne
     devine pas.
     """
-    if found := _ISO.fullmatch(text):
+    if found := _YEAR_FIRST.fullmatch(text):
+        return _day(found[1], int(found[3]), found[4])
+    if found := _ALL_DIGITS.fullmatch(text):
         return _day(found[1], int(found[2]), found[3])
     if found := _NUMBERS.fullmatch(text):
         if month_first is None:
@@ -192,8 +222,8 @@ def _read(text: str, month_first: bool | None) -> _Day | None:
 
 def _whole_days(text: str, month_first: bool) -> Iterator[date]:
     """Les dates complètes d'une phrase. Un mois seul vaut son premier et son dernier jour."""
-    plain = simple_text(text)
-    days = [_day(found[1], int(found[2]), found[3]) for found in _ISO_INSIDE.finditer(text)]
+    plain = simple_text(_HOUR.sub(" ", text))
+    days = [_day(found[1], int(found[3]), found[4]) for found in _YEAR_FIRST_INSIDE.finditer(text)]
     for found in _NUMBERS_INSIDE.finditer(text):
         month, day = (found[1], found[2]) if month_first else (found[2], found[1])
         days.append(_day(found[3], int(month), day))

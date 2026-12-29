@@ -547,6 +547,8 @@ class FinanceControls(ModuleControls, Protocol):
     def count_alike(self, key: str, category: str) -> int:
         """Nombre d'opérations qui prendraient cette catégorie si elle valait pour le marchand.
 
+        0 si ce choix n'apprend rien : il ne vaudra que pour elle.
+
         Args:
             key: Numéro de l'opération choisie.
             category: Catégorie choisie.
@@ -693,8 +695,8 @@ class FinanceControls(ModuleControls, Protocol):
             account: Numéro du compte où l'enregistrer, vide pour un nouveau.
 
         Returns:
-            Pour chacune : « new », « saved » (déjà enregistrée), « maybe » (à vérifier) ou
-            « refused » (déjà écartée par la personne).
+            Pour chacune : « new », « saved » (déjà enregistrée), « maybe » ou « changed »
+            (à vérifier), « refused » (déjà écartée par la personne).
         """
         ...
 

@@ -23,14 +23,18 @@ _DONE = (
     r"|confirm\w*|bestatigt|bevestigd|processed|procesad\w*|processad\w*|verarbeitet|traitee?s?"
     r"|abgeschlossen|erledigt|afgerond|voltooid|received|recue?s?|sent|envoye\w*|enviad\w*"
     r"|inviat\w*|issued|done|ok|closed|finished|finali[sz]\w*|concluid\w*|efetivad\w*|liquidad\w*"
-    r"|debitee?s?|creditee?s?|debited|credited|genomford|gennemfort|gjennomfort|tamamlandi)"
+    r"|debitee?s?|creditee?s?|debited|credited|genomford|gennemfort|gjennomfort|tamamlandi"
+    r"|slutfor[dt]|fullfort|zakonczon\w*|dokoncen\w*|befejez\w*|efectuat\w*|izvrsen\w*"
+    r"|izveden\w*|ivykd\w*|izpildit\w*)"
 )
 _NOT = r"(?:non|not|no|nicht|niet|ikke|inte|ej|nie|pas|nao|ne|nu|ei)"
 # En attente, bloquée, refusée, annulée, ou rendue avant d'être passée.
 _NOT_DONE = (
     r"(?:pending|awaiting|attente|a venir|en cours|en traitement|vorgemerkt|ausstehend|offen"
     r"|pendiente|pendente|attesa|auth?ori[sz]\w*|(?:on )?hold|held|scheduled|processing|openstaand"
-    r"|ootel|venter|afventer|odotta\w*|oczekuj\w*|cekajic\w*|beklemede|initiated|in progress"
+    r"|ootel|venter|afventer|odotta\w*|oczekuj\w*|ceka(?:jic\w*|nju)?|beklemede|initiated"
+    r"|bekliyor|w toku|cakajuc\w*|fuggoben|asteptare|vantande|obdelavi|laukiama|gaida"
+    r"|afwachting|in progress"
     r"|in transit|in behandeling|in bearbeitung|in elaborazione|in corso|en proceso|w realizacji"
     r"|em processamento|da contabilizzare|under behandling|suspen\w*|sospes\w*"
     r"|(?:ge)?re[sz]er[vw]\w*|vara(?:us|ttu)|broneeri\w*|(?:ge)?blo(?:ck|kk?|qu|ccat)\w*|gesperrt"
@@ -38,7 +42,8 @@ _NOT_DONE = (
     r"|nierozliczon\w*|nezauctovan\w*|void\w*|ann?ul\w*|cancel\w*|storn\w*|iptal|rechaz\w*"
     r"|recusad\w*|rejet\w*|reject\w*|refus\w*|rifiut\w*|declin\w*|denied|failed|echou\w*|echec"
     r"|abgelehnt|geweigerd|a[vf]vis\w*|odrzucon\w*|revert\w*|returned|retourne\w*|devuelt\w*"
-    r"|devolvid\w*|zuruckge\w*|expired)"
+    r"|devolvid\w*|zuruckge\w*|expired|cofniet\w*|zamitnut\w*|elutasit\w*|respins\w*"
+    r"|kanseller\w*|avbrut\w*|odbijen\w*|geri alindi|tagasi lukatud)"
 )
 _SAYS_DONE = re.compile(rf"\b{_DONE}\b")
 _SAYS_NOT_DONE = re.compile(rf"\b(?:{_NOT_DONE}|{_NOT} {_DONE})\b")

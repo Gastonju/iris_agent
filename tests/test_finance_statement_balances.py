@@ -26,6 +26,30 @@ def _closing(part: StatementPart) -> tuple[str, str] | None:
     return None if part.closing is None else (str(part.closing), str(part.closing_day))
 
 
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [
+        ("Počáteční stav účtu k 01.12.2026", "Koncový stav účtu k 28.12.2026"),
+        ("Počiatočný zostatok", "Konečný zostatok"),
+        ("Početno stanje", "Završno stanje"),
+        ("Začetno stanje", "Končno stanje"),
+        ("Sold inițial", "Sold final"),
+        ("Açılış bakiyesi", "Kapanış bakiyesi"),
+        ("Açılış bakiyesi", "Bakiye"),
+        ("Saldo początkowe", "Saldo końcowe"),
+        ("Nyitó egyenleg", "Záró egyenleg"),
+    ],
+)
+def test_both_balances_are_known_in_many_languages(opening: str, closing: str) -> None:
+    above = f"{opening}: 100,00\n{closing}: 1295,90\n\n{_TABLE}"
+    lines = _OPERATIONS.replace("\n", ";\n")
+    ends = (f"01/12/2026;{opening};;100,00", f"28/12/2026;{closing};;1295,90")
+    inside = "\n".join(["Date;Libellé;Montant;Solde", ends[0], f"{lines};", ends[1]])
+    for text in (above, inside):
+        part = only_part(text)
+        assert (labels(part), part.check, part.closing) == (_LABELS, _RIGHT, Decimal("1295.90"))
+
+
 # ─── Un solde qui n'est pas celui du compte ───────────────────────────────────
 
 

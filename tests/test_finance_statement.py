@@ -548,6 +548,42 @@ def test_a_currency_or_the_rest_of_the_file_settles_it(text: str, amounts: str) 
 
 
 @pytest.mark.parametrize(
+    "others",
+    [("1850.00", "-4.10"), ("1,850.00", "-4.10"), ("1850", "-4.1")],
+)
+def test_thousandths_among_cents_are_not_sure(others: tuple[str, str]) -> None:
+    """« 1.650 » : sans doute mille six cent cinquante, dans un fichier fait à la main."""
+    salary, bread = others
+    part = _only_part(
+        f"Date;Libellé;Montant\n03/12/2026;SALAIRE;{salary}\n14/12/2026;LOYER;-1.650\n"
+        f"24/12/2026;PAIN;{bread}"
+    )
+    assert _amounts(part)[1] == "-1.650"
+    assert _doubts(part) == [(), (LineDoubt.TWO_READINGS,), ()]
+
+
+@pytest.mark.parametrize(
+    ("title", "salary"),
+    [("Montant (KWD)", "1850.00"), ("Montant", "1850.000"), ("Montant", "0.500")]
+    + [("Montant", "0.000")],
+)
+def test_thousandths_are_sure_where_they_are_usual(title: str, salary: str) -> None:
+    part = _only_part(
+        f"Date;Libellé;{title}\n03/12/2026;SALAIRE;+{salary}\n14/12/2026;LOYER;-1.650\n"
+        "24/12/2026;PAIN;-4.10"
+    )
+    assert (_amounts(part)[1], _doubts(part)) == ("-1.650", [(), (), ()])
+    # « 1 850,000 » le prouve aussi pour la colonne d'à côté.
+    part = _only_part("""
+        Date;Libellé;Débit;Crédit
+        03/12/2026;SALAIRE;;1 850,000
+        14/12/2026;LOYER;650,000;
+        24/12/2026;PAIN;4,100;
+    """)
+    assert (_amounts(part)[1], _doubts(part)) == ("-650.000", [(), (), ()])
+
+
+@pytest.mark.parametrize(
     ("written", "doubts"),
     [
         ("0,50", (LineDoubt.NO_SIGN,)),
@@ -787,6 +823,30 @@ def test_balances_say_if_fees_are_already_counted() -> None:
     """)
     assert _amounts(part) == ["100.00", "-51.00", "-21.00"]
     assert part.check is _RIGHT and not any(_doubts(part))
+
+
+def test_balances_say_it_for_sums_without_a_sign_too() -> None:
+    part = _only_part("""
+        Date;Libellé;Montant;Frais;Solde
+        03/12/2026;SALAIRE;100,00;0,00;100,00
+        04/12/2026;RETRAIT;51,00;1,00;49,00
+        05/12/2026;RETRAIT;21,00;1,00;28,00
+    """)
+    assert _amounts(part)[1:] == ["-51.00", "-21.00"]
+    assert part.check is _RIGHT
+
+
+@pytest.mark.parametrize("written", ["", "49,00"])
+def test_a_balance_written_once_a_day_says_it_too(written: str) -> None:
+    """Rien sur les autres lignes du jour, ou bien le solde du soir répété partout."""
+    part = _only_part(f"""
+        Date;Libellé;Montant;Frais;Solde
+        03/12/2026;SALAIRE;100,00;0,00;100,00
+        04/12/2026;RETRAIT;-41,00;1,00;{written}
+        04/12/2026;CAFE;-10,00;0,00;49,00
+        05/12/2026;PAIN;-21,00;0,00;28,00
+    """)
+    assert (_amounts(part)[1], part.check) == ("-41.00", _RIGHT)
 
 
 def test_fees_that_nothing_explains_are_doubtful() -> None:

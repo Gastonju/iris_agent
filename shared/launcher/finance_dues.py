@@ -9,6 +9,7 @@ from decimal import Decimal
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QWidget
 
+from shared.clean_text import one_line
 from shared.i18n import long_date, tr
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.dashboard import Figure, make_chart_card, make_figure_card, make_row
@@ -321,7 +322,7 @@ class DueForm(FinanceForm):
         self._currency = currency
 
     def _save(self) -> None:
-        name, text = self._name.text().strip(), self._amount.text().strip()
+        name, text = one_line(self._name.text(), LONGEST_NAME), self._amount.text().strip()
         amount = typed_amount(text)
         if not name:
             self._say(tr(NO_NAME))

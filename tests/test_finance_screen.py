@@ -52,12 +52,12 @@ from shared.launcher import (
 )
 from shared.launcher.charts import Columns, Donut, Sparkline
 from shared.launcher.finance_dues import DueForm
-from shared.launcher.finance_page import ROWS_SHOWN, PagedList, typed_amount
+from shared.launcher.finance_page import PagedList, typed_amount
 from shared.launcher.finance_screen import FinanceScreen, build_due_card, finance_tile
 from shared.launcher.finance_words import TABS
 from shared.launcher.holdings_form import REFUSED
 from shared.launcher.todo_page import DateButton
-from shared.launcher.widgets import ToggleSwitch
+from shared.launcher.widgets import Card, ToggleSwitch
 from shared.module_status import ModuleStatus
 from shared.table_file import SUFFIXES, FileProblem
 from shared.ui_theme.theme import THEMES, theme_manager
@@ -68,8 +68,10 @@ from tests._finance_screen import (
     DOLLARS,
     NOVEMBER,
     OCTOBER,
+    FakeConnection,
     FakeFinance,
     button_texts,
+    connected,
     found,
     full_year,
     line,
@@ -175,6 +177,7 @@ class TestStates:
         assert "Rien n'est effacé." in said and "1 018,00 €" not in said and not _tabs(screen)
         _press(shown_button(screen, "Repartir de zéro"))
         assert questions.titles == ["Repartir de zéro ?"] and finance.asked == []
+        assert "importer tes relevés à nouveau" in questions.texts[0]
         questions.answer, finance.refuses = True, True
         _press(shown_button(screen, "Repartir de zéro"))
         assert REFUSED in shown_text(screen)
@@ -188,8 +191,9 @@ class TestStates:
         said = shown_text(screen)
         for text in (
             "Vois où part ton argent",
-            "ouvre ton compte, puis télécharge la liste de tes opérations",
-            "Tout reste sur ton PC, chiffré.",
+            "cherche « Télécharger » ou « Exporter »",
+            "Tout reste sur ton PC, dans un fichier que seul Iris peut lire.",
+            "Iris ne te demande jamais l'accès à ta banque.",
         ):
             assert text in said, text
         # Un seul bouton pour importer : celui de l'accueil.
@@ -212,7 +216,8 @@ class TestStates:
         for title in TABS:
             shown_button(screen, title).click()
             is_welcome = "Vois où part ton argent" in shown_text(screen)
-            assert is_welcome == (title != "Échéances"), title
+            # « Comptes » s'ouvre aussi : sans compte, il reste parfois des données à effacer.
+            assert is_welcome == (title not in ("Échéances", "Comptes")), title
 
 
 # ─── L'en-tête et les onglets ─────────────────────────────────────────────────
@@ -283,7 +288,7 @@ class TestTabs:
         screen = open_screen(finance)
         proofs = {
             "Vue d'ensemble": "Où part ton argent",
-            "Opérations": "9 opérations · Total",
+            "Opérations": "9 opérations · Argent entré",
             "Budget": "Budget de chaque mois",
             "Échéances": "Les prochains paiements",
             "Comptes": "Tes comptes",
@@ -336,6 +341,9 @@ class TestTabs:
             _press(button)
         else:
             pick(screen, button.accessibleName(), "Divers")
+            settle()
+            assert area.verticalScrollBar().value() == before
+            _press(shown_button(screen, "Seulement celle-ci"))
         settle()
         assert len(finance.asked) == 1 and area.verticalScrollBar().value() == before
         area.close()
@@ -610,7 +618,7 @@ class TestSpending:
         said = shown_text(screen)
         assert "MARCHAND 3" in said and "MARCHAND 2" not in said and "et 2 de plus" in said
         _press(named(screen, QPushButton, "Tout voir : Opérations"))
-        assert "8 opérations · Total : −171,00 €" in shown_text(screen)
+        assert "8 opérations · Argent entré moins argent sorti : −171,00 €" in shown_text(screen)
         assert named(screen, QPushButton, "Catégorie").text().startswith("À classer")
 
     def test_the_last_statement_can_be_undone(self, questions: Questions) -> None:
@@ -666,7 +674,8 @@ class TestOperations:
     def test_the_latest_first_under_its_day(self) -> None:
         said = shown_text(open_screen(two_months(), "Opérations"))
         # 2 000 − 650 − 200 + 2 000 − 650 − 118 − 100 − 90 − 60.
-        assert "9 opérations · Total : +2 132,00 €\n20 décembre 2026\nQUINCAILLERIE BONVIS" in said
+        total = "9 opérations · Argent entré moins argent sorti : +2 132,00 €"
+        assert f"{total}\n20 décembre 2026\nQUINCAILLERIE BONVIS" in said
         # Deux opérations le même jour : la date n'est écrite qu'une fois.
         assert said.count("15 décembre 2026") == 1
         assert "SALAIRE DECEMBRE\nCompte courant\n+2 000,00 €" in said
@@ -678,11 +687,11 @@ class TestOperations:
         )
         screen = open_screen(finance, "Opérations")
         pick(screen, "Mois", "Novembre 2026")
-        assert "3 opérations · Total : +1 150,00 €" in shown_text(screen)
+        assert "3 opérations · Argent entré moins argent sorti : +1 150,00 €" in shown_text(screen)
         pick(screen, "Catégorie", "Courses")
-        assert "1 opération · Total : −200,00 €" in shown_text(screen)
+        assert "1 opération · Argent entré moins argent sorti : −200,00 €" in shown_text(screen)
         pick(screen, "Mois", "Tous les mois")
-        assert "3 opérations · Total : −418,00 €" in shown_text(screen)
+        assert "3 opérations · Argent entré moins argent sorti : −418,00 €" in shown_text(screen)
         pick(screen, "Catégorie", "Toutes les catégories")
         pick(screen, "Compte", "Livret")
         assert _labels(screen) == ["INTERETS"]
@@ -717,16 +726,16 @@ class TestOperations:
         assert field.text() == "loy"
 
     def test_a_long_list_comes_by_packets(self) -> None:
-        screen = open_screen(_many(120), "Opérations")
-        assert "120 opérations" in shown_text(screen) and len(_labels(screen)) == ROWS_SHOWN
-        _press(shown_button(screen, "Afficher la suite (70)"))
-        assert len(_labels(screen)) == 100
-        _press(shown_button(screen, "Afficher la suite (20)"))
-        assert _labels(screen) == [f"ACHAT {rank}" for rank in range(120)]
-        assert not any("Afficher la suite" in text for text in button_texts(screen))
+        screen = open_screen(_many(50), "Opérations")
+        assert "50 opérations" in shown_text(screen) and len(_labels(screen)) == 20
+        _press(shown_button(screen, "Voir plus (30)"))
+        assert len(_labels(screen)) == 40
+        _press(shown_button(screen, "Voir plus (10)"))
+        assert _labels(screen) == [f"ACHAT {rank}" for rank in range(50)]
+        assert not any("Voir plus" in text for text in button_texts(screen))
         # Un autre filtre montre à nouveau le premier paquet.
         pick(screen, "Catégorie", "À classer")
-        assert len(_labels(screen)) == ROWS_SHOWN
+        assert len(_labels(screen)) == 20
 
     def test_only_the_lines_that_change_are_made_again(self) -> None:
         finance = two_months()
@@ -783,21 +792,36 @@ class TestOperations:
         sent_back = "2026-12-09-CARTE ZORGLUB--45.00"
         assert finance.asked[-1] == ("choose_category", sent_back, "income", False)
 
-    def test_an_operation_alone_is_sorted_at_once(self) -> None:
-        finance = FakeFinance(
-            [
-                line(date(2026, 12, 2), "PISCINE", "-4.00"),
-                line(date(2026, 12, 1), "BOUQUINISTE", "-6.00", "other"),
-            ]
-        )
+    def test_an_operation_alone_to_sort_is_sorted_at_once(self) -> None:
+        finance = FakeFinance([line(date(2026, 12, 2), "PISCINE", "-4.00")])
         screen = open_screen(finance, "Opérations")
         pick(screen, "Catégorie de PISCINE", "Santé")
+        # Le choix vaut aussi pour les suivantes, comme dans la vue d'ensemble.
+        key = "2026-12-02-PISCINE--4.00"
+        assert finance.asked == [("choose_category", key, "health", True)]
+
+    @pytest.mark.parametrize(
+        ("answer", "for_all"), [("Celle-ci et les suivantes", True), ("Seulement celle-ci", False)]
+    )
+    def test_correcting_an_operation_alone_asks_how_far_it_goes(
+        self, answer: str, for_all: bool
+    ) -> None:
+        """Iris l'avait déjà classée : sans question, il oublierait la correction en silence."""
+        finance = FakeFinance([line(date(2026, 12, 1), "BOUQUINISTE", "-6.00", "other")])
+        screen = open_screen(finance, "Opérations")
         pick(screen, "Catégorie de BOUQUINISTE", "Études")
-        assert finance.asked == [
-            # Encore à classer : le choix vaut aussi pour les suivantes, comme en vue d'ensemble.
-            ("choose_category", "2026-12-02-PISCINE--4.00", "health", True),
-            ("choose_category", "2026-12-01-BOUQUINISTE--6.00", "education", False),
-        ]
+        assert "Ranger dans « Études » :" in shown_text(screen) and finance.asked == []
+        _press(shown_button(screen, answer))
+        key = "2026-12-01-BOUQUINISTE--6.00"
+        assert finance.asked == [("choose_category", key, "education", for_all)]
+
+    def test_a_label_that_names_nobody_promises_nothing(self) -> None:
+        cheque = line(date(2026, 12, 1), "CHEQUE 0012", "-6.00", "other", merchant="")
+        finance = FakeFinance([cheque])
+        screen = open_screen(finance, "Opérations")
+        pick(screen, "Catégorie de CHEQUE 0012", "Santé")
+        assert finance.asked == [("choose_category", cheque.key, "health", False)]
+        assert named(screen, QPushButton, "Catégorie de CHEQUE 0012").text().startswith("Santé")
 
     def test_a_refused_choice_is_said_and_not_shown(self) -> None:
         finance = FakeFinance([line(date(2026, 12, 2), "PISCINE", "-4.00")])
@@ -813,10 +837,13 @@ class TestOperations:
         _press(named(screen, QPushButton, "Effacer QUINCAILLERIE BONVIS"))
         assert questions.titles == ["Effacer cette opération ?"] and finance.asked == []
         assert _plain(questions.texts[0]).startswith("QUINCAILLERIE BONVIS, −60,00 €.")
+        # Elle n'est pas vraiment effacée : sans elle, le prochain relevé la redonnerait.
+        assert "Pour la reconnaître, il la garde sur ce PC" in questions.texts[0]
         questions.answer = True
         _press(named(screen, QPushButton, "Effacer QUINCAILLERIE BONVIS"))
         assert finance.asked == [("remove_operation", "2026-12-20-QUINCAILLERIE BONVIS--60.00")]
-        assert "8 opérations · Total : +2 192,00 €\n15 décembre 2026" in shown_text(screen)
+        total = "8 opérations · Argent entré moins argent sorti : +2 192,00 €"
+        assert f"{total}\n15 décembre 2026" in shown_text(screen)
 
     def test_an_operation_without_a_label_is_still_named(self, questions: Questions) -> None:
         nameless = [line(date(2026, 12, day), "", f"-{day}.00") for day in (2, 3)]
@@ -875,12 +902,11 @@ class TestBudget:
         screen = open_screen(two_months(budgets={"groceries": "200", "housing": "700"}), "Budget")
         said = shown_text(screen)
         for text in (
-            "Décembre 2026",
+            # Le chiffre qui sert, d'abord.
+            "Décembre 2026\nReste du budget\n32,00 €\nDépensé sur ces budgets\n868,00 €",
             "Total des budgets\n900,00 €",
-            "Dépensé sur ces budgets\n868,00 €",
-            "Reste\n32,00 €",
-            "Courses\ndépassé de 18,00 €\n218,00 €",
-            "Logement\nreste 50,00 €\n650,00 €",
+            "Courses\ndépassé de 18,00 €\n218,00 €\n€",
+            "Logement\nreste 50,00 €\n650,00 €\n€",
         ):
             assert text in said, text
         fields = [field for field in screen.findChildren(QLineEdit) if field.isVisibleTo(screen)]
@@ -889,9 +915,28 @@ class TestBudget:
         ]
         assert [field.text() for field in fields if field.text()] == ["200", "700"]
 
-    def test_a_total_exceeded_is_not_a_negative_rest(self) -> None:
-        said = shown_text(open_screen(two_months(), "Budget"))
-        assert "Dépensé sur ces budgets\n218,00 €\nDépassement\n18,00 €" in said
+    @pytest.mark.parametrize("theme", sorted(THEMES))
+    def test_a_total_exceeded_is_red_and_not_a_negative_rest(self, theme: str) -> None:
+        screen = FinanceScreen(THEMES[theme], two_months(), lambda: None)
+        shown_button(screen, "Budget").click()
+        said = shown_text(screen)
+        assert "Dépassement\n18,00 €\nDépensé sur ces budgets\n218,00 €" in said
+        assert "Reste du budget" not in said
+        full = [
+            card for card in screen.findChildren(Card) if THEMES[theme].red in card.styleSheet()
+        ]
+        assert [shown_text(card) for card in full] == ["Dépassement\n18,00 €"]
+
+    def test_without_any_budget_the_month_is_one_big_figure(self) -> None:
+        finance = two_months(budgets={}, accounts=(MAIN, DOLLARS))
+        screen = open_screen(finance, "Budget")
+        said = shown_text(screen)
+        assert "Décembre 2026\nDépensé\n1 018,00 €\nToutes catégories confondues." in said
+        assert "Total des budgets" not in said and "Transport\n0,00 €\n€" in said
+        # Chaque case dit sa devise, même encore vide.
+        finance.lines.append(line(DECEMBER, "HOTEL", "-80.00", "travel", account="dollars"))
+        finance.choose_currency("USD")
+        assert "Transport\n0,00 $\n$" in shown_text(screen)
 
     @pytest.mark.parametrize(
         ("typed", "amount"),
@@ -910,13 +955,14 @@ class TestBudget:
         screen = open_screen(finance, "Budget")
         field = named(screen, QLineEdit, "Budget : Courses")
         type_in(field, typed)
-        assert finance.asked == [] and finance_budget.IMPOSSIBLE in shown_text(screen)
+        why = f"{finance_words.refused_amount_text(typed)} Ton budget n'a pas changé."
+        assert finance.asked == [] and why in shown_text(screen)
         # Ce qui est tapé reste, même quand le module change : la personne n'a qu'à corriger.
         finance.changed.emit()
         assert field.text() == typed and "dépassé de 18,00 €" in shown_text(screen)
         type_in(field, "250")
         assert finance.asked == [("set_budget", "groceries", Decimal(250))]
-        assert finance_budget.IMPOSSIBLE not in shown_text(screen)
+        assert "n'a pas changé" not in shown_text(screen)
 
     def test_what_is_typed_survives_a_change(self) -> None:
         finance = two_months()
@@ -957,10 +1003,19 @@ class TestBudget:
         assert finance.asked == []
 
     def test_operations_to_sort_are_out_of_every_budget(self) -> None:
-        screen = open_screen(two_months(), "Budget")
-        assert "2 opérations à classer" in shown_text(screen)
+        finance = two_months()
+        screen = open_screen(finance, "Budget")
+        # Celles du mois montré : le clic, lui, les montre toutes.
+        assert "À classer\n2 opérations de ce mois ne comptent dans aucun budget" in shown_text(
+            screen
+        )
+        finance.lines.pop()
+        finance.changed.emit()
+        assert "1 opération de ce mois ne compte dans aucun budget" in shown_text(screen)
         _press(shown_button(screen, "Les classer →"))
-        assert _labels(screen) == ["QUINCAILLERIE BONVIS"] * 2
+        assert _labels(screen) == ["QUINCAILLERIE BONVIS"]
+        finance.lines.pop()
+        assert "Les classer →" not in button_texts(open_screen(finance, "Budget"))
 
     def test_an_incomplete_month_is_said(self) -> None:
         finance = two_months()
@@ -968,6 +1023,9 @@ class TestBudget:
         said = shown_text(open_screen(finance, "Budget"))
         assert "Décembre 2026 · Chiffres jusqu'au 28 décembre 2026" in said
         assert "Il manque sans doute un relevé de ce mois pour : Livret." in said
+        finance.since[DECEMBER] = date(2026, 12, 18)
+        said = shown_text(open_screen(finance, "Budget"))
+        assert "Décembre 2026 · Chiffres du 18 décembre 2026 au 28 décembre 2026" in said
 
     def test_a_refunded_category_leaves_its_whole_budget(self) -> None:
         finance = two_months(budgets={"health": "50"})
@@ -1151,6 +1209,8 @@ class TestDues:
         [
             ("", "", "Chaque mois", TODAY, finance_dues.NO_NAME),
             ("   ", "", "Chaque mois", TODAY, finance_dues.NO_NAME),
+            # Un caractère invisible, copié d'une page Internet.
+            ("\u200b", "", "Chaque mois", TODAY, finance_dues.NO_NAME),
             ("Impôt", "beaucoup", "Chaque mois", TODAY, finance_words.NO_AMOUNT),
             ("Impôt", "-20", "Chaque mois", TODAY, finance_words.NO_AMOUNT),
             ("Impôt", "1,234", "Chaque mois", TODAY, finance_words.TOO_FINE),
@@ -1320,6 +1380,13 @@ class TestAccounts:
         assert "Aucune opération pour l'instant" in said and "Solde" not in said
         assert "Tout effacer" in button_texts(screen)
 
+    def test_what_is_kept_is_true_even_with_a_connected_bank(self) -> None:
+        """Ses réponses passent par un service : « rien ne quitte jamais ce PC » serait faux."""
+        finance = two_months()
+        FakeConnection(finance, connected())
+        said = shown_text(open_screen(finance, "Comptes"))
+        assert "Tes données\nCe qu'Iris garde reste sur ce PC, dans un fichier que lui seul" in said
+
     def test_the_total_says_its_day_or_that_there_are_several(self) -> None:
         saved = replace(SAVINGS, balance=Decimal("3000.00"), balance_day=date(2026, 12, 28))
         said = shown_text(open_screen(two_months(accounts=(MAIN, saved)), "Comptes"))
@@ -1338,14 +1405,25 @@ class TestAccounts:
         _press(named(screen, QPushButton, "Renommer : Livret"))
         field = named(screen, QLineEdit, "Nom du compte")
         assert field.text() == "Livret"
-        type_in(field, "  ", is_done=False)
-        _press(shown_button(screen, "Enregistrer"))
-        assert finance_draft.NO_NAME in shown_text(screen) and finance.asked == []
+        for empty in ("  ", "\u200b"):
+            type_in(field, empty, is_done=False)
+            _press(shown_button(screen, "Enregistrer"))
+            assert finance_draft.NO_NAME in shown_text(screen) and finance.asked == []
         type_in(field, " Épargne ", is_done=False)
         finance.changed.emit()
         _press(shown_button(screen, "Enregistrer"))
         assert finance.asked == [("rename_account", "savings", "Épargne")]
         assert "Épargne\nEuro" in shown_text(screen) and "Enregistrer" not in button_texts(screen)
+
+    def test_the_form_of_an_erased_account_closes(self, questions: Questions) -> None:
+        questions.answer, screen = True, open_screen(two_months(), "Comptes")
+        _press(named(screen, QPushButton, "Renommer : Livret"))
+        type_in(named(screen, QLineEdit, "Nom du compte"), "Épargne", is_done=False)
+        _press(named(screen, QPushButton, "Effacer : Compte courant"))
+        assert named(screen, QLineEdit, "Nom du compte").text() == "Épargne"
+        # Il n'y a plus rien à renommer : enregistrer accuserait le PC à tort.
+        _press(named(screen, QPushButton, "Effacer : Livret"))
+        assert "Enregistrer" not in button_texts(screen)
 
     def test_erasing_an_account_asks_first(self, questions: Questions) -> None:
         finance = two_months()
@@ -1358,6 +1436,22 @@ class TestAccounts:
         _press(button)
         assert finance.asked == [("remove_account", "savings")]
         assert "Livret" not in shown_text(screen)
+
+    @pytest.mark.parametrize("is_alone", [True, False])
+    @pytest.mark.parametrize("is_linked", [True, False])
+    def test_erasing_an_account_says_what_it_changes(
+        self, is_alone: bool, is_linked: bool, questions: Questions
+    ) -> None:
+        account = replace(MAIN, bank_id="iban" if is_linked else "")
+        finance = two_months(accounts=(account,) if is_alone else (account, SAVINGS))
+        FakeConnection(finance, connected())
+        _press(named(open_screen(finance, "Comptes"), QPushButton, "Effacer : Compte courant"))
+        assert ("l'autre moitié du virement" in questions.texts[0]) is not is_alone
+        assert ("« Renouveler »" in questions.texts[0]) is is_linked
+        # Sans banque connectée, il n'y a rien à renouveler.
+        finance.connection = None
+        _press(named(open_screen(finance, "Comptes"), QPushButton, "Effacer : Compte courant"))
+        assert "Renouveler" not in questions.texts[1]
 
     def test_erasing_everything_asks_first(self, questions: Questions) -> None:
         finance = two_months()
@@ -1559,7 +1653,7 @@ def test_the_whole_screen_in_english(theme: str, monkeypatch: pytest.MonkeyPatch
     screen = FinanceScreen(THEMES[theme], finance, lambda: None)
     proofs = {
         "At a glance": "3 transactions added",
-        "Transactions": "transactions · Total: ",
+        "Transactions": "transactions · Money in minus money out: ",
         "Budget": "Monthly budget",
         "Due dates": "1 January 2027 · in 3 days · already paid 14 times\n€690.00",
         "Accounts": "Euro · balance on 28 December 2026\n€1,250.40",

@@ -28,13 +28,21 @@ from modules.portfolio.entities.idea import (
 )
 from modules.portfolio.entities.statement import Statement, StatementHistory
 from modules.portfolio.use_cases.calculate_metrics import yearly_growth
+from modules.portfolio.use_cases.count_bets import count_bets
+from modules.portfolio.use_cases.explain_price import closes_the_year, next_report
 from modules.portfolio.use_cases.find_doubts import find_doubts
 from modules.portfolio.use_cases.find_obstacles import (
     announced_since,
     find_obstacles,
     measure_quarter,
 )
-from modules.portfolio.use_cases.follow_prices import Decline, measure_decline, moves_together
+from modules.portfolio.use_cases.follow_prices import (
+    Decline,
+    SharePrices,
+    measure_decline,
+    measure_gain,
+    moves_together,
+)
 from modules.portfolio.use_cases.identify_business import identify_business
 from modules.portfolio.use_cases.identify_theme import identify_theme
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
@@ -54,7 +62,6 @@ _SECTOR_DIGITS = 3
 _FEWEST_NEIGHBOURS = 5
 _SAME_BET = 0.4
 _YEAR_DAYS = 365
-_SAME_DAY_MARGIN = 20
 
 
 @dataclass(frozen=True)
@@ -97,6 +104,10 @@ class _Case(_Priced):
     @property
     def quarters(self) -> tuple[Statement, ...]:
         return self.candidate.history.quarters
+
+    @property
+    def prices(self) -> SharePrices:
+        return closes(self.listing), self.listing.jumps
 
 
 def find_ideas(
@@ -143,7 +154,9 @@ def find_ideas(
         steps[market] = SearchSteps(len(known), len(first), len(second), dict(obstacles))
     together = _same_bets(cases)
     linked = [replace(idea, moves_with=together[idea.company]) for idea in ideas]
-    return IdeaSearch(tuple(sorted(linked, key=_by_name)), steps)
+    shown = {idea.company for idea in choose_ideas(linked)}
+    bets = count_bets([case.prices for case in cases if case.candidate.company in shown])
+    return IdeaSearch(tuple(sorted(linked, key=_by_name)), steps, bets)
 
 
 def choose_ideas(ideas: Iterable[Idea]) -> tuple[Idea, ...]:
@@ -261,10 +274,7 @@ def _same_bets(cases: Sequence[_Case]) -> dict[str, tuple[str, ...]]:
     together: dict[str, list[str]] = {case.candidate.company: [] for case in cases}
     for index, one in enumerate(cases):
         for other in cases[:index]:
-            link = moves_together(
-                (closes(one.listing), one.listing.jumps),
-                (closes(other.listing), other.listing.jumps),
-            )
+            link = moves_together(one.prices, other.prices)
             if link is None or link > _SAME_BET:
                 together[one.candidate.company].append(other.candidate.company)
                 together[other.candidate.company].append(one.candidate.company)
@@ -285,6 +295,9 @@ def _describe(case: _Case, sector_fall: float | None, today: date) -> Idea:
         for name in ("operating_margin", "operating_margin_change", "revenue_growth_acceleration")
     )
     backlog = yearly_growth(Figure.ORDER_BACKLOG, latest, quarters)
+    day, deadline = case.decline.day, _next_deadline(candidate.history, _PACE[candidate.market])
+    year = measure_gain(*case.prices, day - timedelta(_YEAR_DAYS), day)
+    expected = next_report(candidate.history, today, is_sure=True)
     return Idea(
         company=candidate.company,
         name=candidate.name,
@@ -307,21 +320,20 @@ def _describe(case: _Case, sector_fall: float | None, today: date) -> Idea:
         margin_before=float(margin - margin_change),
         backlog_growth=None if backlog is None else float(backlog),
         guidance_raised=read_guidance(a.text for a in since) is Guidance.RAISED,
-        price_day=case.decline.day,
+        price_day=day,
         price=case.decline.price,
         high_day=case.decline.high_day,
         high=case.decline.high,
         arguments=find_doubts(candidate.history, case.business, sector_fall, candidate.market),
-        next_accounts_by=_next_deadline(candidate.history, _PACE[candidate.market]),
+        next_accounts_by=deadline,
         traded_a_day=statistics.median(_recent_trades(case.listing, today)),
+        year_change=None if year is None or year.is_worst_case else year.value,
+        next_accounts_expected=expected if expected and expected < deadline else None,
     )
 
 
 def _next_deadline(history: StatementHistory, pace: _Pace) -> date:
     """Dernier jour que la loi laisse à la société pour sortir ses prochains comptes."""
     end = history.quarters[0].end + timedelta(_YEAR_DAYS // pace.in_a_year)
-    if not history.years:
-        return end + pace.year_deadline
-    days_since_year_end = (end - history.years[0].end).days % _YEAR_DAYS
-    closes_the_year = min(days_since_year_end, _YEAR_DAYS - days_since_year_end) <= _SAME_DAY_MARGIN
-    return end + (pace.year_deadline if closes_the_year else pace.deadline)
+    is_short = bool(history.years) and not closes_the_year(history, end)
+    return end + (pace.deadline if is_short else pace.year_deadline)

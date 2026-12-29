@@ -1,13 +1,16 @@
 """Tests de la lecture d'un relevé en PDF. Tous sont inventés, disposés comme ceux des banques."""
 
+import time
 from datetime import date
 from pathlib import Path
+from threading import Thread
 
 import pytest
+from PySide6.QtPdf import QPdfDocument, QPdfSearchModel
 
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.pdf_text.pdf_table import read_pdf_table
-from shared.pdf_text.pdf_words import TooManyPagesError
+from shared.pdf_text.pdf_words import TooManyPagesError, read_words
 from shared.table_file import FileProblem, TableFileError, read_table_file
 from tests._pdf_files import photo, table_row, write_pdf
 
@@ -391,3 +394,81 @@ def test_a_file_too_long_is_refused_whole(tmp_path: Path, monkeypatch: pytest.Mo
         read_table_file(path, TODAY)
 
     assert error.value.problem is FileProblem.TOO_LONG
+
+
+def test_a_letter_without_a_place_stays_in_its_label(tmp_path: Path) -> None:
+    page = (
+        table_row(740, (40, "Date"), (90, "Libelle"), (-520, "Montant")),
+        table_row(720, (40, "03/12/2026"), (90, "Boulangerie € Port"), (-520, "-4,10")),
+    )
+    path = write_pdf(tmp_path / "releve.pdf", "\n".join(page))
+    # Sous le code de « € », une lettre que Qt ne sait pas retrouver dans une page.
+    encoding = b"<< /BaseEncoding /WinAnsiEncoding /Differences [128 /uni01C5] >>"
+    path.write_bytes(path.read_bytes().replace(b"/WinAnsiEncoding", encoding))
+
+    assert read_pdf_table(path, TODAY, 60)[1] == ["03/12/2026", "Boulangerie \u01c5 Port", "-4,10"]
+
+
+# ─── Une page dense, et la fenêtre pendant ce temps ───────────────────────────
+
+
+def _dense_page(count: int) -> str:
+    """Une page de tant d'opérations, écrites avec les mêmes signes."""
+    return "\n".join(
+        table_row(
+            800 - 4 * line, (40, "03/12/2026"), (130, "CARTE MAGASIN"), (-520, "-41,50"), size=3
+        )
+        for line in range(count)
+    )
+
+
+def test_a_dense_page_asks_no_more_questions_than_a_light_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Qt relit toute la page à chaque question.
+    questions = 0
+
+    def counted(kind: type, name: str) -> None:
+        ask = getattr(kind, name)
+
+        def count(*arguments: object) -> object:
+            nonlocal questions
+            questions += 1
+            return ask(*arguments)
+
+        monkeypatch.setattr(kind, name, count)
+
+    counted(QPdfDocument, "getSelectionAtIndex")
+    counted(QPdfSearchModel, "resultsOnPage")
+    asked = []
+    for count in (10, 40):
+        questions = 0
+        (words,) = read_words(write_pdf(tmp_path / f"{count}.pdf", _dense_page(count)), 60)
+        assert len(words) == 4 * count
+        asked.append(questions)
+
+    assert asked[0] == asked[1]
+
+
+def test_a_page_too_dense_is_refused_whole(tmp_path: Path) -> None:
+    path = write_pdf(tmp_path / "releve.pdf", _dense_page(500))
+
+    with pytest.raises(TableFileError) as error:
+        read_table_file(path, TODAY)
+
+    assert error.value.problem is FileProblem.TOO_LONG
+
+
+def test_the_window_works_while_a_statement_is_read(tmp_path: Path) -> None:
+    path = write_pdf(tmp_path / "releve.pdf", _dense_page(40))
+    reading = Thread(target=read_words, args=(path, 60))
+    gestures = 0
+
+    reading.start()
+    while reading.is_alive():
+        # Comme le fil de la fenêtre, qui rend et reprend sans cesse le verrou de Python.
+        time.sleep(0)
+        gestures += 1
+
+    # Sans pause entre deux questions à Qt, il n'en passe que quelques centaines.
+    assert gestures > 2_000

@@ -79,6 +79,8 @@ class LineDoubt(StrEnum):
     TWO_READINGS = "two_readings"
     # Rien ne dit si l'argent entre ou sort.
     NO_SIGN = "no_sign"
+    # La banque ne dit pas dans quelle devise.
+    NO_CURRENCY = "no_currency"
     # Date dans le futur.
     LATER = "later"
     # « Solde », « New Balance », « Total » : peut-être un solde ou un total, et pas une opération.
@@ -167,6 +169,8 @@ class Known(StrEnum):
     SAVED = "saved"
     # Même montant, jour proche, autre libellé : à la personne de dire.
     MAYBE = "maybe"
+    # Même référence, ou même jour et même libellé, mais un autre montant : une correction ?
+    CHANGED = "changed"
     # La personne l'a déjà effacée, ou pas voulue : elle ne revient pas d'elle-même.
     REFUSED = "refused"
 
@@ -201,7 +205,7 @@ class BankStatement:
         unread_pages: Pages du PDF qui sont des images : il y manque peut-être des opérations. Vide
             aussi quand les soldes écrits prouvent que non.
         session: Connexion d'où viennent ces opérations, vide pour un fichier.
-        read_at: Heure de cette lecture, en secondes depuis 1970, 0 s'il y manque un compte.
+        read_at: Heure de cette lecture, en secondes depuis 1970, 0 pour un fichier.
     """
 
     layout: Layout

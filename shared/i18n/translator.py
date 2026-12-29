@@ -136,7 +136,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "162 € sur 250 €": "€162 of €250",
     "38 € sur 90 €": "€38 of €90",
     "118 € sur 100 €": "€118 of €100",
-    "Sorties : tu as dépassé ton budget de 18 €.": "Going out: you're €18 over budget.",
+    "Sorties : 18 € de plus que ton budget.": "Going out: €18 over your budget.",
     "Réserve une table vendredi.": "Book a table on Friday.",
     "À quelle heure, et pour combien ?": "What time, and for how many?",
     "20 h, on est deux.": "8pm, we're two.",
@@ -1623,7 +1623,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Dernier trimestre": "Latest quarter",
     "Semestre d'avant": "Half-year before",
     "Dernier semestre": "Latest half-year",
-    "part des ventes qui lui reste": "share of sales it keeps",
+    "L'action sur un an : {change}": "Share price over a year: {change}",
+    "avant intérêts et impôt": "before interest and tax",
     "avant intérêts et impôt, gains exceptionnels compris": (
         "before interest and tax, one-off gains included"
     ),
@@ -1652,6 +1653,26 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Their sales are rising fast, their share price has fallen a lot, and Iris did not find "
         "out why. Ten at most, in alphabetical order: this is not a ranking."
     ),
+    (
+        "Toutes vendent plus sans marge en nette baisse. Ce qui a chuté, c'est le prix que les "
+        "acheteurs acceptent de payer."
+    ): (
+        "They all sell more, with no sharp drop in margin. What has fallen is the price buyers are "
+        "willing to pay."
+    ),
+    (
+        "Elle vend plus sans marge en nette baisse. Ce qui a chuté, c'est le prix que les "
+        "acheteurs acceptent de payer."
+    ): (
+        "It sells more, with no sharp drop in margin. What has fallen is the price buyers are "
+        "willing to pay."
+    ),
+    "{n} pari": "{n} bets",
+    "{n} paris": "{n} bets",
+    "{n} sociétés, mais l'équivalent de {bets} : elles montent et baissent ensemble.": (
+        "{n} companies, but the equivalent of {bets}: they rise and fall together."
+    ),
+    "{n} sociétés, l'équivalent de {bets}.": "{n} companies, the equivalent of {bets}.",
     "Échanges": "Trading",
     "Filtrer": "Filter",
     "États-Unis": "United States",
@@ -1819,20 +1840,21 @@ _EN_TRANSLATIONS: dict[str, str] = {
         'buys the whole world. Their full record stays in "Companies to study".'
     ),
     "Ventes": "Sales",
-    "Marge": "Margin",
     "Les arguments contre": "The case against",
     "Ce qui montrerait que sa croissance ne tient pas": (
         "What would show that its growth is not holding"
     ),
-    (
-        "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
-        "doivent sortir avant le {day} environ."
-    ): ("Sales rising by less than {growth} next quarter. Those accounts are due by about {day}."),
-    (
-        "Des ventes qui montent de moins de {growth} au prochain semestre. Ces comptes-là "
-        "doivent sortir avant le {day} environ."
-    ): (
-        "Sales rising by less than {growth} next half-year. Those accounts are due by about {day}."
+    "Des ventes qui montent de moins de {growth} au prochain trimestre.": (
+        "Sales rising by less than {growth} next quarter."
+    ),
+    "Des ventes qui montent de moins de {growth} au prochain semestre.": (
+        "Sales rising by less than {growth} next half-year."
+    ),
+    "Comptes attendus vers le {expected}, au plus tard le {day} environ.": (
+        "Accounts expected around {expected}, by about {day} at the latest."
+    ),
+    "Ces comptes-là doivent sortir avant le {day} environ.": (
+        "Those accounts are due by about {day}."
     ),
     "{names} et {n} autres": "{names} and {n} others",
     (

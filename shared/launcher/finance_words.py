@@ -107,6 +107,10 @@ DOUBT_TEXTS = {
         "dans un autre. Compare avec ton relevé."
     ),
     NO_SIGN: "Le relevé ne dit pas clairement si cet argent entre ou sort.",
+    "no_currency": (
+        "Ta banque ne dit pas dans quelle devise est ce montant. Coche cette ligne seulement s'il "
+        "est dans celle du compte."
+    ),
     "later": "Sa date n'est pas encore arrivée : vérifie-la.",
     MAYBE_BALANCE: (
         "C'est peut-être un solde ou un total, et pas une opération. Compare avec ton relevé."
@@ -122,12 +126,17 @@ DOUBT_TEXTS = {
 }
 
 # Une ligne lue est-elle déjà enregistrée ?
-NEW, SAVED, MAYBE, REFUSED = "new", "saved", "maybe", "refused"
+NEW, SAVED, MAYBE, CHANGED, REFUSED = "new", "saved", "maybe", "changed", "refused"
 # Pourquoi une ligne lisible n'est quand même pas gardée d'office.
 KNOWN_TEXTS = {
     MAYBE: (
         "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
         "seulement si c'en est une autre."
+    ),
+    CHANGED: (
+        "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si ta banque l'a "
+        "corrigée, garde celle-ci, puis efface l'ancienne dans « Opérations ». Si c'en est une "
+        "autre, garde les deux."
     ),
     REFUSED: "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.",
 }
@@ -159,7 +168,12 @@ BANK_PROBLEM_TEXTS = {
     "unreachable": (
         "Impossible de joindre le service. Vérifie ta connexion à Internet, puis réessaie."
     ),
+    "service_down": (
+        "Le service qui lit tes comptes n'a pas bien répondu. Réessaie un peu plus tard."
+    ),
     "bank_down": "Ta banque ne répond pas pour l'instant. Réessaie dans quelques heures.",
+    "silent_account": "Un de tes comptes n'a pas bien répondu cette fois-ci. Iris réessaiera.",
+    "missing_account": "Ta banque n'a pas donné tous tes comptes cette fois-ci. Iris réessaiera.",
     "expired": "L'accord donné à ta banque est terminé.",
     "too_many": "Ta banque a reçu trop de demandes. Réessaie dans quelques heures.",
     "not_active": (
@@ -179,6 +193,9 @@ BANK_PROBLEM_TEXTS = {
     "declined": "Tu as refusé l'accès, ou ta banque l'a annulé. Rien n'est connecté.",
     "wrong_address": (
         "Ce n'est pas la bonne adresse. Copie celle de la page qui ne s'affiche pas, en entier."
+    ),
+    "not_confirmed": (
+        "Ta banque n'a pas confirmé l'accord, ou il a expiré. Recommence la connexion."
     ),
     "not_allowed": "Iris n'a pas ton accord pour passer par ce service.",
     "not_saved": "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.",

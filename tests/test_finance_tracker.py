@@ -430,7 +430,7 @@ def test_a_merchant_who_pays_and_sells_is_learned_twice(desk: Desk) -> None:
     ]
     finance = desk.open(ledger(*lines))
     assert finance.choose_category("-45", "outings", for_all=True)
-    assert [finance.count_alike(key, "income") for key in ("900", "-45")] == [1, 1]
+    assert [finance.count_alike(key, "income") for key in ("900", "-45")] == [1, 0]
     assert finance.choose_category("900", "income", for_all=True)
     assert {(line.key, line.category, line.is_chosen) for line in finance.operations()} == {
         ("900", Category.INCOME, True),

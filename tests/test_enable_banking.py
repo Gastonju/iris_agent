@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import gzip
+import itertools
 import logging
 import sys
+from collections import Counter
+from collections.abc import Iterator
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -13,7 +17,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from modules.finance_tracker.adapters import bank_key
+from modules.finance_tracker.adapters import bank_key, enable_banking
 from modules.finance_tracker.adapters.bank_key import (
     forget_key,
     load_key,
@@ -264,12 +268,65 @@ def test_every_page_is_read_even_after_an_empty_one(api: EnableBanking, server: 
         {"strategy": "longest", "continuation_key": "a"},
         {"strategy": "longest", "continuation_key": "b"},
     ]
+    # Tout était demandé : ses jours commencent à sa première opération.
+    assert (part.first_day, part.last_day) == (date(2026, 12, 1), date(2026, 12, 29))
     server.asked.clear()
     pages["b"]["continuation_key"] = "b"
     with pytest.raises(BankError) as refused:
         api.read(ACCOUNT, date(2026, 12, 18))
     assert refused.value.problem is BankProblem.UNREADABLE
     assert server.asked[0] == (LINES, {"date_from": "2026-12-18"})
+
+
+def test_an_account_that_never_ends_is_given_up(
+    api: EnableBanking, server: FakeBank, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(enable_banking, "_MOST_LINES", 4)
+    lines = [booked("2026-12-28", "CAFE", "-2.50")] * 2
+    server.answers[LINES] = {"transactions": lines, "continuation_key": "suite"}
+    with pytest.raises(BankError) as refused:
+        api.read(ACCOUNT, None)
+    assert (refused.value.problem, len(server.asked)) == (BankProblem.UNREADABLE, 2)
+
+
+def test_an_operation_given_on_two_pages_counts_once(api: EnableBanking, server: FakeBank) -> None:
+    coffee = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-1")
+    second = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-2")
+    # Sans référence, rien ne dit que ce n'est pas un deuxième café.
+    plain = booked("2026-12-28", "CAFE", "-2.50")
+    pages = {
+        None: {"transactions": [coffee, plain], "continuation_key": "a"},
+        "a": {"transactions": [coffee, plain, second], "continuation_key": "b"},
+        "b": {"transactions": [coffee, coffee], "continuation_key": "c"},
+        "c": {"transactions": [second], "continuation_key": "d"},
+        "d": {"transactions": [coffee, second]},
+    }
+    server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
+    part = _only(api.read(ACCOUNT, None))
+    # Deux fois sur une même page : la banque en compte bien deux.
+    references = [line.reference for line in part.operations]
+    assert Counter(references) == {"r-1": 2, "r-2": 1, "": 2}
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        booked("2026-12-20", "METRO", "-2.15", entry_reference="MANDAT0001"),
+        booked("2026-12-28", "METRO", "-8.60", entry_reference="MANDAT0001"),
+        booked("2026-12-28", "TRAM", "-2.15", entry_reference="MANDAT0001"),
+    ],
+)
+def test_a_reference_shared_by_other_operations_proves_nothing(
+    api: EnableBanking, server: FakeBank, other: dict[str, object]
+) -> None:
+    """Deux tickets pareils le même jour, de part et d'autre d'un changement de page."""
+    ticket = booked("2026-12-28", "METRO", "-2.15", entry_reference="MANDAT0001")
+    pages = {
+        None: {"transactions": [ticket], "continuation_key": "a"},
+        "a": {"transactions": [ticket, other]},
+    }
+    server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
+    assert len(_only(api.read(ACCOUNT, None)).operations) == 3
 
 
 def test_the_sign_the_day_and_the_label(api: EnableBanking, server: FakeBank) -> None:
@@ -292,22 +349,38 @@ def test_the_sign_the_day_and_the_label(api: EnableBanking, server: FakeBank) ->
             booked("2026-12-28", "REFUSEE", "-9", status="RJCT"),
         ]
     }
-    parts = api.read(ACCOUNT, None)
-    euros = next(part for part in parts if part.currency == "EUR")
-    assert euros.skipped == 2
+    euros = _only(api.read(ACCOUNT, None))
+    assert (euros.currency, euros.skipped) == ("EUR", 2)
     assert [(line.label, line.amount, line.doubts) for line in euros.operations] == [
         ("Société Exemple VIR SALAIRE", Decimal("1500.00"), ()),
         ("CARTE CAFE DU PORT", Decimal("-2.50"), ()),
         ("?", Decimal("-4.00"), (LineDoubt.NO_SIGN,)),
         ("?", Decimal("5.00"), (LineDoubt.NO_SIGN,)),
+        ("", None, (LineDoubt.NO_AMOUNT,)),
         ("PLUS TARD", Decimal("-1"), (LineDoubt.LATER,)),
         ("SANS JOUR", Decimal("-1"), (LineDoubt.NO_DAY,)),
     ]
-    assert euros.operations[4].reference == "r-1"
-    unknown = next(part for part in parts if part.currency is None)
-    assert [(line.day, line.amount, line.doubts) for line in unknown.operations] == [
-        (date(2026, 12, 5), None, (LineDoubt.NO_AMOUNT,))
-    ]
+    assert euros.operations[4].day == date(2026, 12, 5)
+    assert euros.operations[5].reference == "r-1"
+
+
+def test_an_amount_without_a_currency_is_never_sure(api: EnableBanking, server: FakeBank) -> None:
+    unknown = {"transaction_amount": {"currency": "XXX", "amount": "9"}}
+    odd = booked("2026-12-02", "INCONNUE", "-9") | unknown
+    waiting = booked("2026-12-03", "EN ATTENTE", "-9", status="PDNG") | unknown
+    server.answers[LINES] = {"transactions": [odd, waiting]}
+    expected = ("INCONNUE", Decimal("-9"), (LineDoubt.NO_CURRENCY,))
+    # La devise suivie d'abord, sinon celle du solde : jamais un compte de plus.
+    server.answers[BALANCES] = {"balances": [balance("CLBD", "20", "2026-12-28", "USD")]}
+    for followed, currency in (((), "USD"), (("EUR",), "EUR")):
+        part = api.read(ACCOUNT, None, followed)[0]
+        (line,) = part.operations
+        assert (part.currency, part.skipped) == (currency, 1)
+        assert (line.label, line.amount, line.doubts) == expected
+    # Rien ne la dit : la personne la choisira.
+    server.answers[BALANCES] = {"balances": [balance("CLBD", "20", "2026-12-28", "XXX")]}
+    part = _only(api.read(ACCOUNT, None))
+    assert (part.currency, len(part.operations), part.closing) == (None, 1, None)
 
 
 def test_a_day_keeps_the_order_of_the_bank(api: EnableBanking, server: FakeBank) -> None:
@@ -375,6 +448,39 @@ def test_each_currency_is_apart(api: EnableBanking, server: FakeBank) -> None:
     assert {part.bank_ids for part in parts} == {ACCOUNT.ids}
 
 
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        balance("CLBD", "20", "2026-12-28", "XXX"),
+        balance("CLBD", "douze", "2026-12-28", "USD"),
+        {"name": "Solde", "balance_type": "CLBD", "balance_amount": None},
+    ],
+)
+def test_a_balance_that_cannot_be_read_is_not_an_account(
+    api: EnableBanking, server: FakeBank, unreadable: dict[str, object]
+) -> None:
+    server.answers[BALANCES] = {"balances": [unreadable]}
+    assert api.read(ACCOUNT, None) == ()
+    server.answers[LINES] = {"transactions": [booked("2026-12-01", "A", "-1")]}
+    assert _only(api.read(ACCOUNT, None)).currency == "EUR"
+
+
+def test_an_account_already_known_is_read_even_if_nothing_moved(api: EnableBanking) -> None:
+    """Sans cela, Iris ne saurait pas que ces jours sont complets."""
+    euros, dollars = api.read(ACCOUNT, date(2026, 12, 18), ("EUR", "USD"))
+    assert (euros.currency, dollars.currency, euros.operations) == ("EUR", "USD", ())
+    assert (euros.first_day, euros.last_day) == (date(2026, 12, 18), date(2026, 12, 29))
+    # Tout était demandé, et il n'y a rien : le jour de la lecture.
+    (euros,) = api.read(ACCOUNT, None, ("EUR",))
+    assert (euros.first_day, euros.last_day) == (date(2026, 12, 29), date(2026, 12, 29))
+
+
+def test_a_first_day_still_to_come_is_never_known(api: EnableBanking, server: FakeBank) -> None:
+    server.answers[LINES] = {"transactions": [booked("2026-12-31", "DEMAIN", "-1")]}
+    part = _only(api.read(ACCOUNT, None))
+    assert (part.first_day, part.last_day) == (date(2026, 12, 29), date(2026, 12, 29))
+
+
 # ─── Les refus ────────────────────────────────────────────────────────────────
 
 
@@ -389,9 +495,9 @@ def test_each_currency_is_apart(api: EnableBanking, server: FakeBank) -> None:
         (refusal(400, "ASPSP_RATE_LIMIT_EXCEEDED"), BankProblem.TOO_MANY),
         (refusal(400, "ASPSP_ERROR"), BankProblem.BANK_DOWN),
         (refusal(422, "WRONG_TRANSACTIONS_PERIOD"), BankProblem.PERIOD),
-        (refusal(500), BankProblem.UNREACHABLE),
+        (refusal(500), BankProblem.SERVICE_DOWN),
         (refusal(404), BankProblem.UNREADABLE),
-        (httpx.Response(302, headers={"Location": "https://ailleurs.fr"}), BankProblem.UNREACHABLE),
+        (httpx.Response(302, headers={"Location": "https://ailleurs"}), BankProblem.SERVICE_DOWN),
         (httpx.Response(200, text="<html>Wi-Fi de l'hôtel</html>"), BankProblem.UNREADABLE),
         (httpx.Response(200, json=["liste"]), BankProblem.UNREADABLE),
     ],
@@ -413,14 +519,100 @@ def test_a_refusal_says_why_and_nothing_else(
     assert not any(secret in told for secret in ("secret", "4567", "FR76", APPLICATION))
 
 
-def test_no_network(api: EnableBanking, server: FakeBank) -> None:
-    def fail(_request: httpx.Request) -> dict[str, object]:
-        raise httpx.ConnectTimeout("api.enablebanking.com")
+@pytest.mark.parametrize(
+    "code", ["ALREADY_AUTHORIZED", "EXPIRED_AUTHORIZATION_CODE", "WRONG_AUTHORIZATION_CODE"]
+)
+def test_an_agreement_that_came_too_late(api: EnableBanking, server: FakeBank, code: str) -> None:
+    server.answers["POST /sessions"] = refusal(400, code)
+    with pytest.raises(BankError) as refused:
+        api.open_session("c-1")
+    assert refused.value.problem is BankProblem.NOT_CONFIRMED
 
-    server.answers["GET /application"] = fail
+
+@pytest.mark.parametrize(
+    ("error", "problem", "is_counted"),
+    [
+        # Rien n'est parti.
+        (httpx.ConnectError, BankProblem.UNREACHABLE, False),
+        (httpx.ConnectTimeout, BankProblem.UNREACHABLE, False),
+        (httpx.ProxyError, BankProblem.UNREACHABLE, False),
+        # La demande est partie : la banque la compte, même si sa réponse n'arrive jamais.
+        (httpx.ReadTimeout, BankProblem.SERVICE_DOWN, True),
+        (httpx.RemoteProtocolError, BankProblem.SERVICE_DOWN, True),
+    ],
+)
+def test_no_internet_is_not_a_service_that_fails(
+    api: EnableBanking,
+    server: FakeBank,
+    error: type[httpx.TransportError],
+    problem: BankProblem,
+    is_counted: bool,
+) -> None:
+    def fail(_request: httpx.Request) -> dict[str, object]:
+        raise error("api.enablebanking.com")
+
+    server.answers["GET /application"] = server.answers[LINES] = fail
+    for call in (api.return_address, lambda: api.read(ACCOUNT, None)):
+        assert not api.has_asked
+        with pytest.raises(BankError) as refused:
+            call()
+        assert refused.value.problem is problem
+    assert api.has_asked is is_counted
+
+
+def test_a_page_that_cannot_leave_forgets_none_of_the_others(
+    api: EnableBanking, server: FakeBank
+) -> None:
+    def first_only(request: httpx.Request) -> dict[str, object]:
+        if "continuation_key" in request.url.params:
+            raise httpx.ConnectError("api.enablebanking.com")
+        return {"transactions": [], "continuation_key": "a"}
+
+    server.answers[LINES] = first_only
+    with pytest.raises(BankError):
+        api.read(ACCOUNT, None)
+    assert api.has_asked
+
+
+def test_an_answer_too_large_is_given_up(
+    api: EnableBanking, server: FakeBank, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(enable_banking, "_LARGEST_ANSWER", 100_000)
+    # Cinq kilo-octets sur le réseau, mille fois plus une fois ouverts.
+    packed = gzip.compress(b" " * 5_000_000)
+    received: list[int] = []
+
+    def pieces() -> Iterator[bytes]:
+        for start in range(0, len(packed), 100):
+            received.append(start)
+            yield packed[start : start + 100]
+
+    server.answers["GET /application"] = httpx.Response(
+        200, content=pieces(), headers={"Content-Encoding": "gzip"}
+    )
     with pytest.raises(BankError) as refused:
         api.return_address()
-    assert refused.value.problem is BankProblem.UNREACHABLE
+    assert refused.value.problem is BankProblem.UNREADABLE
+    assert len(received) < 10 < len(packed) / 100
+
+
+def test_an_answer_too_slow_is_given_up(
+    api: EnableBanking, server: FakeBank, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = itertools.count(step=10)
+    monkeypatch.setattr(enable_banking.time, "monotonic", lambda: float(next(now)))
+    received: list[int] = []
+
+    def drops() -> Iterator[bytes]:
+        for number in range(50):
+            received.append(number)
+            yield b" "
+
+    server.answers["GET /application"] = httpx.Response(200, content=drops())
+    with pytest.raises(BankError) as refused:
+        api.return_address()
+    assert refused.value.problem is BankProblem.SERVICE_DOWN
+    assert len(received) < 10
 
 
 def test_nothing_is_asked_without_an_agreement(server: FakeBank) -> None:
@@ -435,6 +627,21 @@ def test_nothing_is_asked_without_an_agreement(server: FakeBank) -> None:
     # Sauf fermer la connexion : c'est ce qui coupe l'accès.
     api.close_session(SESSION)
     assert server.names() == [f"DELETE /sessions/{SESSION}"]
+
+
+def test_nothing_more_is_asked_once_the_reading_is_given_up(server: FakeBank) -> None:
+    client, wanted = server.client(), [True]
+    api = EnableBanking(key_of_the_person(), lambda: wanted[0], lambda: client, lambda: NOW)
+
+    def leave(_request: httpx.Request) -> dict[str, object]:
+        wanted[0] = False
+        return {"transactions": [], "continuation_key": "a"}
+
+    server.answers[LINES] = leave
+    with pytest.raises(BankError) as refused:
+        api.read(ACCOUNT, None)
+    assert (refused.value.problem, server.names()) == (BankProblem.NOT_ALLOWED, [LINES])
+    assert api.has_asked
 
 
 def test_a_strange_number_never_enters_an_address(api: EnableBanking, server: FakeBank) -> None:

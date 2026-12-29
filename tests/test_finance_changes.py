@@ -74,6 +74,18 @@ def test_a_merchant_is_learned_and_the_lines_chosen_before_follow() -> None:
     assert again.corrections == (Correction(learned.merchant, Category.OUTINGS),)
 
 
+def test_a_choice_given_up_is_forgotten() -> None:
+    learned = edit_ledger.choose_category(_LEDGER, "rent", Category.OUTINGS, for_all=True)
+    changed = edit_ledger.choose_category(learned, "rent", Category.HOUSING, for_all=False)
+    # Seule de son marchand : la suivante ne reprend pas ce que la personne vient d'abandonner.
+    assert (_choices(changed)["rent"], changed.corrections) == (Category.HOUSING, ())
+    # À plusieurs, c'est une exception, tant qu'une autre suit encore ce qui a été appris.
+    changed = edit_ledger.choose_category(_LEDGER, "more", Category.OUTINGS, for_all=True)
+    for key, is_learned in (("bread", True), ("more", True), ("refund", False)):
+        changed = edit_ledger.choose_category(changed, key, Category.HEALTH, for_all=False)
+        assert bool(changed.corrections) is is_learned, key
+
+
 def test_an_income_never_takes_the_choice_of_a_payment() -> None:
     before = edit_ledger.choose_category(_LEDGER, "bread", Category.GROCERIES, for_all=False)
     changed = edit_ledger.choose_category(before, "refund", Category.INCOME, for_all=True)
@@ -121,8 +133,11 @@ def test_what_is_announced_is_what_changes(
     old = classify(before)
     new = classify(edit_ledger.choose_category(before, key, category, for_all=True))
     changed = {known for known in new if new[known] is not old[known]}
-    assert edit_ledger.list_alike(before, key, category) == changed
-    assert key in changed and {new[known] for known in changed} == {category}
+    # De l'argent rendu n'apprend aucun revenu : rien n'est annoncé, et lui seul change.
+    is_learned = category is not Category.INCOME or key in ("pay", "bonus")
+    assert edit_ledger.list_alike(before, key, category) == (changed if is_learned else set())
+    assert (is_learned or changed == {key}) and key in changed
+    assert {new[known] for known in changed} == {category}
 
 
 def test_a_label_that_names_nobody_teaches_nothing() -> None:
