@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 
 from modules.finance_tracker.entities.category import CHOICES, Category
 from modules.finance_tracker.entities.ledger import Budget, Ledger
-from modules.finance_tracker.entities.operation import Account, Operation
+from modules.finance_tracker.entities.operation import Account, Operation, Period
 from modules.finance_tracker.entities.report import CategoryTotal, MonthReport, MonthTotal
 from modules.finance_tracker.use_cases.classify import classify
 from modules.finance_tracker.use_cases.report_months import (
@@ -47,6 +47,19 @@ def _report(
     today: date = TODAY,
 ) -> MonthReport:
     return report_month(book, categories or {}, month, currency, today)
+
+
+def _daily(first: str, last: str, account: str = "main", every: int = 1) -> list[Operation]:
+    """Un achat de 10 € par jour, ou tous les `every` jours, de l'un à l'autre."""
+    start, end = date.fromisoformat(first), date.fromisoformat(last)
+    days = range(0, (end - start).days + 1, every)
+    return [operation(start + timedelta(n), "Courses", "-10", account=account) for n in days]
+
+
+def _known(account: Account, *periods: tuple[str, str]) -> Account:
+    """Ce compte, dont les relevés couvrent ces jours et n'écrivent aucun solde."""
+    days = [Period(date.fromisoformat(first), date.fromisoformat(last)) for first, last in periods]
+    return replace(account, balance=None, balance_day=None, known=tuple(days))
 
 
 def test_a_month_is_added_up_by_hand() -> None:
@@ -130,6 +143,42 @@ def test_a_card_checked_for_nothing_spends_nothing() -> None:
     assert (report.income, report.spent, report.totals, report.unsorted) == (0, 0, (), 1)
 
 
+@pytest.mark.parametrize(
+    ("amounts", "income", "spent"),
+    [
+        (("-80", "80"), "0", "0"),
+        (("-80", "30"), "0", "50"),
+        # Rendu plus que payé : la différence est de l'argent reçu.
+        (("-80", "100"), "20", "0"),
+    ],
+)
+def test_a_refund_from_a_merchant_to_sort_is_deducted(
+    amounts: tuple[str, str], income: str, spent: str
+) -> None:
+    labels = ("CARTE 03/12 ZORGLUB SARL", "AVOIR CARTE 10/12 ZORGLUB SARL")
+    lines = [operation(TODAY, *line) for line in zip(labels, amounts, strict=True)]
+    report = _report(ledger(*lines))
+    assert (report.income, report.spent) == (Decimal(income), Decimal(spent))
+    assert report.totals == ((_total(Category.TO_SORT, spent),) if report.spent else ())
+    assert report.unsorted == 2
+
+
+def test_unknown_money_from_someone_else_is_received() -> None:
+    book = ledger(
+        operation(date(2026, 11, 28), "CARTE 28/11 ZORGLUB SARL", "-30"),
+        operation(date(2026, 12, 3), "AVOIR CARTE 03/12 ZORGLUB SARL", "30"),
+        operation(date(2026, 12, 4), "CARTE 04/12 QUINCAILLERIE BONVIS", "-80"),
+        operation(date(2026, 12, 5), "VIR DURAND ANNE", "80"),
+        # Deux libellés qui ne nomment personne ne se ressemblent pas.
+        operation(date(2026, 12, 6), "CARTE 06/12", "-9"),
+        operation(date(2026, 12, 7), "VIREMENT", "9"),
+    )
+    report = _report(book)
+    # 30 du mois d'avant + 80 + 9, puis 80 + 9.
+    assert (report.income, report.spent) == (Decimal(119), Decimal(89))
+    assert _report(book, month=_NOVEMBER).spent == Decimal(30)
+
+
 def test_a_negative_income_is_not_a_spending() -> None:
     # Un trop-perçu de salaire rendu : la personne l'a classé en revenu.
     book = ledger(
@@ -186,35 +235,175 @@ def test_a_month_says_until_when_it_is_known(
     assert _report(ledger(*lines, accounts=(account,)), today=today).until == until
 
 
-def test_every_account_in_use_must_reach_the_end_of_the_month() -> None:
-    later = date(2027, 1, 9)
+@pytest.mark.parametrize(
+    ("first", "since"),
+    [
+        ("2026-11-01", None),
+        # Rien ne s'est passé le 1er, ni le week-end : le relevé commence quand même au 1er.
+        ("2026-11-02", None),
+        ("2026-11-04", None),
+        ("2026-11-05", date(2026, 11, 5)),
+        ("2026-11-18", date(2026, 11, 18)),
+    ],
+)
+@pytest.mark.parametrize("has_period", [True, False])
+def test_a_first_month_says_since_when_it_is_known(
+    first: str, since: date | None, has_period: bool
+) -> None:
+    account = _known(MAIN, (first, "2026-12-29")) if has_period else MAIN
+    book = ledger(*_daily(first, "2026-12-29"), accounts=(account,))
+    november = _report(book, month=_NOVEMBER)
+    assert (november.since, november.until, november.missing) == (since, None, ())
+    assert november.is_complete is (since is None)
+    assert _report(book, month=_DECEMBER).since is None
+
+
+def test_a_statement_that_says_its_first_day_is_believed() -> None:
+    account = _known(MAIN, ("2026-11-01", "2026-12-29"))
+    book = ledger(*_daily("2026-11-18", "2026-12-29"), accounts=(account,))
+    assert _report(book, month=_NOVEMBER).is_complete
+
+
+@pytest.mark.parametrize(
+    ("first", "opening", "missing"),
+    [
+        ("2026-11-18", None, ("Livret",)),
+        ("2026-11-18", "350", ("Livret",)),
+        # Il vient d'être ouvert : il n'y avait rien avant.
+        ("2026-11-18", "0", ()),
+        ("2026-11-03", None, ()),
+    ],
+)
+def test_an_account_that_starts_after_the_others_is_missing(
+    first: str, opening: str | None, missing: tuple[str, ...]
+) -> None:
+    period = Period(date.fromisoformat(first), TODAY, None if opening is None else Decimal(opening))
+    lines = [*_daily("2026-10-01", "2026-12-29"), *_daily(first, "2026-12-29", "savings")]
+    book = ledger(*lines, accounts=(MAIN, replace(SAVINGS, known=(period,))))
+    november = _report(book, month=_NOVEMBER)
+    assert (november.since, november.missing) == (None, missing)
+    assert november.is_complete == (not missing)
+    # Le mois suivant, tout est connu.
+    assert _report(book, month=_DECEMBER).missing == ()
+
+
+def test_an_account_whose_statements_stop_is_missing_for_three_months() -> None:
+    main, joint = replace(MAIN, balance_day=None), replace(SAVINGS, name="Compte joint")
+    lines = [*_daily("2026-08-01", "2026-09-15"), *_daily("2026-08-01", "2027-02-28", "savings")]
+    book, today = ledger(*lines, accounts=(main, joint)), date(2027, 3, 9)
+    found = [
+        _report(book, month=day_in_month(month_number(date(2026, 8, 1)) + rank, 1), today=today)
+        for rank in range(7)
+    ]
+    assert [report.until for report in found] == [None, date(2026, 9, 15), *[None] * 5]
+    # Octobre, novembre et décembre. Ensuite, il est tenu pour fermé.
+    gone = ("Compte courant",)
+    assert [report.missing for report in found] == [(), (), gone, gone, gone, (), ()]
+
+
+def test_the_last_known_day_is_always_in_the_month() -> None:
     main = operation(date(2027, 1, 4), "Courses", "-10")
-    this_month = operation(date(2026, 12, 11), "Livret", "5", account="savings")
-    last_month = operation(date(2026, 11, 11), "Livret", "5", account="savings")
-    long_ago = operation(date(2026, 10, 11), "Livret", "5", account="savings")
-    assert _report(ledger(main, this_month), today=later).until == date(2026, 12, 11)
-    # Son relevé de décembre manque : tout n'est connu que jusqu'à sa dernière opération.
-    assert _report(ledger(main, last_month), today=later).until == date(2026, 11, 11)
-    # Il ne sert plus depuis deux mois : il n'empêche rien.
-    assert _report(ledger(main, long_ago), today=later).until is None
+    for day, until, missing in (
+        (date(2026, 12, 11), date(2026, 12, 11), ()),
+        # Son relevé de décembre manque.
+        (date(2026, 11, 11), None, ("Livret",)),
+        # Il ne sert plus depuis quatre mois : il n'empêche rien.
+        (date(2026, 8, 11), None, ()),
+    ):
+        book = ledger(main, operation(day, "Livret", "5", account="savings"))
+        report = _report(book, today=date(2027, 1, 9))
+        assert (report.until, report.missing) == (until, missing)
     # Un compte dans une autre devise non plus.
     dollars = operation(date(2026, 12, 2), "Livre", "-5", account="usd")
-    assert _report(ledger(main, dollars, accounts=_ACCOUNTS), today=later).until is None
+    book = ledger(main, dollars, accounts=_ACCOUNTS)
+    assert _report(book, today=date(2027, 1, 9)).until is None
 
 
 def test_a_quiet_account_does_not_hold_the_month_back() -> None:
-    today = date(2026, 12, 29)
-    main = [operation(date(2026, 12, day), "Courses", "-10") for day in (3, 12, 27)]
+    main = _daily("2026-10-01", "2026-12-27", every=8)
     savings = [
         operation(date(2026, month, 15), "Livret", "5", account="savings") for month in (11, 12)
     ]
     assert MAIN.balance_day == date(2026, 12, 28)
-    assert _report(ledger(*main, *savings), today=today).until == MAIN.balance_day
+    december = _report(ledger(*main, *savings))
+    assert (december.until, december.missing) == (MAIN.balance_day, ())
+    # Il n'a rien reçu avant le 15 novembre, et c'est normal.
+    assert _report(ledger(*main, *savings), month=_NOVEMBER).is_complete
     # Un deuxième compte de tous les jours, lui, doit donner son relevé.
-    joint = [
-        operation(date(2026, 11, day), "Courses", "-5", account="savings") for day in (3, 9, 20)
+    joint = _daily("2026-10-01", "2026-11-20", "savings", every=8)
+    december = _report(ledger(*main, *joint))
+    assert (december.until, december.missing) == (MAIN.balance_day, ("Livret",))
+
+
+@pytest.mark.parametrize(
+    ("hole", "every", "missing"),
+    [
+        # 14 jours sans rien, sur un compte qui sert tous les jours.
+        (("2026-11-10", "2026-11-25"), 1, True),
+        # 8 jours sur un compte à une trentaine d'opérations, puis 7 : c'est encore possible.
+        (("2026-11-10", "2026-11-19"), 1, True),
+        (("2026-11-10", "2026-11-18"), 1, False),
+        # 29 jours sur un compte à six ou sept opérations par mois, puis à deux ou trois.
+        (("2026-11-05", "2026-12-05"), 5, True),
+        (("2026-11-05", "2026-12-05"), 15, False),
+    ],
+)
+def test_a_long_silence_between_two_statements_is_a_missing_one(
+    hole: tuple[str, str], every: int, missing: bool
+) -> None:
+    before, after = hole
+    account = _known(MAIN, ("2026-10-01", before), (after, "2026-12-29"))
+    lines = [
+        *_daily("2026-10-01", before, every=every),
+        *_daily(after, "2026-12-29", every=every),
     ]
-    assert _report(ledger(*main, *joint), today=today).until == date(2026, 11, 20)
+    report = _report(ledger(*lines, accounts=(account,)), month=_NOVEMBER)
+    assert report.missing == (("Compte courant",) if missing else ())
+    assert _report(ledger(*lines, accounts=(account,)), month=date(2026, 10, 1)).is_complete
+
+
+def test_a_long_hole_is_seen_in_each_of_its_months() -> None:
+    account = _known(MAIN, ("2026-07-01", "2026-08-10"), ("2026-11-20", "2026-12-29"))
+    lines = [*_daily("2026-07-01", "2026-08-10"), *_daily("2026-11-20", "2026-12-29")]
+    book = ledger(*lines, accounts=(account,))
+    found = [_report(book, month=date(2026, month, 1)).missing for month in range(7, 13)]
+    assert found == [(), *[("Compte courant",)] * 4, ()]
+
+
+def test_two_balances_prove_a_hole_however_short() -> None:
+    before = Period(date(2026, 11, 1), date(2026, 11, 28), closing=Decimal(500))
+    lines = [operation(date(2026, 11, 5), "Loyer", "-10"), operation(TODAY, "Loyer", "-10")]
+    for opening, missing in ((Decimal(470), ("Compte courant",)), (None, ())):
+        after = Period(date(2026, 12, 2), TODAY, opening=opening)
+        book = ledger(*lines, accounts=(replace(MAIN, known=(before, after)),))
+        # Il touche les deux mois : on ne sait pas dans lequel tombe ce qui manque.
+        assert _report(book, month=_NOVEMBER).missing == missing
+        assert _report(book, month=_DECEMBER).missing == missing
+
+
+def test_what_a_bank_gives_around_a_statement_is_known_too() -> None:
+    account = _known(MAIN, ("2026-11-01", "2026-11-30"))
+    book = ledger(*_daily("2026-10-01", "2026-12-20"), accounts=(account,))
+    assert [_report(book, month=date(2026, month, 1)).is_complete for month in (10, 11)] == [
+        True,
+        True,
+    ]
+    december = _report(book)
+    assert (december.until, december.missing) == (date(2026, 12, 20), ())
+
+
+def test_an_operation_still_to_come_opens_no_month_and_makes_nothing_known() -> None:
+    lines = [
+        operation(date(2026, 12, 20), "Courses", "-10"),
+        operation(date(2026, 12, 31), "Courses", "-10"),
+        operation(date(2027, 2, 1), "Courses", "-12"),
+    ]
+    book = ledger(*lines, accounts=(replace(MAIN, balance_day=None),))
+    assert list_months(book, "EUR", TODAY) == (_DECEMBER,)
+    report = _report(book)
+    assert (report.spent, report.until) == (Decimal(20), date(2026, 12, 20))
+    # Rien que des dates à venir : aucun mois à montrer.
+    assert list_months(ledger(lines[-1]), "EUR", TODAY) == ()
 
 
 @pytest.mark.parametrize(
@@ -230,8 +419,12 @@ def test_a_missing_statement_is_noticed(
         for n in range(count)
     ]
     book = ledger(operation(TODAY, "Courses", "-10"), *lines, accounts=_ACCOUNTS)
-    assert _report(book, today=date(2027, 2, 1)).missing == missing
-    assert _report(book, currency="USD", today=date(2027, 2, 1)).missing == ()
+    assert _report(book, today=date(2027, 1, 31)).missing == missing
+    assert _report(book, currency="USD", today=date(2027, 1, 31)).missing == ()
+    # Un seul relevé couvre ces trois mois : décembre est vraiment vide.
+    covered = _known(SAVINGS, ("2026-11-01", "2027-01-31"))
+    book = replace(book, accounts=(MAIN, covered, _DOLLARS))
+    assert _report(book, today=date(2027, 1, 31)).missing == ()
 
 
 def test_months_follow_each_other_without_a_gap() -> None:
@@ -241,10 +434,10 @@ def test_months_follow_each_other_without_a_gap() -> None:
         operation(date(2020, 5, 5), "Livre", "-5", account="usd"),
         accounts=_ACCOUNTS,
     )
-    months = (_NOVEMBER, _DECEMBER, date(2027, 1, 1), date(2027, 2, 1))
-    assert list_months(book, "EUR") == months
-    assert list_months(book, "USD") == (date(2020, 5, 1),)
-    assert list_months(book, "GBP") == list_months(Ledger(), "EUR") == ()
+    months, later = (_NOVEMBER, _DECEMBER, date(2027, 1, 1), date(2027, 2, 1)), date(2027, 3, 1)
+    assert list_months(book, "EUR", later) == months
+    assert list_months(book, "USD", later) == (date(2020, 5, 1),)
+    assert list_months(book, "GBP", later) == list_months(Ledger(), "EUR", later) == ()
 
 
 def test_history_holds_twelve_months_at_most_and_ends_with_the_one_asked() -> None:
@@ -254,21 +447,23 @@ def test_history_holds_twelve_months_at_most_and_ends_with_the_one_asked() -> No
         for n in range(15)
     ]
     book = ledger(*lines, operation(date(2026, 12, 3), "Paul", "40"))
-    history = total_months(book, {}, "EUR", TODAY)
+    history = total_months(book, {}, "EUR", TODAY, TODAY)
     assert [month.month for month in history] == [date(2026, number, 1) for number in range(1, 13)]
     assert [month.spent for month in history] == [Decimal(n) for n in range(4, 16)]
-    assert history[-1] == MonthTotal(_DECEMBER, Decimal(40), Decimal(15))
-    assert history[-2].income == 0
+    # Décembre n'est pas fini, et octobre 2025 a commencé le 31.
+    assert history[-1] == MonthTotal(_DECEMBER, Decimal(40), Decimal(15), is_complete=False)
+    assert history[-2] == MonthTotal(_NOVEMBER, Decimal(0), Decimal(14), is_complete=True)
 
-    early = total_months(book, {}, "EUR", date(2025, 12, 5))
+    early = total_months(book, {}, "EUR", date(2025, 12, 5), TODAY)
     assert [month.spent for month in early] == [Decimal(1), Decimal(2), Decimal(3)]
-    assert total_months(book, {}, "EUR", date(2025, 9, 30)) == ()
-    assert total_months(Ledger(), {}, "EUR", TODAY) == ()
+    assert [month.is_complete for month in early] == [False, True, True]
+    assert total_months(book, {}, "EUR", date(2025, 9, 30), TODAY) == ()
+    assert total_months(Ledger(), {}, "EUR", TODAY, TODAY) == ()
 
 
 def test_history_shows_months_without_any_operation() -> None:
     book = ledger(operation(date(2026, 10, 5), "Courses", "-10"))
-    history = total_months(book, {}, "EUR", TODAY)
+    history = total_months(book, {}, "EUR", TODAY, TODAY)
     assert [month.spent for month in history] == [Decimal(10), Decimal(0), Decimal(0)]
 
 
@@ -310,7 +505,7 @@ def test_every_operation_counts_exactly_once(
         for n, (days, amount, account, label, choice) in enumerate(lines)
     ]
     book = ledger(*operations, accounts=_ACCOUNTS, budgets=tuple(plans))
-    categories = classify(book)
+    categories, later = classify(book), date(2027, 2, 28)
     assert categories.keys() == {each.key for each in operations}
     for currency, accounts in (("EUR", {"main", "savings"}), ("USD", {"usd"})):
         counted = [
@@ -318,9 +513,9 @@ def test_every_operation_counts_exactly_once(
             for each in operations
             if each.account in accounts and categories[each.key] is not Category.INTERNAL
         ]
-        months = list_months(book, currency)
+        months = list_months(book, currency, later)
         for month in months:
-            report = _report(book, categories, month, currency)
+            report = _report(book, categories, month, currency, later)
             here = [each for each in counted if each.day.replace(day=1) == month]
             assert report.income - report.spent == sum(each.amount for each in here)
             assert report.spent == sum(total.spent for total in report.totals)
@@ -329,8 +524,10 @@ def test_every_operation_counts_exactly_once(
             assert len({total.category for total in report.totals}) == len(spent)
             unsorted = [each for each in here if categories[each.key] is Category.TO_SORT]
             assert report.unsorted == len(unsorted)
-            last = total_months(book, categories, currency, month)[-1]
-            assert last == MonthTotal(month, report.income, report.spent)
-        history = total_months(book, categories, currency, date(2027, 2, 28))
+            last = total_months(book, categories, currency, month, later)[-1]
+            assert last == MonthTotal(month, report.income, report.spent, report.is_complete)
+            for day in (report.since, report.until):
+                assert day is None or day.replace(day=1) == month
+        history = total_months(book, categories, currency, later, later)
         balance = sum(month.income - month.spent for month in history)
         assert balance == sum(each.amount for each in counted)

@@ -27,7 +27,7 @@ from modules.finance_tracker.adapters.ledger_file import LedgerFile
 from modules.finance_tracker.bank_connection import BankAccess, BankConnection
 from modules.finance_tracker.entities.bank_statement import BankStatement, ColumnRole, Layout
 from modules.finance_tracker.entities.category import Category
-from modules.finance_tracker.entities.ledger import Due, Ledger, Repeat
+from modules.finance_tracker.entities.ledger import Correction, Due, Ledger, Repeat
 from modules.finance_tracker.entities.operation import Account
 from modules.finance_tracker.entities.report import MonthReport, MonthTotal, UpcomingDue
 from modules.finance_tracker.use_cases import edit_ledger, save_statement
@@ -104,16 +104,12 @@ class _Book:
         return {line.key: merchant_of(line.label) for line in self.ledger.operations}
 
     @cached_property
-    def alike(self) -> Counter[str]:
-        return Counter(self.merchants.values())
-
-    @cached_property
     def words(self) -> dict[str, str]:
         return {line.key: comparable(line.label) for line in self.ledger.operations}
 
     @cached_property
-    def learned(self) -> dict[str, Category]:
-        return {known.merchant: known.category for known in self.ledger.corrections}
+    def learned(self) -> frozenset[Correction]:
+        return frozenset(self.ledger.corrections)
 
     def once(self, compute: Callable[[], _T], *basis: object) -> _T:
         """Garde un résultat tant que ce livre est montré.
@@ -298,8 +294,10 @@ class FinanceTracker(QObject):
     @property
     def months(self) -> tuple[date, ...]:
         """Premier jour de chaque mois, du premier au dernier qui a une opération, sans trou."""
-        currency, book = self.chosen_currency, self._shown
-        return book.once(lambda: list_months(book.ledger, currency), "months", currency)
+        currency, book, today = self.chosen_currency, self._shown, self._today()
+        return book.once(
+            lambda: list_months(book.ledger, currency, today), "months", currency, today
+        )
 
     def report(self, month: date, currency: str = "") -> MonthReport:
         """Un mois, dans une devise.
@@ -320,10 +318,10 @@ class FinanceTracker(QObject):
         Args:
             until: Premier jour du dernier mois.
         """
-        currency, book = self.chosen_currency, self._shown
+        currency, book, today = self.chosen_currency, self._shown, self._today()
         return book.once(
-            lambda: total_months(book.ledger, book.categories, currency, until),
-            *("history", until, currency),
+            lambda: total_months(book.ledger, book.categories, currency, until, today),
+            *("history", until, currency, today),
         )
 
     def operations(
@@ -355,8 +353,8 @@ class FinanceTracker(QObject):
         lines = sorted(reversed(lines), key=lambda line: line.day, reverse=True)
         found = []
         for line in lines:
-            merchant, kind = book.merchants[line.key], book.categories[line.key]
-            is_learned = book.learned.get(merchant) is kind
+            kind = book.categories[line.key]
+            is_learned = Correction(book.merchants[line.key], kind) in book.learned
             found.append(
                 BankLine(
                     key=line.key,
@@ -367,7 +365,6 @@ class FinanceTracker(QObject):
                     account=shown[line.account].name,
                     category=kind,
                     is_chosen=line.choice is not None or is_learned,
-                    alike=book.alike[merchant] if merchant else 1,
                 )
             )
         return tuple(found)
@@ -379,6 +376,15 @@ class FinanceTracker(QObject):
         return book.once(
             lambda: list_unsorted(book.ledger, book.categories, currency), "unsorted", currency
         )
+
+    def count_alike(self, key: str, category: str) -> int:
+        """Nombre d'opérations qui prendraient cette catégorie si elle valait pour le marchand.
+
+        Args:
+            key: Numéro de l'opération choisie.
+            category: Catégorie choisie.
+        """
+        return len(edit_ledger.list_alike(self.ledger, key, Category(category)))
 
     # ─── Ce qu'on y change : faux si le PC a refusé, et rien n'a changé ───────
 
@@ -501,7 +507,7 @@ class FinanceTracker(QObject):
 
     @property
     def hidden_dues(self) -> tuple[str, ...]:
-        """Marchands dont le prélèvement n'est plus annoncé, à la demande de la personne."""
+        """Prélèvements que la personne a cachés, ou marchands qu'elle a cachés en entier."""
         return self.ledger.hidden_dues
 
     def show_due(self, key: str) -> bool:

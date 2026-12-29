@@ -2,6 +2,9 @@
 
 Une devise à la fois : rien n'est converti ni mélangé. Tout ce qui n'est pas entre les comptes de la
 personne est compté une seule fois, ce qui n'est pas classé compris.
+
+Un mois à moitié connu est donné pour ce qu'il est : sinon, il passerait pour un mois où l'on a peu
+dépensé.
 """
 
 from __future__ import annotations
@@ -9,16 +12,17 @@ from __future__ import annotations
 from calendar import monthrange
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from itertools import groupby, pairwise
 
 from modules.finance_tracker.entities.category import SPENDING, Category
 from modules.finance_tracker.entities.ledger import Budget, Ledger
-from modules.finance_tracker.entities.operation import Account, Operation
+from modules.finance_tracker.entities.operation import Account, Operation, Period
 from modules.finance_tracker.entities.report import CategoryTotal, MonthReport, MonthTotal
-
-# Les opérations d'une devise, par numéro de mois.
-_Months = Mapping[int, Sequence[Operation]]
+from modules.finance_tracker.use_cases.known_days import is_surely_missing
+from modules.finance_tracker.use_cases.name_merchant import merchant_of
 
 _MONTHS_IN_YEAR = 12
 _LONGEST_MONTH = 31
@@ -26,6 +30,40 @@ _MONTHS_SHOWN = 12
 # Opérations par mois. Un compte qui sert moins, comme un livret, peut rester muet des semaines :
 # son silence ne dit pas qu'un relevé manque.
 _OFTEN = 3
+# Un relevé qui commence le 2, ou le 4 après un week-end, est sans doute entier.
+_LATEST_START = 4
+# Après, un compte dont plus rien n'arrive est tenu pour fermé.
+_MONTHS_AWAITED = 3
+# Entre deux relevés, un silence plus long est suspect s'il aurait dû contenir cinq opérations :
+# ses jours, multipliés par celles du mois voisin le plus actif, atteignent alors cinq fois trente.
+_USUAL_SILENCE = 7
+_TOO_SILENT = 150
+
+
+@dataclass(frozen=True)
+class _Use:
+    """Ce qu'Iris connaît d'un compte.
+
+    Attributes:
+        account: Le compte.
+        periods: Ses jours connus (voir `known_periods`).
+        holes: Entre deux périodes, là où il manque un relevé : le dernier jour connu avant, et le
+            premier après.
+        counts: Combien d'opérations, par numéro de mois.
+    """
+
+    account: Account
+    periods: tuple[Period, ...]
+    holes: tuple[tuple[date, date], ...]
+    counts: Counter[int]
+
+    @property
+    def first(self) -> date:
+        return self.periods[0].first
+
+    @property
+    def last(self) -> date:
+        return self.periods[-1].last
 
 
 def month_number(day: date) -> int:
@@ -50,20 +88,47 @@ def day_in_month(number: int, day: int) -> date:
     return date(year, month + 1, min(day, monthrange(year, month + 1)[1]))
 
 
-def list_months(ledger: Ledger, currency: str) -> tuple[date, ...]:
+def known_periods(account: Account, days: Iterable[date], today: date) -> tuple[Period, ...]:
+    """Les jours dont Iris connaît les opérations d'un compte, du plus ancien au plus récent.
+
+    Ceux de ses relevés. Sans relevé, ou autour d'eux, ce que la banque a donné : du jour de la
+    première opération à celui de la dernière, ou du solde.
+
+    Args:
+        account: Le compte.
+        days: Les jours de ses opérations.
+        today: La date du jour : rien n'est connu des suivants.
+    """
+    seen = sorted({day for day in days if day <= today})
+    if seen and not account.known and account.balance_day:
+        seen.append(max(seen[-1], min(account.balance_day, today)))
+    others = [
+        day for day in seen if not any(each.first <= day <= each.last for each in account.known)
+    ]
+    found = list(account.known)
+    for _rank, group in groupby(
+        others, key=lambda day: sum(day > each.last for each in account.known)
+    ):
+        stretch = list(group)
+        found.append(Period(stretch[0], stretch[-1]))
+    return tuple(sorted(found, key=lambda period: period.first))
+
+
+def list_months(ledger: Ledger, currency: str, today: date) -> tuple[date, ...]:
     """Liste les mois à montrer, du premier au dernier qui a une opération, sans trou.
 
     Args:
         ledger: Le livre de la personne.
         currency: Devise des comptes à regarder.
+        today: La date du jour. Une opération datée de plus tard n'ouvre pas un mois à venir.
 
     Returns:
         Le premier jour de chacun.
     """
-    months = _by_month(ledger, currency)
-    if not months:
+    numbers = [number for number in _by_month(ledger, currency) if number <= month_number(today)]
+    if not numbers:
         return ()
-    return tuple(day_in_month(number, 1) for number in range(min(months), max(months) + 1))
+    return tuple(day_in_month(number, 1) for number in range(min(numbers), max(numbers) + 1))
 
 
 def report_month(
@@ -83,11 +148,10 @@ def report_month(
         today: La date du jour.
     """
     number = month_number(month)
-    months = _by_month(ledger, currency)
-    operations = months.get(number, ())
-    accounts = [account for account in ledger.accounts if account.currency == currency]
+    operations = _by_month(ledger, currency).get(number, ())
     income, spent = _share_out(operations, categories)
     unsorted = [each for each in operations if _category(each, categories) is Category.TO_SORT]
+    since, until, missing = _find_gaps(_list_uses(ledger, currency, today), number, today)
     return MonthReport(
         month=day_in_month(number, 1),
         currency=currency,
@@ -95,13 +159,18 @@ def report_month(
         spent=_sum(spent.values()),
         totals=_totals(spent, ledger.budgets, currency),
         unsorted=len(unsorted),
-        until=_known_until(accounts, months, number, today),
-        missing=_missing(accounts, months, number),
+        since=since,
+        until=until,
+        missing=missing,
     )
 
 
 def total_months(
-    ledger: Ledger, categories: Mapping[str, Category], currency: str, until: date
+    ledger: Ledger,
+    categories: Mapping[str, Category],
+    currency: str,
+    until: date,
+    today: date,
 ) -> tuple[MonthTotal, ...]:
     """Fait l'historique : au plus douze mois, sans ceux d'avant la première opération.
 
@@ -110,15 +179,19 @@ def total_months(
         categories: La catégorie de chaque opération, par numéro.
         currency: Devise des comptes à regarder.
         until: Un jour du dernier mois.
+        today: La date du jour.
     """
     months = _by_month(ledger, currency)
     if not months:
         return ()
-    last = month_number(until)
+    last, uses = month_number(until), _list_uses(ledger, currency, today)
     history = []
     for number in range(max(min(months), last - _MONTHS_SHOWN + 1), last + 1):
         income, spent = _share_out(months.get(number, ()), categories)
-        history.append(MonthTotal(day_in_month(number, 1), income, _sum(spent.values())))
+        is_complete = not any(_find_gaps(uses, number, today))
+        history.append(
+            MonthTotal(day_in_month(number, 1), income, _sum(spent.values()), is_complete)
+        )
     return tuple(history)
 
 
@@ -137,15 +210,21 @@ def _share_out(
     """Range chaque opération une seule fois : dans les revenus, ou dans une dépense."""
     income = Decimal(0)
     spent: defaultdict[Category, Decimal] = defaultdict(Decimal)
+    # Avant même d'être classé, un marchand qui rembourse ne donne pas un revenu.
+    unsorted: defaultdict[str, Decimal] = defaultdict(Decimal)
     for operation in operations:
         category = _category(operation, categories)
-        if category is Category.INTERNAL:
-            continue
-        is_unsorted_income = category is Category.TO_SORT and operation.amount >= 0
-        if category is Category.INCOME or is_unsorted_income:
+        if category is Category.TO_SORT:
+            unsorted[merchant_of(operation.label) or operation.key] += operation.amount
+        elif category is Category.INCOME:
             income += operation.amount
-        else:
+        elif category is not Category.INTERNAL:
             spent[category] -= operation.amount
+    for amount in unsorted.values():
+        if amount < 0:
+            spent[Category.TO_SORT] -= amount
+        else:
+            income += amount
     return income, dict(spent)
 
 
@@ -166,45 +245,95 @@ def _totals(
     return tuple(sorted(totals, key=lambda total: -total.spent))
 
 
-def _known_until(
-    accounts: Iterable[Account], months: _Months, number: int, today: date
-) -> date | None:
-    """Dernier jour où tout est connu, `None` si le mois est complet.
+def _list_uses(ledger: Ledger, currency: str, today: date) -> list[_Use]:
+    """Les comptes de cette devise dont Iris connaît au moins un jour."""
+    days: defaultdict[str, list[date]] = defaultdict(list)
+    for operation in ledger.operations:
+        days[operation.account].append(operation.day)
+    uses = []
+    for account in ledger.accounts:
+        periods = known_periods(account, days[account.key], today)
+        if account.currency == currency and periods:
+            counts = Counter(month_number(day) for day in days[account.key])
+            holes = tuple(
+                (before.last, after.first)
+                for before, after in pairwise(periods)
+                if _is_statement_missing(before, after, counts)
+            )
+            uses.append(_Use(account, periods, holes, counts))
+    return uses
 
-    Seuls comptent les comptes qui ont servi ce mois-ci ou le mois d'avant : un compte fermé depuis
-    un an n'empêche aucun mois d'être complet. Ceux qui servent peu ne comptent que s'ils sont
-    seuls.
+
+def _is_statement_missing(before: Period, after: Period, counts: Counter[int]) -> bool:
+    """Vrai si ces deux périodes d'un compte ne se suivent pas : c'est prouvé, ou très probable."""
+    if is_surely_missing(before, after):
+        return True
+    silence = (after.first - before.last).days - 1
+    near = range(month_number(before.last) - 1, month_number(after.first) + 2)
+    return silence > _USUAL_SILENCE and silence * max(counts[each] for each in near) >= _TOO_SILENT
+
+
+def _find_gaps(
+    uses: Sequence[_Use], number: int, today: date
+) -> tuple[date | None, date | None, tuple[str, ...]]:
+    """Ce qu'Iris ne sait pas d'un mois.
+
+    Returns:
+        Son premier jour connu et le dernier, s'ils ne sont pas ceux du mois, et les comptes où il
+        manque sans doute un relevé.
     """
-    last_days: dict[str, date] = {}
-    for operation in (each for operations in months.values() for each in operations):
-        last_days[operation.account] = max(
-            last_days.get(operation.account, date.min), operation.day
-        )
-    uses = [Counter(each.account for each in months.get(near, ())) for near in (number - 1, number)]
-    used = {key for count in uses for key in count}
-    often = {key for count in uses for key, times in count.items() if times >= _OFTEN}
-    known = [
-        max(last_days[account.key], account.balance_day or date.min)
-        for account in accounts
-        if account.key in (often or used)
-    ]
-    end = day_in_month(number, _LONGEST_MONTH)
-    if today > end and all(day >= end for day in known):
-        return None
-    return min(today, end, *known)
+    begin, end = day_in_month(number, 1), day_in_month(number, _LONGEST_MONTH)
+    first = min((use.first for use in uses), default=begin)
+    awaited = _list_awaited(uses, number)
+    last_days = [use.last for use in awaited if begin <= use.last < end]
+    if today <= end:
+        last_days.append(today)
+    missing = {use.account.key for use in awaited if use.last < begin}
+    # Un compte ouvert ce mois-là part de zéro : il ne lui manque rien.
+    missing |= {
+        use.account.key
+        for use in awaited
+        if first < use.first and _starts_late(use.first, number) and use.periods[0].opening != 0
+    }
+    missing |= {
+        use.account.key
+        for use in uses
+        if any(before < end and after > begin for before, after in use.holes)
+        or _is_oddly_empty(use, number)
+    }
+    return (
+        first if _starts_late(first, number) else None,
+        min(last_days, default=None),
+        tuple(use.account.name for use in uses if use.account.key in missing),
+    )
 
 
-def _missing(accounts: Iterable[Account], months: _Months, number: int) -> tuple[str, ...]:
-    """Noms des comptes vides ce mois-là, alors qu'ils servent juste avant et juste après."""
-    before, during, after = (
-        Counter(operation.account for operation in months.get(near, ()))
-        for near in (number - 1, number, number + 1)
-    )
-    return tuple(
-        account.name
-        for account in accounts
-        if not during[account.key] and min(before[account.key], after[account.key]) >= _OFTEN
-    )
+def _list_awaited(uses: Iterable[_Use], number: int) -> list[_Use]:
+    """Les comptes dont on attend un relevé ce mois-là.
+
+    Un compte fermé depuis un an n'empêche aucun mois d'être complet. Ceux qui servent peu ne
+    comptent que s'ils sont seuls.
+    """
+    alive = [use for use in uses if number - month_number(use.last) <= _MONTHS_AWAITED]
+    often = []
+    for use in alive:
+        near = min(number, month_number(use.last))
+        if max(use.counts[month] for month in (near - 1, near, near + 1)) >= _OFTEN:
+            often.append(use)
+    return often or alive
+
+
+def _starts_late(day: date, number: int) -> bool:
+    return month_number(day) == number and day.day > _LATEST_START
+
+
+def _is_oddly_empty(use: _Use, number: int) -> bool:
+    """Vrai si ce compte est vide ce mois-là, alors qu'il sert juste avant et juste après."""
+    begin, end = day_in_month(number, 1), day_in_month(number, _LONGEST_MONTH)
+    if any(period.first <= begin and end <= period.last for period in use.account.known):
+        return False
+    around = min(use.counts[number - 1], use.counts[number + 1])
+    return not use.counts[number] and around >= _OFTEN
 
 
 def _category(operation: Operation, categories: Mapping[str, Category]) -> Category:

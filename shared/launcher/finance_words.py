@@ -12,6 +12,7 @@ from decimal import Decimal
 from shared.i18n import long_date, month_and_year, tr
 from shared.launcher import holdings_import
 from shared.launcher.fund_cards import currency_name
+from shared.launcher.holdings_form import typed_number
 from shared.launcher.ideas_page import money, number
 
 NAME = "Finance Tracker"
@@ -23,7 +24,7 @@ TABS = (OVERVIEW, OPERATIONS, BUDGET, DUES, ACCOUNTS)
 
 READING, LOCKED, EMPTY, READY = "reading", "locked", "empty", "ready"
 
-_INCOME, _INTERNAL, TO_SORT = "income", "internal", "to_sort"
+INCOME, _INTERNAL, TO_SORT = "income", "internal", "to_sort"
 CATEGORY_LABELS = {
     "groceries": "Courses",
     "housing": "Logement",
@@ -39,13 +40,13 @@ CATEGORY_LABELS = {
     "bank_fees": "Frais bancaires",
     "cash": "Retraits d'espèces",
     "other": "Divers",
-    _INCOME: "Revenus",
+    INCOME: "Revenus",
     _INTERNAL: "Entre tes comptes",
     TO_SORT: "À classer",
 }
 # Celles qui peuvent avoir un budget, puis celles que la personne peut choisir.
-SPENDING = tuple(code for code in CATEGORY_LABELS if code not in (_INCOME, _INTERNAL, TO_SORT))
-CHOICES = (*SPENDING, _INCOME, _INTERNAL)
+SPENDING = tuple(code for code in CATEGORY_LABELS if code not in (INCOME, _INTERNAL, TO_SORT))
+CHOICES = (*SPENDING, INCOME, _INTERNAL)
 
 DAY, AMOUNT, DEBIT, CREDIT, DETAIL, IGNORED = (
     "day",
@@ -182,6 +183,13 @@ BANK_PROBLEM_TEXTS = {
     "unreadable": "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.",
 }
 
+# Pourquoi un montant tapé est refusé.
+NO_AMOUNT = "Écris un montant au-dessus de zéro, comme 250 ou 49,90."
+TOO_FINE = (
+    "Écris deux chiffres au plus après la virgule : « 1,234 » peut se lire 1 234, ou un peu plus "
+    "de 1."
+)
+
 ONCE, YEARLY = "once", "yearly"
 REPEAT_LABELS = {
     ONCE: "Une seule fois",
@@ -219,6 +227,11 @@ def currency_text(code: str) -> str:
     return tr(_RARER_CURRENCIES[code]) if code in _RARER_CURRENCIES else currency_name(code)
 
 
+def currency_unit(code: str) -> str:
+    """Comment une devise s'écrit à côté d'un montant : « € », ou ses trois lettres."""
+    return money(0, code, 0).replace("0", "").strip()
+
+
 def amount_text(amount: Decimal, currency: str, *, signed: bool = False) -> str:
     """Montant exact, avec sa devise si elle est connue.
 
@@ -251,17 +264,26 @@ def month_title(month: date) -> str:
     return name[:1].upper() + name[1:]
 
 
-def until_text(until: date | None) -> str:
-    """Jusqu'où vont les chiffres d'un mois incomplet. Vide s'il est complet."""
-    return tr("Chiffres jusqu'au {day}").format(day=long_date(until)) if until else ""
+def until_text(until: date | None, since: date | None = None) -> str:
+    """Les jours que couvrent les chiffres d'un mois. Vide s'ils le couvrent en entier.
+
+    Args:
+        until: Dernier jour connu, `None` si c'est le dernier du mois.
+        since: Premier jour connu, `None` si c'est le premier du mois.
+    """
+    if since is None:
+        return tr("Chiffres jusqu'au {day}").format(day=long_date(until)) if until else ""
+    if until is None:
+        return tr("Chiffres à partir du {day}").format(day=long_date(since))
+    return tr("Chiffres du {first} au {last}").format(first=long_date(since), last=long_date(until))
 
 
 def missing_text(names: Sequence[str]) -> str:
-    """Prévient qu'il manque le relevé de certains comptes. Vide s'il n'en manque aucun."""
+    """Prévient qu'il manque un relevé de certains comptes. Vide s'il n'en manque aucun."""
     if not names:
         return ""
     return tr(
-        "Il manque sans doute le relevé de ce mois pour : {names}. Ces chiffres sont donc "
+        "Il manque sans doute un relevé de ce mois pour : {names}. Ces chiffres sont donc "
         "incomplets."
     ).format(names=", ".join(names))
 
@@ -271,12 +293,32 @@ def over_text(excess: Decimal, currency: str) -> str:
     return tr("dépassé de {amount}").format(amount=amount_text(excess, currency))
 
 
-def due_amount(amount: Decimal | None, currency: str) -> str:
-    """Montant d'un paiement attendu, ou « montant variable » s'il n'est pas connu."""
-    return tr("montant variable") if amount is None else amount_text(amount, currency)
+def due_amount(amount: Decimal | None, currency: str, *, is_guessed: bool = False) -> str:
+    """Montant d'un paiement attendu.
+
+    Args:
+        amount: Le montant, `None` s'il n'est pas connu.
+        currency: Ses trois lettres.
+        is_guessed: Vrai si Iris a repéré ce paiement : son montant change alors à chaque fois.
+            Sinon, la personne a laissé la case vide.
+    """
+    if amount is not None:
+        return amount_text(amount, currency)
+    return tr("montant variable" if is_guessed else "montant non précisé")
+
+
+def refused_amount_text(text: str) -> str:
+    """Pourquoi un montant tapé est refusé.
+
+    Args:
+        text: Ce que la personne a tapé.
+    """
+    return tr(TOO_FINE if typed_number(text) else NO_AMOUNT)
 
 
 def when_text(day: date, today: date) -> str:
-    """Délai avant un jour à venir : « aujourd'hui », « demain », « dans 3 jours »."""
+    """Délai avant un paiement : « demain », « dans 3 jours », ou « attendu depuis 2 jours »."""
     days = (day - today).days
+    if days < 0:
+        return counted(-days, "attendu depuis hier", "attendu depuis {n} jours")
     return tr({0: "aujourd'hui", 1: "demain"}.get(days, "dans {n} jours")).format(n=days)

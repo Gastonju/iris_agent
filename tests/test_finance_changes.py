@@ -20,6 +20,7 @@ from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.ledger import Budget, Correction, Due, Ledger, Repeat
 from modules.finance_tracker.entities.operation import Account, Period
 from modules.finance_tracker.use_cases import edit_ledger
+from modules.finance_tracker.use_cases.classify import classify
 from modules.finance_tracker.use_cases.save_statement import (
     add_statement,
     compare,
@@ -35,6 +36,14 @@ _BREAD_AGAIN = operation(date(2026, 12, 9), "CARTE 09/12 BOULANGERIE DU PORT", "
 _REFUND = operation(date(2026, 12, 10), "CARTE 10/12 BOULANGERIE DU PORT", "2.00", key="refund")
 _RENT = operation(date(2026, 12, 5), "PRLV LOYER RESIDENCE", "-600", key="rent")
 _LEDGER = ledger(_BREAD, _BREAD_AGAIN, _REFUND, _RENT)
+# Un employeur chez qui la personne achète aussi.
+_SHOP = ledger(
+    operation(date(2026, 12, 1), "VIR ZORGLUB SARL", "900", key="pay"),
+    operation(date(2026, 12, 2), "VIR ZORGLUB SARL", "150", key="bonus"),
+    operation(date(2026, 12, 9), "CARTE 08/12 ZORGLUB SARL", "-45", key="order"),
+    operation(date(2026, 12, 16), "CARTE 15/12 ZORGLUB SARL", "-15", key="again"),
+)
+_EVERYTHING_ELSE = dict.fromkeys(("pay", "bonus", "order", "again"), Category.OTHER)
 
 # ─── Classer ──────────────────────────────────────────────────────────────────
 
@@ -69,6 +78,51 @@ def test_an_income_never_takes_the_choice_of_a_payment() -> None:
     before = edit_ledger.choose_category(_LEDGER, "bread", Category.GROCERIES, for_all=False)
     changed = edit_ledger.choose_category(before, "refund", Category.INCOME, for_all=True)
     assert _choices(changed)["bread"] is Category.GROCERIES
+
+
+def test_an_income_is_learned_for_the_money_received_only() -> None:
+    learned = edit_ledger.choose_category(_SHOP, "order", Category.OTHER, for_all=True)
+    paid = edit_ledger.choose_category(learned, "pay", Category.INCOME, for_all=True)
+    # Ce qui sort garde ce qui avait été appris.
+    assert classify(paid) == {**_EVERYTHING_ELSE, "pay": Category.INCOME, "bonus": Category.INCOME}
+    # Classer ensuite une dépense laisse le revenu où il est.
+    sorted_later = edit_ledger.choose_category(paid, "again", Category.SHOPPING, for_all=True)
+    assert classify(sorted_later) == {
+        "pay": Category.INCOME,
+        "bonus": Category.INCOME,
+        "order": Category.SHOPPING,
+        "again": Category.SHOPPING,
+    }
+    # Sauf si c'est l'argent reçu que la personne classe autrement.
+    changed = edit_ledger.choose_category(sorted_later, "pay", Category.HEALTH, for_all=True)
+    assert set(classify(changed).values()) == {Category.HEALTH}
+
+
+def test_money_that_goes_out_teaches_no_income() -> None:
+    # Un trop-perçu rendu à l'employeur : cette ligne-là seulement.
+    changed = edit_ledger.choose_category(_SHOP, "order", Category.INCOME, for_all=True)
+    assert (changed.corrections, _choices(changed)) == (
+        (),
+        {"pay": None, "bonus": None, "order": Category.INCOME, "again": None},
+    )
+
+
+@pytest.mark.parametrize("key", ["pay", "bonus", "order", "again"])
+@pytest.mark.parametrize(
+    ("category", "is_income_known"),
+    [(Category.INCOME, False), (Category.SHOPPING, False), (Category.SHOPPING, True)],
+)
+def test_what_is_announced_is_what_changes(
+    key: str, category: Category, is_income_known: bool
+) -> None:
+    before = edit_ledger.choose_category(_SHOP, "again", Category.OTHER, for_all=True)
+    if is_income_known:
+        before = edit_ledger.choose_category(before, "pay", Category.INCOME, for_all=True)
+    old = classify(before)
+    new = classify(edit_ledger.choose_category(before, key, category, for_all=True))
+    changed = {known for known in new if new[known] is not old[known]}
+    assert edit_ledger.list_alike(before, key, category) == changed
+    assert key in changed and {new[known] for known in changed} == {category}
 
 
 def test_a_label_that_names_nobody_teaches_nothing() -> None:
@@ -245,6 +299,14 @@ def test_the_days_covered_by_each_statement_are_remembered() -> None:
     ]
     # Un relevé qui ne dit pas ses jours n'invente rien.
     assert add_statement(_LEDGER, statement(_PART), [_keep(_PART, "main")]).accounts[0].known == ()
+
+
+def test_an_account_opened_with_its_first_statement_starts_from_zero() -> None:
+    first, last = date(2026, 12, 1), date(2026, 12, 28)
+    part = replace(_PART, closing=_D("1497.50"), first_day=first, last_day=last)
+    after = add_statement(Ledger(), statement(part), [_keep(part)])
+    # 1497,50 + 2,50 − 1500.
+    assert after.accounts[0].known == (Period(first, last, _D(0), _D("1497.50")),)
 
 
 def test_two_identical_coffees_stay_two() -> None:

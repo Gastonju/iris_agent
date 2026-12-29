@@ -6,8 +6,10 @@ Tous les libellés sont inventés, écrits à la façon des banques de chaque pa
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import accumulate
 
 import pytest
 from hypothesis import given, settings
@@ -15,7 +17,7 @@ from hypothesis import strategies as st
 
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.ledger import Correction, Ledger
-from modules.finance_tracker.entities.operation import Account
+from modules.finance_tracker.entities.operation import Account, Operation
 from modules.finance_tracker.use_cases.category_rules import _FLOORS
 from modules.finance_tracker.use_cases.classify import classify, list_unsorted
 from modules.finance_tracker.use_cases.name_merchant import (
@@ -438,10 +440,15 @@ def test_a_merchant_learned_as_income_only_earns_when_money_comes_in() -> None:
     learned = (Correction("boulangerie du port", Category.INCOME),)
     label = "VIR BOULANGERIE DU PORT"
     assert _category(label, "900", corrections=learned) is Category.INCOME
-    assert _category(label, "-900", corrections=learned) is Category.TO_SORT
-    # Le pain acheté à son employeur reste à classer : la personne a parlé, pas les mots.
+    # Ce qui sort reste classé comme avant : par les mots, ou par ce qui a été appris d'autre.
     bread = "CARTE BOULANGERIE DU PORT"
-    assert _category(bread, "-2", corrections=learned) is Category.TO_SORT
+    for paid in (label, bread):
+        assert _category(paid, "-2", corrections=learned) is _category(paid, "-2")
+    assert _category(bread, "-2") is Category.GROCERIES
+    both = (*learned, Correction("boulangerie du port", Category.OUTINGS))
+    for corrections in (both, both[::-1]):
+        assert _category(label, "900", corrections=corrections) is Category.INCOME
+        assert _category(bread, "-2", corrections=corrections) is Category.OUTINGS
 
 
 def test_a_label_without_a_name_learns_nothing() -> None:
@@ -517,13 +524,69 @@ def test_a_salary_does_not_vanish_when_the_same_amount_leaves_elsewhere() -> Non
     assert _pair("VIR LIVRET A", "VIR SALAIRE ACME") == [Category.INTERNAL, Category.INCOME]
 
 
-def test_two_accounts_and_one_currency_make_a_transfer() -> None:
+def test_a_transfer_needs_two_known_accounts() -> None:
     out = operation(TODAY, "VIR DURAND ANNE", "-100", key="out")
-    accounts = (MAIN, SAVINGS, _DOLLARS)
-    for account in ("main", "usd", "inconnu"):
+    for account in ("main", "inconnu"):
         back = operation(TODAY, "VIR DURAND ANNE", "100", account=account, key="back")
-        found = classify(ledger(out, back, accounts=accounts))
-        assert found == {"out": Category.TO_SORT, "back": Category.TO_SORT}
+        assert classify(ledger(out, back)) == {"out": Category.TO_SORT, "back": Category.TO_SORT}
+
+
+def _exchange(out: str, back: str, days: int = 0, *others: Operation) -> set[str]:
+    """Ce qui est vu comme un virement de 100 € vers le compte en dollars."""
+    book = ledger(
+        operation(TODAY, out, "-100", key="out"),
+        operation(TODAY + timedelta(days=days), back, "108.20", account="usd", key="back"),
+        *others,
+        accounts=(MAIN, SAVINGS, _DOLLARS),
+    )
+    return {key for key, found in classify(book).items() if found is Category.INTERNAL}
+
+
+@pytest.mark.parametrize(
+    ("out", "back", "days"),
+    [
+        ("VIR SEPA DURAND ANNE", "TRANSFER FROM DURAND ANNE", 3),
+        ("VIR DURAND ANNE", "VIR DURAND ANNE", -3),
+        ("VIR VERS COMPTE DOLLARS", "VIR DEPUIS COMPTE EUROS", 0),
+        ("CHANGE EUR/USD", "CHANGE EUR/USD", 0),
+        ("Converted 100.00 EUR to 108.20 USD", "Converted 100.00 EUR to 108.20 USD", 0),
+    ],
+)
+def test_a_sure_transfer_between_two_currencies_is_internal(out: str, back: str, days: int) -> None:
+    assert _exchange(out, back, days) == {"out", "back"}
+
+
+@pytest.mark.parametrize(
+    ("out", "back", "days"),
+    [
+        ("VIR DURAND ANNE", "TRANSFER FROM DURAND ANNE", 4),
+        # Un ami payé en euros, un client qui paie en dollars : aucun montant ne les départage.
+        ("VIR MARTIN PAUL", "TRANSFER FROM ACME", 0),
+        ("VIR MARTIN PAUL", "VIREMENT RECU", 0),
+        ("VIR MARTIN PAUL", "ZELLE PAYMENT FROM PAUL", 0),
+        ("VIR COMPTE EN DOLLARS", "VIREMENT RECU", 0),
+        ("VIREMENT EMIS", "VIREMENT RECU", 0),
+        # L'un des deux ne parle ni de virement ni de change, ou dit déjà à quoi il sert.
+        ("CHEZ DURAND", "TRANSFER FROM DURAND", 0),
+        ("CARTE DURAND ANNE", "TRANSFER FROM DURAND ANNE", 0),
+        ("VIR LOYER DURAND ANNE", "TRANSFER FROM DURAND ANNE", 0),
+    ],
+)
+def test_an_unsure_transfer_between_two_currencies_stays_to_sort(
+    out: str, back: str, days: int
+) -> None:
+    assert _exchange(out, back, days) == set()
+
+
+def test_two_answers_to_a_transfer_between_two_currencies_prove_nothing() -> None:
+    label = "VIR DURAND ANNE"
+    again = operation(TODAY, label, "54.10", account="usd", key="again")
+    assert _exchange(label, label, 1, again) == set()
+    sent_again = operation(TODAY, label, "-50", key="again")
+    assert _exchange(label, label, 1, sent_again) == set()
+    # Le même montant dans la même devise l'emporte.
+    aside = operation(TODAY, label, "100", account="savings", key="aside")
+    assert _exchange(label, label, 1, aside) == {"out", "aside"}
 
 
 def test_one_arrival_answers_one_departure_the_closest() -> None:
@@ -537,6 +600,35 @@ def test_one_arrival_answers_one_departure_the_closest() -> None:
         "close": Category.INTERNAL,
         "back": Category.INTERNAL,
     }
+
+
+def _repeated(days: Sequence[int], delays: Sequence[int]) -> tuple[list[Operation], ...]:
+    """Le même virement, parti ces jours-là et reçu après ces délais."""
+    starts = [date(2026, 1, 5) + timedelta(days=day) for day in days]
+    outs = [operation(day, "VIR MA BANQUE", "-100", key=f"out{day}") for day in starts]
+    backs = [
+        operation(day + timedelta(days=delay), "VIR RECU", "100", "savings", key=f"back{day}")
+        for day, delay in zip(starts, delays, strict=True)
+    ]
+    return outs, backs
+
+
+def test_a_weekly_transfer_received_four_days_later_is_never_forgotten() -> None:
+    outs, backs = _repeated(range(0, 329, 7), [4] * 47)
+    for lines in ((*outs, *backs), (*backs, *outs[::-1])):
+        assert set(classify(ledger(*lines)).values()) == {Category.INTERNAL}
+    # Le dernier n'est pas encore arrivé : c'est lui qui reste, pas celui de janvier.
+    found = classify(ledger(*outs, *backs[:-1]))
+    assert [key for key, kind in found.items() if kind is Category.TO_SORT] == [outs[-1].key]
+
+
+@given(st.lists(st.tuples(st.integers(1, 9), st.integers(0, 4)), min_size=1, max_size=40))
+def test_the_same_transfer_again_and_again_is_never_forgotten(
+    steps: list[tuple[int, int]],
+) -> None:
+    days = list(accumulate(step for step, _ in steps))
+    outs, backs = _repeated(days, [delay for _, delay in steps])
+    assert set(classify(ledger(*outs, *backs)).values()) == {Category.INTERNAL}
 
 
 def test_a_common_name_says_more_than_the_date() -> None:
@@ -586,8 +678,9 @@ def test_what_is_unsorted_is_listed_by_merchant_the_heaviest_first() -> None:
     categories = classify(book)
     # 30 + 12,50 + 2. Le jour de la dernière a deux opérations : c'est la dernière ajoutée.
     assert list_unsorted(book, categories, "EUR") == (
-        UnsortedMerchant("b", "VIR MARTIN PAUL", 1, Decimal(80), "EUR"),
-        UnsortedMerchant("a3", "CARTE 09/12/26 CHEZ LULU", 3, Decimal("-44.50"), "EUR"),
+        # Son nom, sans la date d'un seul de ses achats.
+        UnsortedMerchant("b", "MARTIN PAUL", 1, Decimal(80), "EUR"),
+        UnsortedMerchant("a3", "CHEZ LULU", 3, Decimal("-44.50"), "EUR"),
         # Deux chèques : rien ne dit qu'ils se ressemblent.
         UnsortedMerchant("c1", "CHEQUE 1234567", 1, Decimal(-20), "EUR"),
         UnsortedMerchant("c2", "CHEQUE 7654321", 1, Decimal(-20), "EUR"),
@@ -596,6 +689,16 @@ def test_what_is_unsorted_is_listed_by_merchant_the_heaviest_first() -> None:
     assert (dollars.key, dollars.amount) == ("dollars", Decimal(-900))
     assert list_unsorted(book, categories, "GBP") == ()
     assert list_unsorted(Ledger(), {}, "EUR") == ()
+
+
+def test_the_money_received_speaks_for_a_merchant_to_sort() -> None:
+    book = ledger(
+        operation(date(2026, 12, 1), "VIR ZORGLUB", "900", key="pay"),
+        operation(date(2026, 12, 9), "CARTE ZORGLUB", "-45", key="order"),
+    )
+    # « Revenus » choisi sur sa ligne doit concerner l'argent reçu, pas le dernier achat.
+    (merchant,) = list_unsorted(book, classify(book), "EUR")
+    assert (merchant.key, merchant.count) == ("pay", 2)
 
 
 def test_fifteen_thousand_operations_are_classified_at_once() -> None:
@@ -618,11 +721,13 @@ def test_fifteen_thousand_operations_are_classified_at_once() -> None:
     assert time.monotonic() - start < 10
 
 
-def test_thousands_of_identical_transfers_do_not_freeze_iris() -> None:
-    outs = [operation(TODAY, "VIR DURAND", "-10", key=f"out{n}") for n in range(7_500)]
+@pytest.mark.parametrize("per_day", [1, 5, 7_500])
+def test_thousands_of_identical_transfers_do_not_freeze_iris(per_day: int) -> None:
+    days = [TODAY - timedelta(days=n // per_day) for n in range(7_500)]
+    outs = [operation(day, "VIR DURAND", "-10", key=f"out{n}") for n, day in enumerate(days)]
     backs = [
-        operation(TODAY, "VIR MARTIN", "10", account="savings", key=f"back{n}")
-        for n in range(7_500)
+        operation(day + timedelta(days=1), "VIR MARTIN", "10", account="savings", key=f"back{n}")
+        for n, day in enumerate(days)
     ]
     start = time.monotonic()
     found = classify(ledger(*outs, *backs))

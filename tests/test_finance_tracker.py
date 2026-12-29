@@ -401,12 +401,7 @@ def test_operations_are_filtered_and_sorted(desk: Desk) -> None:
     finance.choose_category("cafe", "outings", for_all=False)
     assert _keys(finance, category="outings") == ["cafe"]
     (line,) = finance.operations(category="outings")
-    assert (line.account, line.currency, line.is_chosen, line.alike) == (
-        "Compte courant",
-        "EUR",
-        True,
-        1,
-    )
+    assert (line.account, line.currency, line.is_chosen) == ("Compte courant", "EUR", True)
 
 
 @pytest.mark.parametrize("text", ["ПЯТЕРОЧКА", "пятерочка", "ΦΟΎΡΝΟΣ", "φουρνος", "€"])
@@ -419,7 +414,7 @@ def test_a_search_works_in_every_alphabet(desk: Desk, text: str) -> None:
 
 def test_a_merchant_learned_once_is_known_for_ever(desk: Desk) -> None:
     finance = desk.open(ledger(*_SHOWN))
-    assert {line.alike for line in finance.operations(text="boulangerie")} == {2}
+    assert finance.count_alike("bread", "outings") == 2
     assert finance.choose_category("bread", "outings", for_all=True)
     lines = finance.operations(text="boulangerie")
     assert {(line.category, line.is_chosen) for line in lines} == {(Category.OUTINGS, True)}
@@ -427,6 +422,22 @@ def test_a_merchant_learned_once_is_known_for_ever(desk: Desk) -> None:
     desk.give(finance, FIRST_FILE)
     finance.save_statement(keep_new(finance, name="Autre"))
     assert len(finance.operations(category="outings", text="boulangerie")) == 3
+
+
+def test_a_merchant_who_pays_and_sells_is_learned_twice(desk: Desk) -> None:
+    lines = [
+        operation(TODAY, "ZORGLUB SARL", amount, key=amount) for amount in ("900", "-45", "-15")
+    ]
+    finance = desk.open(ledger(*lines))
+    assert finance.choose_category("-45", "outings", for_all=True)
+    assert [finance.count_alike(key, "income") for key in ("900", "-45")] == [1, 1]
+    assert finance.choose_category("900", "income", for_all=True)
+    assert {(line.key, line.category, line.is_chosen) for line in finance.operations()} == {
+        ("900", Category.INCOME, True),
+        ("-45", Category.OUTINGS, True),
+        ("-15", Category.OUTINGS, True),
+    }
+    assert desk.open().ledger == finance.ledger
 
 
 def test_each_currency_has_its_own_figures(desk: Desk) -> None:
@@ -484,6 +495,8 @@ def test_a_direct_debit_can_be_silenced(desk: Desk) -> None:
     assert finance.hide_due(finance.upcoming[0].key)
     assert finance.upcoming == ()
     (hidden,) = finance.hidden_dues
+    # L'écran y lit le nom du marchand, et le jour.
+    assert hidden == "salle de sport|5|main"
     assert finance.show_due(hidden)
     assert (len(finance.upcoming), finance.hidden_dues) == (1, ())
 

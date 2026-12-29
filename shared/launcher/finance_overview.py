@@ -28,6 +28,7 @@ from shared.launcher.finance_controls import (
     MonthReportItem,
     MonthTotalItem,
 )
+from shared.launcher.finance_dues import is_late, nothing_due_text
 from shared.launcher.finance_page import (
     FinancePage,
     build_no_operation_card,
@@ -45,6 +46,7 @@ from shared.launcher.finance_words import (
     amount_text,
     category_name,
     counted,
+    currency_unit,
     due_amount,
     missing_text,
     month_title,
@@ -66,16 +68,17 @@ _FIGURES: tuple[tuple[str, str, Callable[[MonthTotalItem], Decimal]], ...] = (
     (
         "Dépensé",
         "Les remboursements sont déduits. L'argent que tu déplaces entre tes propres comptes ne "
-        "compte pas.",
+        "compte pas. S'il change de devise, vérifie-le : Iris n'en est pas toujours sûr.",
         lambda month: month.spent,
     ),
     (
         "Reçu",
-        "L'argent que tu déplaces entre tes propres comptes ne compte pas.",
+        "L'argent que tu déplaces entre tes propres comptes ne compte pas. S'il change de devise, "
+        "vérifie-le : Iris n'en est pas toujours sûr.",
         lambda month: month.income,
     ),
     (
-        "Reste",
+        "Reste du mois",
         "Ce que tu as reçu, moins ce que tu as dépensé.",
         lambda month: month.income - month.spent,
     ),
@@ -118,7 +121,12 @@ class OverviewPage(FinancePage):
         widgets.append(self._month_bar(report))
         if report.missing:
             widgets.append(make_paragraph(missing_text(report.missing), self._theme.amber_dark))
-        widgets.append(self._figures(report))
+        if is_late(finance):
+            text = tr(
+                "Tes chiffres s'arrêtent en {month}. Importe le relevé suivant pour être à jour."
+            ).format(month=month_and_year(last))
+            widgets.append(make_paragraph(text, self._theme.amber_dark))
+        widgets += self._figures(report)
         if over := [total for total in report.totals if total.excess]:
             widgets.append(self._over_budget(over, report.currency))
         widgets.append(make_row(self._spending(report), self._dues(), stretches=(3, 2)))
@@ -131,7 +139,7 @@ class OverviewPage(FinancePage):
     # ─── Le mois ──────────────────────────────────────────────────────────────
 
     def _month_bar(self, report: MonthReportItem) -> QWidget:
-        """Le mois, de quoi en changer, et le dernier jour connu s'il n'est pas complet."""
+        """Le mois, de quoi en changer, et les jours connus s'il n'est pas complet."""
         theme, rank = self._theme, self._finance.months.index(report.month)
         bar = QWidget()
         row = QHBoxLayout(bar)
@@ -143,15 +151,16 @@ class OverviewPage(FinancePage):
         row.addWidget(self._arrow("‹", tr("Mois précédent"), rank - 1))
         row.addWidget(title)
         row.addWidget(self._arrow("›", tr("Mois suivant"), rank + 1))
-        until = until_text(report.until)
-        row.addWidget(make_paragraph(until, theme.amber_dark, size=12, bold=True), 1)
+        days = until_text(report.until, report.since)
+        row.addWidget(make_paragraph(days, theme.amber_dark, size=12, bold=True), 1)
         return bar
 
     def _arrow(self, text: str, name: str, rank: int) -> QPushButton:
-        """Flèche vers le mois de ce rang, pâle et sans effet s'il n'y en a pas."""
+        """Flèche vers le mois de ce rang, pâle, sans bord et sans effet s'il n'y en a pas."""
         theme, exists = self._theme, 0 <= rank < len(self._finance.months)
-        ink = theme.slate_700 if exists else theme.slate_300
-        arrow = make_button(text, bg=theme.bg_card, fg=ink, border=theme.slate_200)
+        ink = theme.slate_700 if exists else theme.slate_400
+        border = theme.slate_200 if exists else theme.bg_card
+        arrow = make_button(text, bg=theme.bg_card, fg=ink, border=border)
         arrow.setAccessibleName(name)
         arrow.setToolTip(name)
         arrow.setEnabled(exists)
@@ -162,11 +171,12 @@ class OverviewPage(FinancePage):
         self._month = self._finance.months[rank]
         self.refresh()
 
-    def _figures(self, report: MonthReportItem) -> QWidget:
+    def _figures(self, report: MonthReportItem) -> list[QWidget]:
         history = self._finance.history(report.month)
         before, is_known = self._month_before(report), self._knows(report)
         # Une courbe a deux points au moins, et aucun mois compté pour zéro faute de relevé.
         has_trail = len(history) > 1 and all(self._knows(month) for month in history)
+        partial = [rank for rank, month in enumerate(history) if not month.is_complete]
         cards: list[QWidget] = []
         for title, info, value in _FIGURES:
             figure = Figure(
@@ -175,10 +185,20 @@ class OverviewPage(FinancePage):
                 note=_change_text(value(report) - value(before), before) if before else "",
                 trail=[float(value(month)) for month in history] if has_trail else (),
                 trail_text=tr("{what}, mois après mois").format(what=tr(title)),
+                is_from_zero=True,
+                partial=partial,
                 info=tr(info),
             )
             cards.append(make_figure_card(self._theme, figure, is_strong=not cards))
-        return make_row(*cards)
+        return [make_row(*cards), *self._legend(has_partial=has_trail and bool(partial))]
+
+    def _legend(self, *, has_partial: bool, has_unknown: bool = False) -> list[QWidget]:
+        """Ce que veulent dire les pointillés et les tirets d'un dessin. Rien s'il n'en a pas."""
+        texts = [
+            *([tr("En pointillés : mois incomplet.")] if has_partial else ()),
+            *([tr("Un tiret : mois sans relevé.")] if has_unknown else ()),
+        ]
+        return [make_paragraph(" ".join(texts), self._theme.slate_600, size=12)] if texts else []
 
     def _knows(self, month: MonthTotalItem) -> bool:
         """Faux si ses zéros viennent d'un relevé qui manque."""
@@ -187,10 +207,10 @@ class OverviewPage(FinancePage):
     def _month_before(self, report: MonthReportItem) -> MonthReportItem | None:
         """Le mois d'avant, `None` si la comparaison tromperait : l'un des deux est incomplet."""
         rank = self._finance.months.index(report.month)
-        if not rank or not _is_complete(report):
+        if not rank or not report.is_complete:
             return None
         before = self._finance.report(self._finance.months[rank - 1])
-        return before if _is_complete(before) else None
+        return before if before.is_complete else None
 
     # ─── Les dépenses ─────────────────────────────────────────────────────────
 
@@ -226,16 +246,26 @@ class OverviewPage(FinancePage):
                 spent=amount_text(total.spent, currency),
                 budget=amount_text(total.budget or Decimal(0), currency),
             )
-            name, excess = category_name(total.category), over_text(total.excess, currency)
-            layout.addWidget(make_entry(theme, name, excess, text))
+            excess = make_label(
+                over_text(total.excess, currency), color=theme.red, size=13, bold=True
+            )
+            name = category_name(total.category)
+            layout.addWidget(make_entry(theme, name, text, actions=[excess]))
         return card
 
     def _year(self, last: MonthReportItem) -> QWidget:
         """Les douze derniers mois. Le dernier est souvent incomplet : c'est écrit sous le titre."""
-        title = tr("Dépensé chaque mois ({currency})").format(currency=last.currency)
-        card, layout = make_chart_card(self._theme, title, note=until_text(last.until))
-        months = self._finance.history(last.month)
-        layout.addWidget(Columns(self._theme, [self._column(month) for month in months]))
+        title = tr("Dépensé chaque mois, en {currency}").format(
+            currency=currency_unit(last.currency)
+        )
+        note = until_text(last.until, last.since)
+        card, layout = make_chart_card(self._theme, title, note=note)
+        columns = [self._column(month) for month in self._finance.history(last.month)]
+        layout.addWidget(Columns(self._theme, columns))
+        has_partial = any(column.is_partial for column in columns)
+        has_unknown = any(column.value is None for column in columns)
+        for legend in self._legend(has_partial=has_partial, has_unknown=has_unknown):
+            layout.addWidget(legend)
         return card
 
     def _column(self, month: MonthTotalItem) -> Column:
@@ -247,6 +277,7 @@ class OverviewPage(FinancePage):
             text=_bar_text(month.spent) if is_known else "–",
             color=self._theme.chart[0],
             note=str(month.month.year),
+            is_partial=is_known and not month.is_complete,
         )
 
     # ─── À payer, à classer ───────────────────────────────────────────────────
@@ -258,11 +289,11 @@ class OverviewPage(FinancePage):
         card, layout = make_chart_card(theme, tr("À payer bientôt"), action=see)
         for due in finance.upcoming[:_DUES_SHOWN]:
             layout.addWidget(make_line(theme))
-            detail = f"{when_text(due.day, finance.today)} · {due_amount(due.amount, due.currency)}"
+            amount = due_amount(due.amount, due.currency, is_guessed=due.is_guessed)
+            detail = f"{when_text(due.day, finance.today)} · {amount}"
             layout.addWidget(make_entry(theme, due.name, detail))
         if not finance.upcoming:
-            text = tr("Aucun paiement attendu dans les 60 jours.")
-            layout.addWidget(make_paragraph(text, theme.slate_600))
+            layout.addWidget(make_paragraph(nothing_due_text(finance), theme.slate_600))
         layout.addStretch(1)
         return card
 
@@ -272,8 +303,8 @@ class OverviewPage(FinancePage):
         see = make_more_button(theme, tr(OPERATIONS))
         see.clicked.connect(lambda: self._on_open(OPERATIONS, TO_SORT))
         note = tr(
-            "Choisis une catégorie : elle vaut pour toutes les opérations du marchand, et pour les "
-            "suivantes."
+            "Tous mois confondus. Ton choix vaut pour toutes les opérations du marchand, et pour "
+            "les suivantes. « Revenus » ne vaut que pour l'argent reçu."
         )
         card, layout = make_chart_card(theme, category_name(TO_SORT), note=note, action=see)
         for merchant in merchants[:_MERCHANTS_SHOWN]:
@@ -299,17 +330,23 @@ class OverviewPage(FinancePage):
     # ─── Le dernier relevé ────────────────────────────────────────────────────
 
     def _saved(self) -> QWidget:
-        undo = quiet_button(self._theme, tr("Annuler l'import"))
-        undo.clicked.connect(self._undo)
         count = self._finance.last_saved
         title = counted(count, "{n} opération ajoutée", "{n} opérations ajoutées")
-        card, _layout = make_chart_card(self._theme, title, action=undo)
+        undo = quiet_button(self._theme, tr("Retirer"))
+        undo.setAccessibleName(f"{undo.text()} : {title}")
+        undo.clicked.connect(self._undo)
+        note = counted(
+            count,
+            "Tu peux la retirer tant qu'Iris reste ouvert.",
+            "Tu peux les retirer tant qu'Iris reste ouvert.",
+        )
+        card, _layout = make_chart_card(self._theme, title, note=note, action=undo)
         return card
 
     def _undo(self) -> None:
         is_agreed = confirm(
             self,
-            tr("Annuler l'import ?"),
+            tr("Retirer ces opérations ?"),
             tr(
                 "Iris retirera tout ce que ton dernier relevé a ajouté. Ce que tu avais avant ne "
                 "change pas."
@@ -318,10 +355,6 @@ class OverviewPage(FinancePage):
         )
         if is_agreed:
             self._change(self._finance.undo_statement)
-
-
-def _is_complete(report: MonthReportItem) -> bool:
-    return report.until is None and not report.missing
 
 
 def _change_text(change: Decimal, before: MonthReportItem) -> str:
@@ -334,7 +367,10 @@ def _change_text(change: Decimal, before: MonthReportItem) -> str:
 
 
 def _parts(theme: Theme, report: MonthReportItem) -> list[Part]:
-    """Parts de l'anneau : les plus grosses en couleur, le reste et « À classer » en gris."""
+    """Parts de l'anneau : les plus grosses en couleur, les autres en gris.
+
+    « À classer » est d'un gris plus marqué : c'est la seule qui demande un geste.
+    """
     spent = {total.category: total.spent for total in report.totals if total.spent > 0}
     whole = sum(spent.values())
     unsorted = spent.pop(TO_SORT, Decimal(0))
@@ -343,7 +379,7 @@ def _parts(theme: Theme, report: MonthReportItem) -> list[Part]:
     drawn = [
         *zip((category_name(category) for category, _amount in largest), theme.chart, strict=False),
         (tr("Les autres"), theme.slate_400),
-        (category_name(TO_SORT), theme.slate_300),
+        (category_name(TO_SORT), theme.slate_600),
     ]
     amounts = [*(amount for _category, amount in largest), rest, unsorted]
     return [

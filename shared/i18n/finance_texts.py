@@ -85,10 +85,16 @@ FINANCE_TEXTS: dict[str, str] = {
     "Dépensé": "Spent",
     "Reçu": "Received",
     "Reste": "Left",
+    "Reste du mois": "Left over",
     "Les remboursements sont déduits. L'argent que tu déplaces entre tes propres comptes ne compte "
-    "pas.": "Refunds are deducted. Money you move between your own accounts doesn't count.",
-    "L'argent que tu déplaces entre tes propres comptes ne compte pas.": (
-        "Money you move between your own accounts doesn't count."
+    "pas. S'il change de devise, vérifie-le : Iris n'en est pas toujours sûr.": (
+        "Refunds are deducted. Money you move between your own accounts doesn't count. If it "
+        "changes currency, check it: Iris isn't always sure."
+    ),
+    "L'argent que tu déplaces entre tes propres comptes ne compte pas. S'il change de devise, "
+    "vérifie-le : Iris n'en est pas toujours sûr.": (
+        "Money you move between your own accounts doesn't count. If it changes currency, check it: "
+        "Iris isn't always sure."
     ),
     "Ce que tu as reçu, moins ce que tu as dépensé.": "What you received, minus what you spent.",
     "{what}, mois après mois": "{what}, month after month",
@@ -96,10 +102,18 @@ FINANCE_TEXTS: dict[str, str] = {
     "{amount} de plus qu'en {month}": "{amount} more than in {month}",
     "{amount} de moins qu'en {month}": "{amount} less than in {month}",
     "Chiffres jusqu'au {day}": "Figures up to {day}",
-    "Il manque sans doute le relevé de ce mois pour : {names}. Ces chiffres sont donc "
+    "Chiffres à partir du {day}": "Figures from {day}",
+    "Chiffres du {first} au {last}": "Figures from {first} to {last}",
+    "Il manque sans doute un relevé de ce mois pour : {names}. Ces chiffres sont donc "
     "incomplets.": (
-        "This month's statement is probably missing for: {names}. So these figures are incomplete."
+        "A statement for this month is probably missing for: {names}. So these figures are "
+        "incomplete."
     ),
+    "Tes chiffres s'arrêtent en {month}. Importe le relevé suivant pour être à jour.": (
+        "Your figures stop in {month}. Import the next statement to be up to date."
+    ),
+    "En pointillés : mois incomplet.": "Dotted: incomplete month.",
+    "Un tiret : mois sans relevé.": "A dash: month without a statement.",
     "Où part ton argent": "Where your money goes",
     "Aucune dépense connue pour ce mois.": "No known spending for this month.",
     "Plus remboursé que payé, donc absent du dessin : {names}.": (
@@ -110,18 +124,30 @@ FINANCE_TEXTS: dict[str, str] = {
     "{spent} sur {budget}": "{spent} out of {budget}",
     "dépassé de {amount}": "over by {amount}",
     "Voir le budget": "See the budget",
-    "Dépensé chaque mois ({currency})": "Spent each month ({currency})",
+    "Dépensé chaque mois, en {currency}": "Spent each month, in {currency}",
     "{n} M": "{n}m",
     "À payer bientôt": "Due soon",
     "Aucun paiement attendu dans les 60 jours.": "No payment expected in the next 60 days.",
-    "Choisis une catégorie : elle vaut pour toutes les opérations du marchand, et pour les "
-    "suivantes.": (
-        "Choose a category: it applies to all the merchant's transactions, and to the next ones."
+    "Iris a besoin de trois mois de relevés pour repérer tes prélèvements.": (
+        "Iris needs three months of statements to spot your direct debits."
+    ),
+    "Il manque à Iris un relevé récent pour repérer tes prélèvements.": (
+        "Iris lacks a recent statement to spot your direct debits."
+    ),
+    "Tous mois confondus. Ton choix vaut pour toutes les opérations du marchand, et pour les "
+    "suivantes. « Revenus » ne vaut que pour l'argent reçu.": (
+        "All months together. Your choice applies to all the merchant's transactions, and to the "
+        "next ones. “Income” only applies to money received."
     ),
     "{n} opération ajoutée": "{n} transaction added",
     "{n} opérations ajoutées": "{n} transactions added",
-    "Annuler l'import": "Undo the import",
-    "Annuler l'import ?": "Undo the import?",
+    "Tu peux la retirer tant qu'Iris reste ouvert.": (
+        "You can remove it as long as Iris stays open."
+    ),
+    "Tu peux les retirer tant qu'Iris reste ouvert.": (
+        "You can remove them as long as Iris stays open."
+    ),
+    "Retirer ces opérations ?": "Remove these transactions?",
     "Iris retirera tout ce que ton dernier relevé a ajouté. Ce que tu avais avant ne change pas.": (
         "Iris will remove everything your last statement added. What you had before doesn't change."
     ),
@@ -138,6 +164,9 @@ FINANCE_TEXTS: dict[str, str] = {
     "Ranger dans « {category} » :": "File under “{category}”:",
     "Les {n} opérations de ce marchand, et les suivantes": (
         "This merchant's {n} transactions, and the next ones"
+    ),
+    "Les {n} entrées d'argent de ce marchand, et les suivantes": (
+        "The {n} amounts received from this merchant, and the next ones"
     ),
     "Seulement celle-ci": "Only this one",
     "Effacer {name}": "Erase {name}",
@@ -180,26 +209,30 @@ FINANCE_TEXTS: dict[str, str] = {
         "you enter yourself. It shows the next date of each payment, at most 60 days ahead, and "
         "never pays anything for you."
     ),
+    "attendu depuis hier": "expected since yesterday",
+    "attendu depuis {n} jours": "expected {n} days ago",
     "{n} paiement": "{n} payment",
     "{n} paiements": "{n} payments",
-    "sans compter {n} montant variable": "not counting {n} variable amount",
-    "sans compter {n} montants variables": "not counting {n} variable amounts",
+    "{n} paiement dont le montant n'est pas connu": "{n} payment of an unknown amount",
+    "{n} paiements dont le montant n'est pas connu": "{n} payments of an unknown amount",
+    "plus {n} dont le montant n'est pas connu": "plus {n} of an unknown amount",
     "montant variable": "variable amount",
-    "vu {n} fois": "seen {n} times",
-    "Ne plus l'annoncer": "Stop announcing it",
-    "Ne plus annoncer ce prélèvement ?": "Stop announcing this direct debit?",
-    "Iris n'annoncera plus « {name} ». Le prélèvement, lui, continue : pour l'arrêter, il faut le "
-    "demander à ta banque ou au marchand.": (
-        "Iris will no longer announce “{name}”. The direct debit itself goes on: to stop it, ask "
-        "your bank or the merchant."
+    "montant non précisé": "amount not given",
+    "déjà payé {n} fois": "already paid {n} times",
+    "Ne plus me prévenir": "Stop reminding me",
+    "Ne plus te prévenir ?": "Stop reminding you?",
+    "« {name} » : Iris ne te préviendra plus de ce prélèvement. Il continue quand même : pour "
+    "l'arrêter, demande-le à ta banque ou au marchand.": (
+        "“{name}”: Iris will no longer remind you of this direct debit. It still goes on: to stop "
+        "it, ask your bank or the merchant."
     ),
     "Retirer cette échéance ?": "Remove this due date?",
-    "Iris n'annoncera plus « {name} ». Rien ne change dans ta banque.": (
-        "Iris will no longer announce “{name}”. Nothing changes at your bank."
+    "« {name} » disparaîtra de tes échéances. Rien ne change dans ta banque.": (
+        "“{name}” will disappear from your due dates. Nothing changes at your bank."
     ),
     "Nom": "Name",
     "Date": "Date",
-    "Revient": "Repeats",
+    "Se répète": "Repeats",
     "Montant, si tu le connais": "Amount, if you know it",
     "Impôt sur le revenu": "Income tax",
     "Une seule fois": "Only once",
@@ -207,15 +240,23 @@ FINANCE_TEXTS: dict[str, str] = {
     "Tous les 3 mois": "Every 3 months",
     "Chaque année": "Every year",
     "Donne-lui un nom, comme « Impôt sur le revenu ».": "Give it a name, such as “Income tax”.",
-    "Écris un montant au-dessus de zéro, comme 250 ou 49,90. Ou laisse la case vide.": (
-        "Write an amount above zero, such as 250 or 49.90. Or leave the box empty."
+    "Écris un montant au-dessus de zéro, comme 250 ou 49,90.": (
+        "Write an amount above zero, such as 250 or 49.90."
     ),
+    "Écris deux chiffres au plus après la virgule : « 1,234 » peut se lire 1 234, ou un peu plus "
+    "de 1.": (
+        "Write at most two digits after the decimal point: “1,234” can mean over a thousand, or a "
+        "little over 1."
+    ),
+    "Ou laisse la case vide.": "Or leave the box empty.",
     "Choisis la devise.": "Choose the currency.",
     "Cette date est déjà passée : choisis-en une à venir.": (
         "This date has already passed: choose one to come."
     ),
-    "Prélèvements qu'Iris n'annonce plus": "Direct debits Iris no longer announces",
-    "L'annoncer à nouveau": "Announce it again",
+    "Prélèvements dont Iris ne te prévient plus": "Direct debits Iris no longer reminds you of",
+    "vers le 1er du mois": "around the 1st of the month",
+    "vers le {n} du mois": "around day {n} of the month",
+    "Me prévenir à nouveau": "Remind me again",
     # Comptes.
     "Tes comptes": "Your accounts",
     "Solde total": "Total balance",

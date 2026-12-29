@@ -42,10 +42,10 @@ class MonthReport:
         totals: Une par catégorie de dépense qui a une opération ou un budget, de la plus grande à
             la plus petite.
         unsorted: Nombre d'opérations à classer.
-        until: Dernier jour connu quand le mois n'est pas complet : il n'est pas fini, ou le relevé
-            d'un compte s'arrête avant la fin. `None` s'il est complet.
-        missing: Noms des comptes sans aucune opération ce mois-là, alors qu'ils en ont juste avant
-            et juste après : il manque sans doute un relevé.
+        since: Premier jour connu, si Iris ne sait rien de ce qui précède. `None` sinon.
+        until: Dernier jour connu : le mois n'est pas fini, ou le relevé d'un compte s'arrête avant
+            sa fin. `None` sinon.
+        missing: Noms des comptes dont il manque sans doute un relevé.
     """
 
     month: date
@@ -54,8 +54,14 @@ class MonthReport:
     spent: Decimal = field(repr=False)
     totals: tuple[CategoryTotal, ...]
     unsorted: int
+    since: date | None = None
     until: date | None = None
     missing: tuple[str, ...] = field(default=(), repr=False)
+
+    @property
+    def is_complete(self) -> bool:
+        """Vrai si rien ne manque : ce mois peut se comparer à un autre."""
+        return self.since is None and self.until is None and not self.missing
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,8 @@ class MonthTotal:
     month: date
     income: Decimal = field(repr=False)
     spent: Decimal = field(repr=False)
+    # Voir `MonthReport.is_complete`.
+    is_complete: bool
 
 
 @dataclass(frozen=True)
@@ -72,9 +80,11 @@ class UpcomingDue:
     """Un paiement attendu.
 
     Attributes:
-        key: Numéro de l'échéance entrée par la personne, ou marchand du prélèvement repéré.
+        key: Numéro de l'échéance entrée par la personne, ou « marchand|jour du mois|compte » du
+            prélèvement repéré.
         name: Son nom.
-        day: Jour attendu.
+        day: Jour attendu. Prévu un samedi, un paiement passe le lundi : ce jour peut donc être
+            passé, de quatre jours au plus.
         amount: Montant attendu, positif, `None` s'il n'est pas connu.
         currency: Sa devise.
         is_guessed: Vrai si Iris l'a repéré dans les opérations passées.

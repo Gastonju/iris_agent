@@ -108,13 +108,23 @@ class MonthReportItem(Protocol):
         ...
 
     @property
+    def since(self) -> date | None:
+        """Premier jour connu, si Iris ne sait rien de ce qui précède."""
+        ...
+
+    @property
     def until(self) -> date | None:
-        """Dernier jour connu quand le mois n'est pas complet, `None` s'il l'est."""
+        """Dernier jour connu, si le mois n'est pas connu jusqu'au bout."""
         ...
 
     @property
     def missing(self) -> Sequence[str]:
-        """Noms des comptes dont il manque sans doute le relevé de ce mois."""
+        """Noms des comptes dont il manque sans doute un relevé ce mois-là."""
+        ...
+
+    @property
+    def is_complete(self) -> bool:
+        """Vrai si rien ne manque : ce mois peut se comparer à un autre."""
         ...
 
 
@@ -134,6 +144,11 @@ class MonthTotalItem(Protocol):
     @property
     def spent(self) -> Decimal:
         """Argent sorti."""
+        ...
+
+    @property
+    def is_complete(self) -> bool:
+        """Vrai si rien ne manque dans ce mois."""
         ...
 
 
@@ -176,7 +191,7 @@ class UpcomingDueItem(Protocol):
 
     @property
     def key(self) -> str:
-        """Numéro de l'échéance, ou marchand du prélèvement repéré."""
+        """Numéro de l'échéance, ou « marchand|jour du mois|compte » du prélèvement repéré."""
         ...
 
     @property
@@ -186,7 +201,7 @@ class UpcomingDueItem(Protocol):
 
     @property
     def day(self) -> date:
-        """Jour attendu."""
+        """Jour attendu. Il peut être passé de quelques jours, tant qu'aucune opération ne vient."""
         ...
 
     @property
@@ -500,6 +515,15 @@ class FinanceControls(ModuleControls, Protocol):
         """Marchands à classer, ceux qui pèsent le plus en premier."""
         ...
 
+    def count_alike(self, key: str, category: str) -> int:
+        """Nombre d'opérations qui prendraient cette catégorie si elle valait pour le marchand.
+
+        Args:
+            key: Numéro de l'opération choisie.
+            category: Catégorie choisie.
+        """
+        ...
+
     # ─── Ce qu'on y change : faux si le PC a refusé, et rien n'a changé ───────
 
     def choose_category(self, key: str, category: str, *, for_all: bool) -> bool:
@@ -584,7 +608,7 @@ class FinanceControls(ModuleControls, Protocol):
 
     @property
     def hidden_dues(self) -> Sequence[str]:
-        """Marchands dont le prélèvement n'est plus annoncé."""
+        """Prélèvements qui ne sont plus annoncés : leur clé, ou un marchand caché en entier."""
         ...
 
     def show_due(self, key: str) -> bool:
