@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QImage, QMouseEvent
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from modules.portfolio.use_cases import measure_risk
-from shared.launcher import risk_cards
+from shared.launcher import ideas_page, risk_cards
 from shared.launcher.charts import (
     Bar,
     Column,
@@ -429,7 +429,7 @@ def test_the_button_that_opens_more_says_what_it_opens() -> None:
 def test_the_scales_of_the_risk_are_those_of_its_lights() -> None:
     """Un repère dans le vert avec un voyant orange se contredirait."""
     assert (measure_risk.CROWDED_LINE, measure_risk.TOO_CROWDED_LINE) == risk_cards.CROWDED
-    assert (measure_risk.FEW_BETS, measure_risk.TOO_FEW_BETS) == risk_cards.BETS
+    assert (measure_risk.FEW_BETS, measure_risk.TOO_FEW_BETS) == ideas_page.BETS
     assert (measure_risk.STRONG_MOVES, measure_risk.TOO_STRONG_MOVES) == risk_cards.MOVES
 
 
