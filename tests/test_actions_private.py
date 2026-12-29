@@ -202,6 +202,7 @@ def test_an_email_never_leaves_however_it_is_written(email: str) -> None:
     [
         ("Ada @ ada.b@example.com", "Ada @ ⟦1⟧"),
         ("écris à ada@example.com. Merci !", "écris à ⟦1⟧. Merci !"),
+        ("Mon adresse :\nada@example.com\nMerci !", "Mon adresse :\n⟦1⟧\nMerci !"),
         ("20 h @ la gare, Thomas @ midi.", "20 h @ la gare, Thomas @ midi."),
         ("Mon compte : @ada.b", "Mon compte : @ada.b"),
     ],

@@ -1231,7 +1231,8 @@ def test_a_removed_card_comes_back_from_where_it_was(show: Show, count: int, pla
     cards = _cards(screen)
     remove, area = shown_button(cards.pop(place), "Retirer"), scroll_area_of(screen)
     assert area is not None
-    area.ensureWidgetVisible(remove)
+    # Le bouton touche le haut de l'écran : le début de la fiche est déjà plus haut.
+    area.verticalScrollBar().setValue(remove.mapTo(screen, QPoint()).y())
     QTest.mouseClick(remove, _LEFT)
     _settle()
     line = shown_button(screen, "Remettre").parentWidget()
@@ -1247,6 +1248,18 @@ def test_a_removed_card_comes_back_from_where_it_was(show: Show, count: int, pla
     _click(screen, "Remettre")
     assert [step.id for step in actions.steps] == list(range(1, count + 1))
     assert len(_cards(screen)) == count and not _has_button(screen, "Remettre")
+
+
+def test_two_removed_cards_are_said_where_the_first_one_was(show: Show) -> None:
+    actions = FakeActions(TABLE, MESSAGE, DENTIST, _HOMEWORK)
+    screen = show(actions)
+    _ask(screen, "Annule la table et le dentiste")
+    actions.answer(corrected={1: None, 3: None})
+    _settle()
+    line, cards = shown_button(screen, "Remettre").parentWidget(), _cards(screen)
+    assert line.y() < cards[0].y() < cards[1].y()
+    _click(screen, "Remettre")
+    assert [step.id for step in actions.steps] == [1, 2, 3, 4]
 
 
 def test_a_new_card_goes_after_the_others_and_not_after_the_removed_one(show: Show) -> None:

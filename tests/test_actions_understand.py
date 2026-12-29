@@ -1152,6 +1152,8 @@ def test_iris_says_nothing_when_everything_was_read(card: dict[str, Any]) -> Non
         (f"qu'il appelle 2 fois {TYPED_PHONE} 2 fois", {"text": f"Appelle {TYPED_PHONE}"}, False),
         ("donne Thomas@Example.com à Ada", {"text": f"Son mail : {EMAIL}"}, False),
         ("un mail à thomas @ example.com", {"email": EMAIL}, False),
+        # À Rome, le numéro garde son zéro : la fin a l'air d'un numéro français.
+        ("écris à Thomas au +39 06 12 34 56 78", {"phone": "+390612345678"}, False),
         # Inventé par l'IA.
         ("écris à Thomas", {"phone": PHONE, "email": EMAIL}, False),
         ("écris à @Thomas", {}, False),
