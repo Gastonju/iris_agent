@@ -132,7 +132,10 @@ def rename_account(ledger: Ledger, key: str, name: str) -> Ledger:
 
 
 def remove_account(ledger: Ledger, key: str) -> Ledger:
-    """Efface un compte et toutes ses opérations. Une banque connectée ne le redonnera plus."""
+    """Efface un compte et toutes ses opérations.
+
+    Une banque connectée ne le redonnera pas avant un nouvel accord.
+    """
     removed = ledger.account(key)
     if removed is None:
         raise ValueError("compte absent")
