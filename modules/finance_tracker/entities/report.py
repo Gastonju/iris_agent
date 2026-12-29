@@ -76,6 +76,19 @@ class MonthTotal:
 
 
 @dataclass(frozen=True)
+class SilentAccount:
+    """Un compte dont Iris n'annonce plus les prélèvements : il en est sans nouvelles.
+
+    Attributes:
+        name: Son nom.
+        last: Son dernier jour connu.
+    """
+
+    name: str = field(repr=False)
+    last: date
+
+
+@dataclass(frozen=True)
 class UpcomingDue:
     """Un paiement attendu.
 
@@ -88,7 +101,8 @@ class UpcomingDue:
         amount: Montant attendu, positif, `None` s'il n'est pas connu.
         currency: Sa devise.
         is_guessed: Vrai si Iris l'a repéré dans les opérations passées.
-        seen: Combien de fois ce prélèvement a été vu, 0 pour une échéance entrée à la main.
+        seen: Combien de fois de suite ce prélèvement a été vu, 0 pour une échéance entrée à la
+            main.
     """
 
     key: str = field(repr=False)

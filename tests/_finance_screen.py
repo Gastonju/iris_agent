@@ -36,6 +36,7 @@ from modules.finance_tracker.entities.report import (
     CategoryTotal,
     MonthReport,
     MonthTotal,
+    SilentAccount,
     UpcomingDue,
 )
 from shared.bookkeeping import BankLine, ConnectedBank, PartChoice, UnsortedMerchant
@@ -101,6 +102,7 @@ class FakeFinance(QObject):
         self.lines, self.accounts = list(lines), list(accounts)
         self.budgets = {name: Decimal(amount) for name, amount in (budgets or {}).items()}
         self.dues, self.upcoming = list(dues), list(upcoming)
+        self.silent_accounts: list[SilentAccount] = []
         self.hidden_dues: list[str] = []
         self.state, self.status, self.today = state, status, TODAY
         self.chosen_currency = accounts[0].currency if accounts else ""
@@ -187,6 +189,10 @@ class FakeFinance(QObject):
             and account in ("", shown.account)
             and _plain(text) in _plain(shown.label)
         ]
+
+    @property
+    def unsorted_count(self) -> int:
+        return sum(shown.category == "to_sort" for shown in self.lines)
 
     @property
     def unsorted(self) -> Sequence[UnsortedMerchant]:

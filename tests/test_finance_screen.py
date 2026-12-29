@@ -33,7 +33,7 @@ from modules.finance_tracker.entities import bank_statement, category
 from modules.finance_tracker.entities.bank_link import BankProblem
 from modules.finance_tracker.entities.ledger import Due, Repeat
 from modules.finance_tracker.entities.operation import Account
-from modules.finance_tracker.entities.report import UpcomingDue
+from modules.finance_tracker.entities.report import SilentAccount, UpcomingDue
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.finance_texts import FINANCE_TEXTS
 from shared.i18n.translator import _EN_TRANSLATIONS
@@ -1098,10 +1098,10 @@ class TestDues:
         said = shown_text(screen)
         for text in (
             "À payer d'ici un mois\n690,00 €\n1 paiement, plus 2 dont le montant n'est pas connu",
-            "LOYER\n1er janvier 2027 · dans 3 jours · déjà payé 14 fois\n690,00 €",
+            "LOYER\n1er janvier 2027 · dans 3 jours · payé 14 fois de suite\n690,00 €",
             # La personne a laissé la case vide, ou le montant change à chaque fois.
             "Impôt\n15 janvier 2027 · dans 17 jours\nmontant non précisé",
-            "EDF\n20 janvier 2027 · dans 22 jours · déjà payé 5 fois\nmontant variable",
+            "EDF\n20 janvier 2027 · dans 22 jours · payé 5 fois de suite\nmontant variable",
         ):
             assert text in said, text
         # Seul un prélèvement qu'Iris a repéré peut ne plus être annoncé.
@@ -1126,6 +1126,37 @@ class TestDues:
         assert "29 janvier 2027" in said
         said = shown_text(open_screen(two_months(upcoming=[too_late]), "Échéances"))
         assert "d'ici un mois" not in said and "29 janvier 2027" in said
+
+    @pytest.mark.parametrize(
+        ("today", "last"),
+        [
+            (date(2027, 1, 28), date(2027, 2, 27)),
+            # Le mois suivant est plus court : un paiement du 28 n'y tombe qu'une fois aussi.
+            (date(2027, 1, 29), date(2027, 2, 28)),
+            (date(2027, 1, 31), date(2027, 2, 28)),
+            (date(2027, 4, 30), date(2027, 5, 29)),
+        ],
+    )
+    def test_a_month_stops_before_the_same_day(self, today: date, last: date) -> None:
+        due, too_late = (replace(_RENT, day=last + timedelta(days=days)) for days in (0, 1))
+        finance = two_months(upcoming=[due, too_late])
+        finance.today = today
+        said = shown_text(open_screen(finance, "Échéances"))
+        assert "À payer d'ici un mois\n690,00 €\n1 paiement" in said
+
+    @pytest.mark.parametrize("tab", ["Vue d'ensemble", "Échéances"])
+    def test_an_account_without_news_is_named(self, tab: str) -> None:
+        told = (
+            "Il manque les prélèvements de Livret : Iris ne connaît ce compte que jusqu'au "
+            "26 octobre 2026."
+        )
+        finance = full_year(upcoming=[_RENT])
+        assert told not in shown_text(open_screen(finance, tab))
+        finance.silent_accounts = [SilentAccount("Livret", date(2026, 10, 26))]
+        assert f"{told}\nLOYER" in shown_text(open_screen(finance, tab))
+        finance.upcoming = []
+        said = shown_text(open_screen(finance, tab))
+        assert told in said and _NOTHING_DUE not in said
 
     def test_a_late_payment_is_still_expected(self) -> None:
         """Prévu un samedi, il passe le lundi : d'ici là, il reste à payer."""
@@ -1324,7 +1355,7 @@ def test_the_due_dates_of_the_real_module(tmp_path: Path, questions: Questions) 
     desk = Desk(tmp_path)
     assert _TOO_FEW in shown_text(open_screen(desk.open(ledger(*rent[2:])), "Échéances"))
     screen = open_screen(desk.open(ledger(*rent)), "Échéances")
-    seen = "RESIDENCE DES PINS\n5 janvier 2027 · dans 7 jours · déjà payé 4 fois\n600,00 €"
+    seen = "RESIDENCE DES PINS\n5 janvier 2027 · dans 7 jours · payé 4 fois de suite\n600,00 €"
     assert f"À payer d'ici un mois\n600,00 €\n1 paiement\nLes prochains paiements\n{seen}" in (
         shown_text(screen)
     )
@@ -1518,6 +1549,9 @@ class TestHome:
         finance = two_months(accounts=(MAIN, DOLLARS))
         finance.chosen_currency = DOLLARS.currency
         assert finance_tile(finance).metric_label == "budget dépassé"
+        finance.budgets = {}
+        tile = finance_tile(finance)
+        assert (tile.metric, tile.metric_label) == ("2", "opérations à classer")
 
     def test_a_past_month_says_nothing_about_this_one(self) -> None:
         finance = two_months()
@@ -1655,12 +1689,13 @@ def test_the_whole_screen_in_english(theme: str, monkeypatch: pytest.MonkeyPatch
     translator.set_language("en")
     finance = full_year()
     finance.last_saved, finance.missing[DECEMBER] = 3, ("Livret",)
+    finance.silent_accounts = [SilentAccount("Livret", date(2026, 10, 26))]
     screen = FinanceScreen(THEMES[theme], finance, lambda: None)
     proofs = {
         "At a glance": "3 transactions added",
         "Transactions": "transactions · Money in minus money out: ",
         "Budget": "Monthly budget",
-        "Due dates": "1 January 2027 · in 3 days · already paid 14 times\n€690.00",
+        "Due dates": "1 January 2027 · in 3 days · paid 14 times in a row\n€690.00",
         "Accounts": "Euro · balance on 28 December 2026\n€1,250.40",
     }
     for tab, proof in proofs.items():
@@ -1700,6 +1735,7 @@ def test_deleting_an_old_page_leaves_nothing_behind() -> None:
 def test_a_very_long_label_never_widens_the_page() -> None:
     account = Account("main", "C" * 60, "EUR")
     finance = FakeFinance([line(date(2026, 12, 2), "X" * 140, "-4.00")], accounts=(account,))
+    finance.silent_accounts = [SilentAccount(account.name, DECEMBER)]
     for tab in TABS:
         screen = open_screen(finance, tab)
         screen.ensurePolished()

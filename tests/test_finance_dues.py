@@ -17,9 +17,9 @@ from hypothesis import strategies as st
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.ledger import Due, Ledger, Repeat
 from modules.finance_tracker.entities.operation import Account, Operation, Period
-from modules.finance_tracker.entities.report import UpcomingDue
+from modules.finance_tracker.entities.report import SilentAccount, UpcomingDue
 from modules.finance_tracker.use_cases.classify import classify
-from modules.finance_tracker.use_cases.find_dues import find_upcoming
+from modules.finance_tracker.use_cases.find_dues import find_silent_accounts, find_upcoming
 from modules.finance_tracker.use_cases.report_months import day_in_month, month_number
 from tests._finance import MAIN, SAVINGS, TODAY, ledger, operation
 
@@ -338,7 +338,7 @@ def test_a_late_payment_is_awaited_until_it_is_seen(today: date, is_awaited: boo
     [
         # Le même montant, ou le même nom si le prix a changé.
         ("VIR AGENCE DU PORT", "-40", 28, "main", True),
-        ("PRLV SEPA CANTINE", "-42", 28, "main", True),
+        ("PRLV SEPA CANTINE", "-55", 28, "main", True),
         ("PRLV SEPA CANTINE", "-40", 21, "main", True),
         ("PRLV SEPA CANTINE", "-40", 20, "main", False),
         ("VIR AGENCE DU PORT", "-41", 28, "main", False),
@@ -355,12 +355,79 @@ def test_what_shows_that_a_due_entered_by_hand_is_paid(
     assert len(_upcoming(paid, dues=(once,), accounts=accounts)) == (not is_shown)
 
 
+def test_what_does_not_show_that_a_due_entered_by_hand_is_paid() -> None:
+    # Une opération à venir, plus de cinq jours après.
+    canteen = _due(date(2026, 12, 26), Repeat.ONCE, "Cantine", "40")
+    for day, is_shown in ((date(2026, 12, 31), True), (date(2027, 1, 1), False)):
+        to_come = operation(day, "PRLV SEPA CANTINE", "-40")
+        assert len(_upcoming(to_come, dues=(canteen,))) == (not is_shown)
+    # Deux libellés qui ne nomment personne ne nomment pas la même.
+    nameless = operation(date(2026, 12, 28), "VIREMENT", "-12")
+    assert len(_upcoming(nameless, dues=(replace(canteen, name="Virement"),))) == 1
+
+
+@pytest.mark.parametrize(
+    ("label", "amount", "day", "typed", "is_shown"),
+    [
+        # Prévu le 2 janvier, payé le 28 décembre : cinq jours plus tôt.
+        ("VIR AGENCE DU PORT", "-40", 28, "40", True),
+        ("PRLV SEPA CANTINE DU PORT", "-43", 28, "40", True),
+        ("CARTE 28/12 CANTINE DU PORT", "-43", 28, None, True),
+        ("PRLV SEPA CANTINE DU PORT", "-40", 27, "40", False),
+        # Avant ce jour, un achat du même montant ne prouve rien. Ni un tout autre montant.
+        ("CARTE 28/12 AGENCE DU PORT", "-40", 28, "40", False),
+        ("PRLV SEPA CANTINE", "-45", 28, "40", False),
+    ],
+)
+def test_what_shows_that_a_due_entered_by_hand_is_paid_in_advance(
+    label: str, amount: str, day: int, typed: str | None, is_shown: bool
+) -> None:
+    paid = operation(date(2026, 12, day), label, amount)
+    entered = _due(date(2026, 10, 2), Repeat.MONTHLY, "Cantine", typed)
+    (due,) = _upcoming(paid, dues=(entered,))
+    assert due.day == (date(2027, 2, 2) if is_shown else date(2027, 1, 2))
+    once = _due(date(2027, 1, 2), Repeat.ONCE, "Cantine", typed)
+    assert len(_upcoming(paid, dues=(once,))) == (not is_shown)
+
+
 def test_a_new_price_shows_that_one_of_two_contracts_is_paid() -> None:
     home = _paid("PRLV SEPA MAIF", dict.fromkeys(_months(5, 9, 10, 11, 12), "-25"))
     car = _paid("PRLV SEPA MAIF", dict.fromkeys(_months(14, 9, 10, 11), "-40"))
     dearer = operation(date(2026, 12, 14), "PRLV SEPA MAIF", "-42")
     found = _upcoming(*home, *car, dearer, today=date(2026, 12, 16))
     assert [due.day for due in found] == [date(2027, 1, 5), date(2027, 1, 14)]
+
+
+def test_paying_one_contract_does_not_pay_the_other() -> None:
+    home = _paid("PRLV SEPA MAIF", dict.fromkeys(_months(8, 9, 10, 11, 12), "-25"))
+    car = _paid("PRLV SEPA MAIF", dict.fromkeys(_months(10, 9, 10, 11), "-40"))
+    for hidden in ((), ("maif|8|main",)):
+        first, *others = _upcoming(*home, *car, today=date(2026, 12, 11), hidden_dues=hidden)
+        # Le 11, celui du 10 n'est pas encore passé.
+        assert (first.day, first.amount) == (date(2026, 12, 10), Decimal(40))
+        assert [due.day for due in others] == ([] if hidden else [date(2027, 1, 8)])
+
+
+def test_a_purchase_at_the_same_place_does_not_pay_a_debit_in_advance() -> None:
+    debits = _paid("PRLV SEPA FITNESS PARK", dict.fromkeys(_months(5, 9, 10, 11), "-25"))
+    bought = {date(2026, 11, 20): "-12", date(2026, 12, 2): "-9"}
+    (due,) = _upcoming(*debits, *_paid("CARTE FITNESS PARK", bought), today=date(2026, 12, 4))
+    assert (due.day, due.amount) == (date(2026, 12, 5), Decimal(25))
+
+
+def test_two_contracts_a_day_apart_may_be_paid_on_the_same_monday() -> None:
+    # Prévus le 5 et le 6 : le week-end des 5 et 6 septembre, les deux passent le lundi 7.
+    home = [*_months(5, 5, 6, 8), date(2026, 7, 6), date(2026, 9, 7)]
+    car = [*_months(6, 5, 7, 8), date(2026, 6, 8), date(2026, 9, 7)]
+    found = _upcoming(
+        *_paid("PRLV SEPA MAIF", dict.fromkeys(home, "-25")),
+        *_paid("PRLV SEPA MAIF", dict.fromkeys(car, "-40")),
+        today=date(2026, 9, 10),
+    )
+    assert [(due.day, due.amount, due.seen) for due in found] == [
+        (date(2026, 10, 5), Decimal(25), 5),
+        (date(2026, 10, 6), Decimal(40), 5),
+    ]
 
 
 def test_a_hidden_due_and_a_nameless_one_stay_silent() -> None:
@@ -420,6 +487,16 @@ def test_a_hidden_contract_stays_hidden_and_no_other(
     assert len(_upcoming(*payments, hidden_dues=("maif|12|savings",))) == len(contracts)
 
 
+def test_a_contract_hidden_then_cancelled_does_not_hide_its_neighbour() -> None:
+    ended = _paid("PRLV SEPA MAIF", dict.fromkeys(_months(5, 5, 6, 7, 8), "-25"))
+    goes_on = _paid("PRLV SEPA MAIF", dict.fromkeys(_months(8, 8, 9, 10, 11, 12), "-40"))
+    (due,) = _upcoming(*ended, *goes_on, _YESTERDAY, hidden_dues=("maif|5|main",))
+    assert (due.key, due.day) == ("maif|8|main", date(2027, 1, 8))
+    # Jamais payés le même mois : c'est un seul contrat, dont le jour a changé.
+    moved = goes_on[1:]
+    assert _upcoming(*ended, *moved, _YESTERDAY, hidden_dues=("maif|5|main",)) == ()
+
+
 def test_a_hidden_contract_may_fall_at_the_end_of_the_month() -> None:
     payments = _paid(_MAGAZINE, _months(1, 9, 10, 11, 12))
     assert len(_upcoming(*payments, _YESTERDAY)) == 1
@@ -430,6 +507,7 @@ _GYM = _paid("PRLV SEPA SALLE DE SPORT", dict.fromkeys(_months(7, 10, 11, 12), "
 _POWER = _paid(
     "PRLV SEPA EDF", dict(zip(_months(7, 10, 11, 12), ("-40", "-55", "-47"), strict=True))
 )
+_HEALTH = _paid("PRLV SEPA MUTUELLE D ASSURANCE", dict.fromkeys(_months(7, 10, 11, 12), "-40"))
 
 
 @pytest.mark.parametrize(
@@ -441,14 +519,28 @@ _POWER = _paid(
         (_GYM, 1, "Fitness", "29.90", "EUR", False),
         (_GYM, 12, "Fitness", "29.90", "EUR", True),
         (_GYM, 13, "Fitness", "29.90", "EUR", False),
-        # Un autre montant, ou une autre devise : rien ne dit que c'est le même.
-        (_GYM, 7, "Salle de sport", "30", "EUR", False),
         (_GYM, 7, "Salle de sport", "29.90", "USD", False),
-        # Sans montant d'un côté, il faut le même nom.
+        # À 10 % près, il faut un mot en commun, et qui dise quelque chose.
+        (_GYM, 7, "Mon sport", "30", "EUR", True),
+        (_GYM, 7, "Mon sport", "32.89", "EUR", True),
+        (_GYM, 7, "Mon sport", "32.90", "EUR", False),
+        (_GYM, 7, "Mon sport", "27.19", "EUR", True),
+        (_GYM, 7, "Mon sport", "27.18", "EUR", False),
+        (_GYM, 7, "Fitness", "30", "EUR", False),
+        (_GYM, 7, "Maison de vacances", "30", "EUR", False),
+        # Sans montant d'un côté, il faut tous les mots de l'autre.
         (_GYM, 7, "Salle de sport", None, "EUR", True),
+        (_GYM, 7, "Sport", None, "EUR", True),
+        (_GYM, 7, "Mon sport", None, "EUR", False),
         (_GYM, 7, "Fitness", None, "EUR", False),
+        (_GYM, 7, "Prélèvement", None, "EUR", False),
         (_POWER, 7, "Edf", "50", "EUR", True),
+        (_POWER, 7, "Compteur EDF", "50", "EUR", True),
         (_POWER, 7, "Électricité", "50", "EUR", False),
+        # Deux montants inconnus ne sont pas le même. Une lettre seule n'est pas un mot.
+        (_POWER, 7, "Cantine", None, "EUR", False),
+        (_HEALTH, 7, "Facture d'eau", "42", "EUR", False),
+        (_HEALTH, 7, "Mutuelle", "42", "EUR", True),
     ],
 )
 def test_a_payment_entered_and_seen_is_counted_once(
@@ -491,6 +583,17 @@ def test_a_due_entered_by_hand_answers_for_one_payment_the_closest() -> None:
     assert len(_upcoming(*first, *second, _YESTERDAY, dues=both)) == 2
 
 
+def test_a_due_entered_by_hand_answers_first_for_the_very_same_amount() -> None:
+    near = _paid("PRLV SEPA MAIF", dict.fromkeys(_months(5, 10, 11, 12), "-38"))
+    same = _paid("PRLV SEPA MAIF", dict.fromkeys(_months(8, 10, 11, 12), "-40"))
+    entered = _due(date(2026, 3, 6), Repeat.MONTHLY, "Maif auto", "40")
+    found = _upcoming(*near, *same, _YESTERDAY, dues=(entered,))
+    assert [(due.name, due.amount) for due in found] == [
+        ("MAIF", Decimal(38)),
+        ("Maif auto", Decimal(40)),
+    ]
+
+
 def test_a_due_too_far_to_be_shown_hides_nothing() -> None:
     # Vu pour le 7 janvier, noté pour le 10 : à neuf jours, seul le premier se montre.
     entered = _due(date(2026, 3, 10), Repeat.MONTHLY, "Fitness", "29.90")
@@ -505,6 +608,49 @@ def test_the_nearest_comes_first() -> None:
     assert [due.name for due in found] == ["Cantine", "SALLE DE SPORT", "Impôt"]
     assert _upcoming(*_GYM, days=8) == ()
     assert len(_upcoming(*_GYM, days=9)) == 1
+
+
+_RENT = _paid("VIR LOYER", dict.fromkeys(_months(5, 8, 9, 10), "-650"))
+
+
+def _silent(
+    last: date, *operations: Operation, balance: str | None = "310", **changes: object
+) -> tuple[SilentAccount, ...]:
+    """Ce qu'Iris en dit, si l'on ne sait plus rien du compte courant après ce jour."""
+    known = Period(date(2025, 1, 1), last, None, None)
+    amount = None if balance is None else Decimal(balance)
+    account = replace(MAIN, balance=amount, balance_day=None, known=(known,))
+    book = ledger(*operations, accounts=(account, SAVINGS), **changes)
+    return find_silent_accounts(book, classify(book), TODAY)
+
+
+@pytest.mark.parametrize(
+    ("last", "is_told"),
+    # 62 jours avant le 29 décembre, puis 63.
+    [(date(2026, 10, 28), False), (date(2026, 10, 27), True), (date(2026, 10, 9), True)],
+)
+def test_an_account_without_news_is_named_instead_of_its_debits(last: date, is_told: bool) -> None:
+    told = (SilentAccount("Compte courant", last),) if is_told else ()
+    power = _paid("PRLV SEPA EDF", _months(8, 8, 9, 10))
+    assert _silent(last, *_RENT, *power) == told
+    assert _silent(last, *_RENT, balance=None) == told
+    # À zéro, il est sans doute fermé ; et rien ne revenait, ou la personne l'a caché.
+    assert _silent(last, *_RENT, balance="0") == ()
+    assert _silent(last, *_RENT[1:]) == ()
+    assert _silent(last, *_RENT, hidden_dues=("loyer|5|main",)) == ()
+
+
+@pytest.mark.parametrize(("last", "is_told"), [(29, True), (28, False)])
+def test_an_account_without_news_for_a_year_is_closed(last: int, is_told: bool) -> None:
+    rent = _paid("VIR LOYER", [date(2025, month, 5) for month in (10, 11, 12)])
+    assert len(_silent(date(2025, 12, last), *rent)) == is_told
+
+
+@pytest.mark.parametrize(("last", "is_told"), [(15, True), (16, False)])
+def test_a_debit_that_had_stopped_before_is_not_missing(last: int, is_told: bool) -> None:
+    # Attendu le 5 octobre : dix jours plus tard, il l'était encore.
+    rent = _paid("VIR LOYER", _months(5, 7, 8, 9))
+    assert len(_silent(date(2026, 10, last), *rent)) == is_told
 
 
 def test_absurd_dates_do_not_break_anything() -> None:

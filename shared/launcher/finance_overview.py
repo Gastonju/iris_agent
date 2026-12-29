@@ -28,7 +28,7 @@ from shared.launcher.finance_controls import (
     MonthReportItem,
     MonthTotalItem,
 )
-from shared.launcher.finance_dues import is_late, nothing_due_text
+from shared.launcher.finance_dues import is_late, make_due_notes
 from shared.launcher.finance_page import (
     FinancePage,
     build_no_operation_card,
@@ -288,13 +288,13 @@ class OverviewPage(FinancePage):
         see = make_more_button(theme, tr(DUES))
         see.clicked.connect(lambda: self._on_open(DUES, ""))
         card, layout = make_chart_card(theme, tr("À payer bientôt"), action=see)
+        for note in make_due_notes(theme, finance):
+            layout.addWidget(note)
         for due in finance.upcoming[:_DUES_SHOWN]:
             layout.addWidget(make_line(theme))
             amount = due_amount(due.amount, due.currency, is_guessed=due.is_guessed)
             detail = f"{when_text(due.day, finance.today)} · {amount}"
             layout.addWidget(make_entry(theme, due.name, detail))
-        if not finance.upcoming:
-            layout.addWidget(make_paragraph(nothing_due_text(finance), theme.slate_600))
         layout.addStretch(1)
         return card
 

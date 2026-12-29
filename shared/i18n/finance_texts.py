@@ -142,6 +142,9 @@ FINANCE_TEXTS: dict[str, str] = {
     "Iris a besoin de trois mois de relevés pour repérer tes prélèvements.": (
         "Iris needs three months of statements to spot your direct debits."
     ),
+    "Il manque les prélèvements de {account} : Iris ne connaît ce compte que jusqu'au {day}.": (
+        "Direct debits from {account} are missing: Iris only knows this account up to {day}."
+    ),
     "Il manque à Iris un relevé récent pour repérer tes prélèvements.": (
         "Iris lacks a recent statement to spot your direct debits."
     ),
@@ -236,7 +239,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "plus {n} dont le montant n'est pas connu": "plus {n} of an unknown amount",
     "montant variable": "variable amount",
     "montant non précisé": "amount not given",
-    "déjà payé {n} fois": "already paid {n} times",
+    "payé {n} fois de suite": "paid {n} times in a row",
     "Ne plus me prévenir": "Stop reminding me",
     "Ne plus te prévenir ?": "Stop reminding you?",
     "« {name} » : Iris ne te préviendra plus de ce prélèvement. Il continue quand même : pour "

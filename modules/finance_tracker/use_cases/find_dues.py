@@ -7,19 +7,21 @@ courses de samedi prochain.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import partial
 from itertools import pairwise, product
 
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.ledger import Due, Ledger, Repeat
-from modules.finance_tracker.entities.operation import Operation
-from modules.finance_tracker.entities.report import UpcomingDue
+from modules.finance_tracker.entities.operation import Account, Operation
+from modules.finance_tracker.entities.report import SilentAccount, UpcomingDue
 from modules.finance_tracker.use_cases.name_merchant import (
     Means,
     merchant_of,
+    names_in,
     read_label,
     readable_name,
 )
@@ -61,16 +63,21 @@ _LATE = timedelta(days=10)
 # Un relevé qui s'arrête juste après la date attendue ne prouve rien : prévu un samedi, un
 # prélèvement passe le lundi, ou le mardi de Pâques.
 _LONGEST_WEEKEND = timedelta(days=4)
-# Sans nouvelles d'un compte depuis deux mois, Iris ne sait plus rien de ses prélèvements.
+# Sans nouvelles d'un compte depuis deux mois, Iris ne sait plus rien de ses prélèvements. Au bout
+# d'un an, il est tenu pour fermé.
 _LONGEST_SILENCE = timedelta(days=62)
+_CLOSED = timedelta(days=365)
 _ANNOUNCED = 3
 _SAME_AMOUNT = Decimal("0.05")
 
-# Entrée à la main et repérée, une échéance n'a pas toujours tout à fait la même date.
+# Entrée à la main et repérée, une échéance n'a pas toujours tout à fait la même date, ni le même
+# montant : « Loyer, 650 € » est prélevé 652,37 €.
 _SAME_TIME = timedelta(days=5)
+_ROUNDED = Decimal("0.10")
 # Le jour habituel d'un contrat bouge un peu quand un paiement s'ajoute. Le plus proche d'abord.
 _DAYS_MOVED = (0, 1, -1, 2, -2, 3, -3)
 _LONGEST_MONTH = 31
+_A_DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,17 +117,32 @@ class _Payment:
 
 @dataclass(frozen=True, slots=True)
 class _Contract:
-    """Des paiements réguliers à un marchand, du plus ancien au plus récent.
+    """Des paiements réguliers à un marchand, qui n'ont pas cessé.
 
     Attributes:
-        step: Mois entre deux paiements.
-        day: Jour du mois où ils sont prévus.
-        payments: Ces paiements.
+        dates: Les prochains.
+        payments: Ceux déjà faits, du plus ancien au plus récent.
     """
 
-    step: int
-    day: int
+    dates: _Dates
     payments: Sequence[_Payment]
+
+
+@dataclass(frozen=True, slots=True)
+class _Merchant:
+    """Ce qu'un compte a payé à un marchand.
+
+    Attributes:
+        name: Ce que ses libellés ont en commun.
+        account: Le compte.
+        last_known: Dernier jour connu de ce compte.
+        operations: Les paiements.
+    """
+
+    name: str
+    account: Account
+    last_known: date
+    operations: Sequence[Operation]
 
 
 def find_upcoming(
@@ -148,9 +170,9 @@ def find_upcoming(
     oldest = today - _LONGEST_WEEKEND - _SAME_TIME
     recent = [line for line in ledger.operations if line.amount < 0 and line.day >= oldest]
     for due in ledger.dues:
-        paid = [line for line in recent if currencies.get(line.account) == due.currency]
+        lines = [line for line in recent if currencies.get(line.account) == due.currency]
         dates = _Dates(month_number(due.day), due.day.day, _MONTHS_BETWEEN.get(due.repeat, 0))
-        day = _next_day(dates, _days_paid(due, paid), today)
+        day = _next_day(dates, partial(_is_paid, due, lines, today), today)
         if day is None or day > last:
             continue
         amount = due.amount
@@ -162,30 +184,69 @@ def find_upcoming(
     return tuple(sorted((due for due in found if due.day <= last), key=lambda due: due.day))
 
 
-def _next_day(dates: _Dates, paid: Iterable[date], today: date) -> date | None:
-    """La prochaine date, `None` s'il n'y en a plus.
+def find_silent_accounts(
+    ledger: Ledger, categories: Mapping[str, Category], today: date
+) -> tuple[SilentAccount, ...]:
+    """Trouve les comptes dont Iris n'annonce plus les prélèvements, faute de nouvelles.
+
+    Args:
+        ledger: Le livre de la personne.
+        categories: La catégorie de chaque opération, par numéro.
+        today: La date du jour.
+
+    Returns:
+        Seulement ceux où des prélèvements revenaient, et qui ne semblent pas fermés.
+    """
+    hidden = frozenset(ledger.hidden_dues)
+    found = {}
+    for merchant in _list_merchants(ledger, categories, today):
+        account, last = merchant.account, merchant.last_known
+        is_silent = _LONGEST_SILENCE < today - last <= _CLOSED and account.balance != 0
+        # Ce qu'Iris annonçait encore ce jour-là.
+        if is_silent and _not_hidden(_contracts(merchant, categories, last), merchant, hidden):
+            found[account.key] = SilentAccount(account.name, last)
+    return tuple(found.values())
+
+
+def _next_day(dates: _Dates, is_paid: Callable[[date], bool], today: date) -> date | None:
+    """La prochaine date qui n'est pas encore payée, `None` s'il n'y en a plus.
 
     Prévu un samedi, un paiement passe le lundi : d'ici là, il est encore attendu.
 
     Args:
         dates: Les dates prévues.
-        paid: Les jours où il a peut-être été payé.
+        is_paid: Dit si celle-ci est déjà payée.
         today: La date du jour.
     """
     day = dates.first_from(today - _LONGEST_WEEKEND)
-    if day is None or day >= today or all(each < day - _SAME_TIME for each in paid):
-        return day
-    return dates.first_from(today)
+    return dates.first_from(day + _A_DAY) if day and is_paid(day) else day
 
 
-def _days_paid(due: Due, operations: Iterable[Operation]) -> list[date]:
-    """Les jours où une opération a le montant de cette échéance, ou son nom."""
-    name = merchant_of(due.name)
-    return [
-        line.day
-        for line in operations
-        if -line.amount == due.amount or (name and merchant_of(line.label) == name)
-    ]
+def _is_paid(due: Due, lines: Iterable[Operation], today: date, day: date) -> bool:
+    """Vrai si l'un de ces paiements est sans doute celui de cette échéance, prévu ce jour-là."""
+    merchant, is_past = merchant_of(due.name), day < today
+    for line in lines:
+        if abs(line.day - day) > _SAME_TIME:
+            continue
+        label, amount = read_label(line.label), -line.amount
+        # Avant ce jour, un achat du même montant la cacherait à tort.
+        if amount == due.amount and (is_past or Means.CARD not in label.means):
+            return True
+        if _is_named(due, line.label, amount) or (is_past and label.merchant == merchant != ""):
+            return True
+    return False
+
+
+def _is_named(due: Due, label: str, amount: Decimal | None) -> bool:
+    """Vrai si ce libellé nomme cette échéance, et que son montant ne dit pas le contraire.
+
+    À peu près le même montant : un mot en commun suffit, comme dans « Forfait Free » et « FREE
+    MOBILE ». Sans montant d'un côté, il faut tous les mots de l'un des deux.
+    """
+    mine, its = names_in(due.name), names_in(label)
+    if due.amount is None or amount is None:
+        return bool(mine and its) and (mine <= its or its <= mine)
+    return not mine.isdisjoint(its) and _is_close([due.amount, amount], _ROUNDED)
 
 
 def _find_twin(
@@ -199,19 +260,49 @@ def _find_twin(
         day = dates.first_from(guessed.day - _SAME_TIME)
         if day is None or day - guessed.day > _SAME_TIME:
             continue
-        if due.amount is None or guessed.amount is None:
-            is_same = merchant_of(due.name) == merchant_of(guessed.name)
-        else:
-            is_same = due.amount == guessed.amount
-        if is_same:
-            twins.append((day, guessed))
-    return min(twins, key=lambda twin: abs(twin[0] - twin[1].day), default=None)
+        is_exact = guessed.amount is not None and guessed.amount == due.amount
+        if is_exact or _is_named(due, guessed.name, guessed.amount):
+            twins.append((not is_exact, abs(day - guessed.day), day, guessed))
+    # Le même montant d'abord, puis le jour le plus proche.
+    best = min(twins, key=lambda twin: twin[:2], default=None)
+    return best and best[2:]
 
 
 def _guessed(
     ledger: Ledger, categories: Mapping[str, Category], today: date
 ) -> Iterator[UpcomingDue]:
     """Les prélèvements qui reviennent, à leur prochaine date."""
+    hidden = frozenset(ledger.hidden_dues)
+    for merchant in _list_merchants(ledger, categories, today):
+        if today - merchant.last_known > _LONGEST_SILENCE:
+            continue
+        contracts = _contracts(merchant, categories, today)
+        amounts = {contract.payments[-1].amount for contract in contracts}
+        for contract in _not_hidden(contracts, merchant, hidden):
+            # Ce qui paie un autre contrat ne montre pas que celui-ci est payé.
+            others = amounts - {contract.payments[-1].amount}
+            paid = [each.day for each in merchant.operations if -each.amount not in others]
+            if day := _next_day(contract.dates, partial(_has_come, paid, today), today):
+                yield UpcomingDue(
+                    key=_contract_key(merchant, contract.dates.day),
+                    name=readable_name(contract.payments[-1].label),
+                    day=day,
+                    amount=_expected_amount(contract.payments),
+                    currency=merchant.account.currency,
+                    is_guessed=True,
+                    seen=len(contract.payments),
+                )
+
+
+def _has_come(paid: Iterable[date], today: date, day: date) -> bool:
+    """Vrai si ce jour est passé, et que l'un de ces paiements est sans doute le sien."""
+    return day < today and any(each >= day - _SAME_TIME for each in paid)
+
+
+def _list_merchants(
+    ledger: Ledger, categories: Mapping[str, Category], today: date
+) -> Iterator[_Merchant]:
+    """Tous ceux que la personne a payés, compte par compte."""
     days: defaultdict[str, list[date]] = defaultdict(list)
     merchants: defaultdict[tuple[str, str], list[Operation]] = defaultdict(list)
     for operation in ledger.operations:
@@ -221,47 +312,53 @@ def _guessed(
             merchants[operation.account, merchant_of(operation.label)].append(operation)
     known = {}
     for account in ledger.accounts:
-        periods = known_periods(account, days[account.key], today)
-        if periods and today - periods[-1].last <= _LONGEST_SILENCE:
-            known[account.key] = (account.currency, periods[-1].last)
-
-    hidden = set(ledger.hidden_dues)
-    for (key, merchant), operations in merchants.items():
-        if key not in known or not merchant or merchant in hidden:
-            continue
-        currency, last_known = known[key]
-        contracts = [
-            _Contract(step, _usual_day(payments[-_LATEST:]), payments)
-            for step, payments in _series(operations, categories)
-        ]
-        _leave_out(contracts, merchant, key, hidden)
-        for contract in contracts:
-            dates = _following(contract, last_known, today)
-            paid = (each.day for each in operations)
-            if dates and (day := _next_day(dates, paid, today)):
-                yield UpcomingDue(
-                    key=_contract_key(merchant, contract.day, key),
-                    name=readable_name(contract.payments[-1].label),
-                    day=day,
-                    amount=_expected_amount(contract.payments),
-                    currency=currency,
-                    is_guessed=True,
-                    seen=len(contract.payments),
-                )
+        if periods := known_periods(account, days[account.key], today):
+            known[account.key] = (account, periods[-1].last)
+    for (key, name), operations in merchants.items():
+        if name and key in known:
+            yield _Merchant(name, *known[key], operations)
 
 
-def _contract_key(merchant: str, day: int, account: str) -> str:
+def _contracts(
+    merchant: _Merchant, categories: Mapping[str, Category], today: date
+) -> list[_Contract]:
+    """Ceux qui courent encore chez ce marchand."""
+    return [
+        _Contract(dates, payments)
+        for step, payments in _series(merchant.operations, categories)
+        if (dates := _following(step, payments, merchant.last_known, today))
+    ]
+
+
+def _contract_key(merchant: _Merchant, day: int) -> str:
     """Ce qui désigne un contrat. Pas son montant : un changement de prix n'en fait pas un autre."""
-    return f"{merchant}|{day}|{account}"
+    return f"{merchant.name}|{day}|{merchant.account.key}"
 
 
-def _leave_out(contracts: list[_Contract], merchant: str, account: str, hidden: set[str]) -> None:
-    """Retire les contrats que la personne a cachés : chaque refus n'en cache qu'un."""
-    for moved, contract in product(_DAYS_MOVED, contracts.copy()):
-        key = _contract_key(merchant, (contract.day + moved - 1) % _LONGEST_MONTH + 1, account)
-        if key in hidden and contract in contracts:
-            hidden.remove(key)
-            contracts.remove(contract)
+def _not_hidden(
+    contracts: Sequence[_Contract], merchant: _Merchant, hidden: Collection[str]
+) -> list[_Contract]:
+    """Les contrats que la personne n'a pas cachés : chaque refus n'en cache qu'un."""
+    if merchant.name in hidden:
+        return []
+    kept, refused = list(contracts), set(hidden)
+    for moved, contract in product(_DAYS_MOVED, contracts):
+        usual = contract.dates.day
+        day = (usual + moved - 1) % _LONGEST_MONTH + 1
+        key = _contract_key(merchant, day)
+        if key in refused and contract in kept and not _are_two(merchant, usual, day):
+            refused.remove(key)
+            kept.remove(contract)
+    return kept
+
+
+def _are_two(merchant: _Merchant, day: int, other: int) -> bool:
+    """Vrai si ces jours sont ceux de deux contrats : un même mois a été payé à chacun des deux."""
+    months, others = (
+        {month_number(each.day) for each in merchant.operations if each.day.day == planned}
+        for planned in (day, other)
+    )
+    return day != other and not months.isdisjoint(others)
 
 
 def _series(
@@ -274,13 +371,13 @@ def _series(
         if all(payment.is_bill for payment in latest) or _is_steady(latest):
             yield step, latest
         return
-    # Deux contrats chez le même assureur : chacun a son montant.
-    amounts: defaultdict[Decimal, list[_Payment]] = defaultdict(list)
-    for payment in payments:
-        if payment.is_bill:
-            amounts[payment.amount].append(payment)
+    # Deux contrats chez le même assureur : chacun a son montant, même prélevés le même lundi.
+    amounts: defaultdict[Decimal, list[Operation]] = defaultdict(list)
+    for operation in operations:
+        if _is_bill(operation, categories):
+            amounts[operation.amount].append(operation)
     for same in amounts.values():
-        step, latest = _regular(same)
+        step, latest = _regular(_by_day(same, categories))
         if step and step != _YEAR:
             yield step, latest
 
@@ -339,10 +436,12 @@ def _is_steady(payments: Sequence[_Payment]) -> bool:
     return not changes or (changes == 1 and len(latest) >= _TIMES_TO_CHANGE_PRICE)
 
 
-def _following(contract: _Contract, last_known: date, today: date) -> _Dates | None:
-    """Les dates qui suivent le dernier paiement, `None` si ces paiements ont cessé."""
-    last, usual = contract.payments[-1].day, contract.day
-    number = month_number(last) + contract.step
+def _following(
+    step: int, payments: Sequence[_Payment], last_known: date, today: date
+) -> _Dates | None:
+    """Les dates qui suivent le dernier de ces paiements, `None` s'ils ont cessé."""
+    last, usual = payments[-1].day, _usual_day(payments[-_LATEST:])
+    number = month_number(last) + step
     # Le 31 janvier, un samedi, passe le 2 février : la date suivante est le 28 février.
     months = (number - 1, number, number + 1)
     around = day_in_month(number, last.day)
@@ -350,7 +449,7 @@ def _following(contract: _Contract, last_known: date, today: date) -> _Dates | N
     expected = day_in_month(number, usual)
     if today - expected > _LATE and last_known - expected > _LONGEST_WEEKEND:
         return None
-    return _Dates(number, usual, contract.step)
+    return _Dates(number, usual, step)
 
 
 def _usual_day(payments: Sequence[_Payment]) -> int:

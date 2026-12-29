@@ -29,10 +29,15 @@ from modules.finance_tracker.entities.bank_statement import BankStatement, Colum
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.ledger import Correction, Due, Ledger, Repeat
 from modules.finance_tracker.entities.operation import Account
-from modules.finance_tracker.entities.report import MonthReport, MonthTotal, UpcomingDue
+from modules.finance_tracker.entities.report import (
+    MonthReport,
+    MonthTotal,
+    SilentAccount,
+    UpcomingDue,
+)
 from modules.finance_tracker.use_cases import edit_ledger, save_statement
 from modules.finance_tracker.use_cases.classify import classify, list_unsorted
-from modules.finance_tracker.use_cases.find_dues import find_upcoming
+from modules.finance_tracker.use_cases.find_dues import find_silent_accounts, find_upcoming
 from modules.finance_tracker.use_cases.follow_bank import add_answer
 from modules.finance_tracker.use_cases.name_merchant import merchant_of, read_label
 from modules.finance_tracker.use_cases.read_statement import read_statement
@@ -392,6 +397,11 @@ class FinanceTracker(QObject):
             lambda: list_unsorted(book.ledger, book.categories, currency), "unsorted", currency
         )
 
+    @property
+    def unsorted_count(self) -> int:
+        """Nombre d'opérations à classer, dans toutes les devises."""
+        return list(self._shown.categories.values()).count(Category.TO_SORT)
+
     def count_alike(self, key: str, category: str) -> int:
         """Nombre d'opérations qui prendraient cette catégorie si elle valait pour le marchand.
 
@@ -482,6 +492,14 @@ class FinanceTracker(QObject):
         book, today = self._shown, self._today()
         return book.once(
             lambda: find_upcoming(book.ledger, book.categories, today), "upcoming", today
+        )
+
+    @property
+    def silent_accounts(self) -> tuple[SilentAccount, ...]:
+        """Comptes sans nouvelles, dont Iris n'annonce plus les prélèvements."""
+        book, today = self._shown, self._today()
+        return book.once(
+            lambda: find_silent_accounts(book.ledger, book.categories, today), "silent", today
         )
 
     @property

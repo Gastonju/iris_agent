@@ -15,6 +15,7 @@ from modules.finance_tracker import finance_tracker
 from modules.finance_tracker.adapters.ledger_file import LedgerFile
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.ledger import Ledger
+from modules.finance_tracker.entities.report import SilentAccount
 from modules.finance_tracker.finance_tracker import FinanceState, FinanceTracker
 from modules.finance_tracker.use_cases.name_merchant import read_label
 from shared.app_settings import SettingsStore
@@ -514,6 +515,30 @@ def test_a_direct_debit_can_be_silenced(desk: Desk) -> None:
     assert hidden == "salle de sport|5|main"
     assert finance.show_due(hidden)
     assert (len(finance.upcoming), finance.hidden_dues) == (1, ())
+
+
+def test_an_account_without_news_is_named(desk: Desk) -> None:
+    rent = [
+        operation(date(2026, month, 5), "VIR LOYER", "-650", key=str(month)) for month in (7, 8, 9)
+    ]
+    last = date(2026, 10, 12)
+    known = replace(MAIN, balance_day=last)
+    finance = desk.open(ledger(*rent, accounts=(known, SAVINGS)))
+    assert finance.upcoming == ()
+    assert finance.silent_accounts == (SilentAccount(MAIN.name, last),)
+
+
+def test_what_is_to_sort_is_counted_in_every_currency(desk: Desk) -> None:
+    dollars = MAIN.__class__("usd", "Voyage", "USD", _D(80), TODAY)
+    lines = [
+        operation(TODAY, "ZORGLUB SARL", "-9"),
+        operation(TODAY, "CARREFOUR CITY", "-9"),
+        operation(TODAY, "ZORGLUB SARL", "-9", "usd"),
+        operation(TODAY, "BIBELOT INC", "9", "usd"),
+    ]
+    finance = desk.open(ledger(*lines, accounts=(MAIN, dollars)))
+    assert sum(merchant.count for merchant in finance.unsorted) == 1
+    assert finance.unsorted_count == 3
 
 
 def test_the_same_figures_are_not_computed_twice(

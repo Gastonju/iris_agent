@@ -191,10 +191,12 @@ def test_a_refund_from_a_merchant_to_sort_may_come_months_later(
         ]
     )
     expected = [(Decimal(income), Decimal(spent)) for income, spent in found]
-    reports = [_report(book, month=month) for month in months]
-    assert [(report.income, report.spent) for report in reports] == expected
-    history = total_months(book, {}, "EUR", TODAY, TODAY)
-    assert [(month.income, month.spent) for month in history] == expected
+    # Un vieux relevé s'importe parfois après un plus récent.
+    for each in (book, replace(book, operations=book.operations[::-1])):
+        reports = [_report(each, month=month) for month in months]
+        assert [(report.income, report.spent) for report in reports] == expected
+        history = total_months(each, {}, "EUR", TODAY, TODAY)
+        assert [(month.income, month.spent) for month in history] == expected
 
 
 def test_unknown_money_from_someone_else_is_received() -> None:

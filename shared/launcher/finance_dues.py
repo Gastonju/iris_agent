@@ -91,7 +91,7 @@ class DuesPage(FinancePage):
             add = make_button(tr("Ajouter une échéance"), bg=theme.teal, fg=theme.white)
             add.clicked.connect(lambda: self._open_form(DueForm(theme, finance)))
             widgets.append(line_up(add))
-        if soon := [due for due in finance.upcoming if due.day < _in_a_month(finance.today)]:
+        if soon := [due for due in finance.upcoming if due.day <= _month_end(finance.today)]:
             widgets.append(self._figures(soon))
         widgets.append(self._upcoming())
         if finance.dues:
@@ -137,20 +137,20 @@ class DuesPage(FinancePage):
                 "60 jours à l'avance au plus, et ne paie rien à ta place."
             ),
         )
+        for note in make_due_notes(theme, finance):
+            layout.addWidget(note)
         for due in finance.upcoming:
             layout.addWidget(make_line(theme))
             details = [long_date(due.day), when_text(due.day, finance.today)]
             actions = []
             if due.is_guessed:
-                details.append(tr("déjà payé {n} fois").format(n=due.seen))
+                details.append(tr("payé {n} fois de suite").format(n=due.seen))
                 hide = quiet_button(theme, tr("Ne plus me prévenir"))
                 hide.setAccessibleName(f"{hide.text()} : {due.name}")
                 hide.clicked.connect(lambda _=False, due=due: self._hide(due))
                 actions.append(hide)
             amount = due_amount(due.amount, due.currency, is_guessed=due.is_guessed)
             layout.addWidget(make_entry(theme, due.name, " · ".join(details), amount, actions))
-        if not finance.upcoming:
-            layout.addWidget(make_paragraph(nothing_due_text(finance), theme.slate_600))
         return card
 
     def _dues(self) -> QWidget:
@@ -220,12 +220,32 @@ class DuesPage(FinancePage):
             self._change(lambda: self._finance.hide_due(due.key))
 
 
-def nothing_due_text(finance: FinanceControls) -> str:
-    """Dit qu'aucun paiement n'est attendu, ou ce qui manque à Iris pour l'affirmer.
+def make_due_notes(theme: Theme, finance: FinanceControls) -> list[QWidget]:
+    """Dit ce qui manque aux prochains paiements, ou pourquoi il n'y en a aucun.
 
     Args:
+        theme: Thème actif.
         finance: Le module.
     """
+    if finance.silent_accounts:
+        text = tr(
+            "Il manque les prélèvements de {account} : Iris ne connaît ce compte que jusqu'au "
+            "{day}."
+        )
+        return [
+            make_paragraph(
+                text.format(account=breakable(account.name), day=long_date(account.last)),
+                theme.amber_dark,
+            )
+            for account in finance.silent_accounts
+        ]
+    if finance.upcoming:
+        return []
+    return [make_paragraph(_nothing_due_text(finance), theme.slate_600)]
+
+
+def _nothing_due_text(finance: FinanceControls) -> str:
+    """Dit qu'aucun paiement n'est attendu, ou ce qui manque à Iris pour l'affirmer."""
     reports = [finance.report(month) for month in finance.months[-_MONTHS_NEEDED:]]
     if len(reports) < _MONTHS_NEEDED or reports[0].since:
         return tr("Iris a besoin de trois mois de relevés pour repérer tes prélèvements.")
@@ -249,9 +269,12 @@ def is_late(finance: FinanceControls) -> bool:
     return max((*finance.months[-1:], *balances), default=date.min) < last_month
 
 
-def _in_a_month(today: date) -> date:
-    """Le même jour du mois suivant : jusque-là, ce qui est mensuel ne tombe qu'une fois."""
+def _month_end(today: date) -> date:
+    """Dernier jour « d'ici un mois » : jusque-là, ce qui est mensuel ne tombe qu'une fois."""
     after = QDate(today.year, today.month, today.day).addMonths(1)
+    # Du 31 janvier, le mois va jusqu'au 28 février compris.
+    if after.day() == today.day:
+        after = after.addDays(-1)
     return date(after.year(), after.month(), after.day())
 
 

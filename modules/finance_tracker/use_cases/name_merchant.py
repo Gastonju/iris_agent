@@ -226,6 +226,15 @@ def merchant_of(label: str) -> str:
     return read_label(label).merchant
 
 
+def names_in(label: str) -> frozenset[str]:
+    """Les mots qui nomment quelqu'un ou quelque chose, sans « de », « la » ni « SARL ».
+
+    Args:
+        label: Le libellé écrit par la banque, ou un nom tapé par la personne.
+    """
+    return frozenset(word for word in merchant_of(label).split() if _is_name(word))
+
+
 @lru_cache(maxsize=_REMEMBERED)
 def read_label(label: str) -> Label:
     """Lit un libellé.
@@ -322,8 +331,11 @@ def _name_places(words: tuple[str, ...], removed: set[int]) -> tuple[int, ...]:
     kept = [index for index in kept if index in present]
     while kept and words[kept[0]] in _OPENING_LINKS:
         kept.pop(0)
-    names_someone = any(len(words[index]) > 1 and words[index] not in _NOBODY for index in kept)
-    return tuple(kept) if names_someone else ()
+    return tuple(kept) if any(_is_name(words[index]) for index in kept) else ()
+
+
+def _is_name(word: str) -> bool:
+    return len(word) > 1 and word not in _NOBODY
 
 
 def _is_month(words: tuple[str, ...], index: int) -> bool:

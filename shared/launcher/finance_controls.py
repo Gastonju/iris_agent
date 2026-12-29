@@ -221,7 +221,21 @@ class UpcomingDueItem(Protocol):
 
     @property
     def seen(self) -> int:
-        """Combien de fois ce prélèvement a été vu, 0 pour une échéance entrée à la main."""
+        """Nombre de fois de suite où il a été vu, 0 pour une échéance entrée à la main."""
+        ...
+
+
+class SilentAccountItem(Protocol):
+    """Un compte dont Iris n'annonce plus les prélèvements, faute de nouvelles."""
+
+    @property
+    def name(self) -> str:
+        """Son nom."""
+        ...
+
+    @property
+    def last(self) -> date:
+        """Son dernier jour connu."""
         ...
 
 
@@ -559,6 +573,11 @@ class FinanceControls(ModuleControls, Protocol):
         """Marchands à classer, ceux qui pèsent le plus en premier."""
         ...
 
+    @property
+    def unsorted_count(self) -> int:
+        """Nombre d'opérations à classer, dans toutes les devises."""
+        ...
+
     def count_alike(self, key: str, category: str) -> int:
         """Nombre d'opérations qui prendraient cette catégorie si elle valait pour le marchand.
 
@@ -616,6 +635,11 @@ class FinanceControls(ModuleControls, Protocol):
     @property
     def upcoming(self) -> Sequence[UpcomingDueItem]:
         """Paiements attendus dans les 60 jours, du plus proche au plus lointain."""
+        ...
+
+    @property
+    def silent_accounts(self) -> Sequence[SilentAccountItem]:
+        """Comptes sans nouvelles, dont les prélèvements manquent à `upcoming`."""
         ...
 
     @property

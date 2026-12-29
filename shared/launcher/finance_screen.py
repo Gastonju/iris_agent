@@ -330,7 +330,7 @@ def finance_tile(finance: FinanceControls) -> TileStatus:
     if over := sum(1 for total in totals if total.excess):
         label = tr("budget dépassé") if over == 1 else tr("budgets dépassés")
         return replace(tile, metric=str(over), metric_label=label)
-    if count := sum(merchant.count for merchant in finance.unsorted):
+    if count := finance.unsorted_count:
         label = tr("opération à classer") if count == 1 else tr("opérations à classer")
         return replace(tile, metric=str(count), metric_label=label)
     return tile
