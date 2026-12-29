@@ -1,0 +1,454 @@
+"""Autonomous Actions : les numéros, adresses et liens qui restent sur le PC, ou que l'IA ajoute."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
+
+from modules.autonomous_actions.use_cases.understand_private import (
+    hide,
+    only_given,
+    phone_said,
+    private_words,
+    show,
+)
+
+PAIRS = ("06", "12", "34", "56", "78")
+PHONE = "0612345678"
+_ARABIC = str.maketrans({str(digit): chr(0x0660 + digit) for digit in range(10)})
+_WIDE = str.maketrans({str(digit): chr(0xFF10 + digit) for digit in range(10)})
+
+# Ce qui sépare les chiffres d'un numéro. Écrits par leur code : beaucoup se ressemblent.
+SEPARATORS = {
+    "rien": "",
+    "espace": " ",
+    "point": ".",
+    "tiret": "-",
+    "barre": "/",
+    "virgule": ",",
+    "tiret bas": "_",
+    "deux-points": ":",
+    "tabulation": "\t",
+    "retour": "\n",
+    "retour de Windows": "\r\n",
+    "retour et marge": "\n  ",
+    "espace insécable": "\u00a0",
+    "espace fine": "\u2009",
+    "espace fine insécable": "\u202f",
+    "demi-cadratin": "\u2013",
+    "cadratin": "\u2014",
+    "tiret insécable": "\u2011",
+    "moins": "\u2212",
+    "point médian": "\u00b7",
+    "puce": "\u2022",
+    "invisible": "\u200b",
+    "sens de lecture": "\u202c\u202a",
+    "parenthèses": ") (",
+    "tiret entouré": " \u2013 ",
+}
+_ANY_SEPARATOR = pytest.mark.parametrize("sign", SEPARATORS.values(), ids=SEPARATORS)
+
+
+# ─── Ce qui ne part pas ───────────────────────────────────────────────────────
+
+
+@_ANY_SEPARATOR
+def test_a_number_never_leaves_however_it_is_spaced(sign: str) -> None:
+    """L'écran, le README et l'accord le promettent."""
+    phone = sign.join(PAIRS)
+    text = f"Appelle le {phone} ce soir"
+    words = private_words([text])
+    assert words == (phone,)
+    assert hide(text, words) == "Appelle le ⟦1⟧ ce soir"
+    assert show(hide(text, words), words) == text
+
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "06 12 34 56 78".translate(_ARABIC),
+        "06.12.34.56.78".translate(_WIDE),
+        "\uff0b33 6 12 34 56 78",
+        "+33 (0)6 12 34 56 78",
+        "+32 475/12 34 56",
+        "02/123.45.67",
+        "555-123-4567",
+        "5123 4567",
+        # Un début, un milieu ou une fin qui ressemble à une date ou à une heure.
+        "06/12 34 56 78",
+        "04/76.12.34.56",
+        "06.10.11.12.08",
+        "06 10 11 12 08",
+        "06/12 10.11.12",
+        "01-02-03 04 05",
+        "06 12 34 20.30",
+        "06 12:34 56 78",
+        "06:12:34:56:78",
+        "06h12h34h56h78",
+        "+33 6 12 10.11.12",
+        "0033 6 12 10.11.12",
+        "+32 470 12.11.10",
+        "0470 12.11.10",
+    ],
+)
+def test_a_number_that_looks_like_something_else_is_hidden(phone: str) -> None:
+    """Dans le doute, il est caché : `show` le remet au retour."""
+    text = f"Mon numéro, {phone} (perso)"
+    words = private_words([text])
+    assert hide(text, words) == "Mon numéro, ⟦1⟧ (perso)"
+    assert show(hide(text, words), words) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "le 30.12.2026 19h30",
+        "le 30/12/2026 20 h",
+        "2026-12-30 20:00",
+        "le 30/12 à 20 h",
+        "le 30/12 20h30",
+        "le 05/12/26 20:30",
+        "le 05-12-26, 20.30",
+        "le 05.12.26,20.30",
+        "le 30\u00b712\u00b72026 19\u00a0H\u00a030",
+        "les 30/12/26 02/01/27",
+        "du 30/12/2026 - 02/01/2027",
+        "le 30/12/2026 19h30-21h30",
+        "de 19h30 - 21h30, ou 20:15 22:45",
+        "le 30/12/26 4 personnes",
+        "le 05/12/2026 12 rue Hoche",
+        "le 30.12.2026 19h30".translate(_ARABIC),
+        "3/4 de 250 000 €, chambre 12, 38000 Grenoble",
+        "",
+    ],
+)
+def test_dates_and_hours_stay_readable(text: str) -> None:
+    """« Plutôt à 21 h » : l'IA doit voir l'heure qu'elle change."""
+    assert private_words([text]) == ()
+    assert hide(text, ()) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        ("Le 30/12/2026 06/12/34/56/78 !", "Le 30/12/2026 ⟦1⟧ !"),
+        ("20h30 06 12 34 56 78 30/12", "20h30 ⟦1⟧ 30/12"),
+        ("06 12 34 56 78 20 h ou 21 h", "⟦1⟧ 20 h ou 21 h"),
+        ("06 12 34 56 78, 07 98 76 54 32", "⟦1⟧, ⟦2⟧"),
+        ("06 12 34 56 78 (07 98 76 54 32)", "⟦1⟧ (⟦2⟧)"),
+        ("06 12 34 56 78\n07 98 76 54 32", "⟦1⟧\n⟦2⟧"),
+        ("06.12.34.56.78/07.98.76.54.32", "⟦1⟧/⟦2⟧"),
+        ("0612345678 0798765432 20 h", "⟦1⟧ ⟦2⟧ 20 h"),
+        ("Paul\n06 12 34 56 78\n2 places", "Paul\n⟦1⟧\n2 places"),
+        ("30/12 06/12 34 56 78 20 h", "30/12 ⟦1⟧ 20 h"),
+        ("le 30/12/26 06\n12\n34\n56\n78 20h30", "le 30/12/26 ⟦1⟧ 20h30"),
+        ("+32470123456+33612345678", "⟦1⟧⟦2⟧"),
+        ("06 12 34 56 78 et 06 12 34 56 78", "⟦1⟧ et ⟦1⟧"),
+        # Le plus long d'abord : un numéro peut en contenir un autre.
+        ("612345678 ou +33612345678", "⟦2⟧ ou ⟦1⟧"),
+        ("ada.1234567@example.com, ou 1234567", "⟦1⟧, ou ⟦2⟧"),
+    ],
+)
+def test_only_the_number_is_hidden(text: str, hidden: str) -> None:
+    words = private_words([text])
+    assert hide(text, words) == hidden
+    assert show(hidden, words) == text
+
+
+def test_a_sign_written_by_the_person_comes_back() -> None:
+    """« ⟦1⟧ » tapé par elle passerait pour celui d'Iris, et deviendrait un numéro."""
+    text = "Voir ⟦1⟧, ⟦2⟧ et le 06 12 34 56 78"
+    words = private_words([text])
+    assert show(hide(text, words), words) == text
+
+
+def test_a_sign_that_iris_did_not_put_disappears() -> None:
+    assert show("Voici ⟦1⟧, ⟦0⟧⟦2⟧⟦9999⟧", (PHONE,)) == f"Voici {PHONE}, "
+
+
+def test_more_numbers_than_a_message_can_hold_all_come_back() -> None:
+    text = " ".join(f"n{number}" for number in range(1_000_000, 1_001_200))
+    words = private_words([text])
+    assert len(words) == 1_200
+    assert show(hide(text, words), words) == text
+
+
+_AWKWARD = st.lists(
+    st.one_of(
+        st.sampled_from(
+            ["⟦1⟧", "⟦", "⟧", "ada@example.com", "06 12 34 56 78", "30/12/2026", "20h"]
+        ),
+        st.text("0123456789 .,/-+:h\n\u2013\u200b\u0663", max_size=12),
+        st.text(max_size=5),
+    ),
+    max_size=8,
+).map("".join)
+
+
+@given(st.lists(_AWKWARD, max_size=3))
+@example(["⟦1⟧2345678⟦2⟧"])
+def test_what_is_hidden_always_comes_back_letter_for_letter(texts: list[str]) -> None:
+    words = private_words(texts)
+    for text in texts:
+        assert show(hide(text, words), words) == text
+
+
+@given(
+    st.sampled_from(["0", "+33", "0033", "+33 (0)"]),
+    st.integers(100_000_000, 999_999_999),
+    st.lists(st.sampled_from(list(SEPARATORS.values())), min_size=4, max_size=4),
+    st.sampled_from(["", "Le 30/12/2026 ", "à 20h30 ", "au ", "Table 4, "]),
+    st.sampled_from(["", " 20 h", "\n4 personnes", " le 30/12", ", 30/12/26", " demain", "."]),
+)
+def test_no_long_piece_of_a_number_ever_leaves(
+    start: str, line: int, signs: list[str], before: str, after: str
+) -> None:
+    """Pas même sept chiffres de suite, quels que soient ses séparateurs et ce qui l'entoure."""
+    first, *pairs = re.findall(r"^[0-9]|[0-9]{2}", str(line))
+    phone = start + first + "".join(sign + pair for sign, pair in zip(signs, pairs, strict=True))
+    text = f"{before}{phone}{after}"
+    left = re.sub(r"⟦[0-9]+⟧|[^0-9]", "", hide(text, private_words([text])))
+    digits = re.sub(r"[^0-9]", "", phone)
+    assert not any(digits[place : place + 7] in left for place in range(len(digits) - 6))
+
+
+# ─── Le numéro que la personne a dit ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Écris à Paul 06 12 34 56 78 20 h au resto",
+        "Écris à Paul 06 12 34 56 78\n20 h au resto",
+        "Écris à Paul 06 12 34 56 78 20h30 au resto",
+        "Écris à Paul 06 12 34 56 78 20\u202fh\u202f30",
+        "Écris à Paul 0612345678 8 pm",
+        "Écris à Paul 06.12.34.56.78 - 20 h",
+        "Écris à Paul 06 12 34 56 78. 20 h, ça va ?",
+        "Table pour 06 12 34 56 78 4 personnes",
+        "Table pour 06 12 34 56 78 4pers.",
+        "06 12 34 56 78 12 couverts",
+        "06 12 34 56 78 2 places de ciné",
+        "06 12 34 56 78 2 billets",
+        "06 12 34 56 78 50 €",
+        "06 12 34 56 78 150 euros",
+        "06 12 34 56 78 15 min",
+        "text 06 12 34 56 78 4 people",
+        "text 06 12 34 56 78 2 guests",
+        "text 06 12 34 56 78 2 seats",
+        "Écris à Paul 06 12 34 56 78 30 décembre 20 h",
+        "Écris à Paul 06 12 34 56 78 15 aout",
+        "Écris à Paul 06 12 34 56 78 1er janvier",
+        "text 06 12 34 56 78 30th of December",
+        "06 12 34 56 78 3e étage",
+        "Chez Ada 06 12 34 56 78 12 rue Hoche",
+        "Écris à Paul 06 12 34 56 78 30/12",
+        "Écris à Paul 06 12 34 56 78 30/12/2026 20 h",
+        "Écris à Paul 06 12 34 56 78 30.12.26 4 personnes",
+        "le 30/12 06 12 34 56 78",
+        "à 20h30 06 12 34 56 78",
+        "à 20 h 06 12 34 56 78",
+        "Paul 06 12 34 56 78 / Julie 07 98 76 54 32",
+        "06 12 34 56 78 / 07 98 76 54 32",
+        "Paul\n06 12 34 56 78\n3 rue Hoche",
+        "\u202a06 12 34 56 78\u202c 20 h",
+        "06 12 34 56 78 20 h".translate(_ARABIC),
+        # Un mot de la liste qui ne compte rien : les deux derniers chiffres sont à lui.
+        "06 12 34 56 78 places de ciné",
+        "06 12 34 56 78 min.",
+    ],
+)
+def test_what_touches_a_number_is_not_part_of_it(request_text: str) -> None:
+    """L'heure d'à côté faisait perdre le numéro : le message partait sans destinataire."""
+    assert phone_said("06 12 34 56 78", request_text) == PHONE
+
+
+@pytest.mark.parametrize(
+    ("request_text", "phone"),
+    [
+        ("+32 470 12 34 56 20 h", "+32470123456"),
+        ("+32 470 12 34 56\n4 personnes", "+32470123456"),
+        ("02 123 45 67 4 personnes", "021234567"),
+        ("5123 4567 30/12 20h30", "51234567"),
+        ("+44 07911 123456 8.30 pm", "+447911123456"),
+    ],
+)
+def test_a_number_from_elsewhere_is_read_the_same_way(request_text: str, phone: str) -> None:
+    assert phone_said(phone, request_text) == phone
+
+
+@pytest.mark.parametrize(
+    ("value", "request_text", "kept"),
+    [
+        ("+33612345678", "écris au 06 12 34 56 78", PHONE),
+        ("+33 6 12 34 56 78", "écris au 0612345678 20 h", PHONE),
+        ("0033 6 12 34 56 78", "écris au 06.12.34.56.78", PHONE),
+        ("0612345678", "écris au +33 6 12 34 56 78", "+33612345678"),
+        ("06 12 34 56 78", "écris au 0033 (0)6 12 34 56 78", "+33612345678"),
+        ("06 12 34 56 78", "écris au 06\u201312\u201334\u201356\u201378", PHONE),
+        # Un autre pays : ce n'est plus le même numéro.
+        ("+32612345678", "écris au 06 12 34 56 78", ""),
+        ("+33470123456", "écris au +32 470 12 34 56", ""),
+    ],
+)
+def test_the_number_of_the_person_is_kept_not_the_one_of_the_ai(
+    value: str, request_text: str, kept: str
+) -> None:
+    """« 06… » et « +336… » sont la même ligne, mais l'indicatif n'est jamais deviné."""
+    assert phone_said(value, request_text) == kept
+
+
+@pytest.mark.parametrize(
+    ("value", "request_text"),
+    [
+        ("06 12 34 56", "écris au 06 12 34 56 78"),
+        ("06 12 34 56", "écris au 06 12 34 56\n78"),
+        ("06 12 34 56 78", "écris au 06 12 34 56 78 90"),
+        ("06 12 34 56 78", "écris au 06 12 34 56 78 9 ce soir"),
+        ("06 12 34 56 78", "écris au 0612345678 90 ce soir"),
+        # Ni le mois de mai, ni « 90e ».
+        ("06 12 34 56 78", "écris au 06 12 34 56 78 90 mais pas ce soir"),
+        ("06 12 34 56 78", "écris au 06 12 34 56 78 90 e-mail aussi"),
+        ("06 12 34 56 78", "écris au 3 06 12 34 56 78"),
+        ("06 12 34 56 78", "écris au 06 12 34 56 78 120 000 personnes"),
+        ("+32 470 12 34", "écris au +32 470 12 34 56"),
+        ("06 12 34 56 78", "écris à Paul"),
+        ("", "écris au 06 12 34 56 78"),
+        ("06 12 34 56 7O", "écris au 06 12 34 56 78"),
+        (None, "écris au 06 12 34 56 78"),
+        (612345678, "écris au 06 12 34 56 78"),
+        (["06 12 34 56 78"], "écris au 06 12 34 56 78"),
+    ],
+)
+def test_a_piece_of_a_number_is_never_a_number(value: object, request_text: str) -> None:
+    """Le message irait à quelqu'un d'autre : mieux vaut le redemander."""
+    assert phone_said(value, request_text) == ""
+
+
+# ─── Ce que l'IA ajoute ───────────────────────────────────────────────────────
+
+
+@_ANY_SEPARATOR
+def test_a_number_added_by_the_ai_goes_and_the_hour_stays(sign: str) -> None:
+    added = sign.join(("06", "99", "99", "99", "99"))
+    text = f"Appelle-moi au {added} 20 h, ou {added}, le 30/12/2026 19h30."
+    kept = "Appelle-moi au  20 h, ou , le 30/12/2026 19h30."
+    assert only_given(text, "écris à Paul") == kept
+    # Celui de la personne n'en couvre pas un autre.
+    assert only_given(text, f"écris à Paul, je suis au {PHONE}") == kept
+
+
+@_ANY_SEPARATOR
+def test_a_number_given_by_the_person_stays_however_it_is_spaced(sign: str) -> None:
+    text = f"Appelle-moi au {sign.join(PAIRS)} 20 h."
+    assert only_given(text, "je suis au 06 12 34 56 78 4 personnes") == text
+    assert only_given(text, f"je suis au {sign.join(PAIRS)}\n3 rue Hoche") == text
+
+
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [
+        ("Voici +33 6 12 34 56 78.", "je suis au 06 12 34 56 78"),
+        ("Voici 06 12 34 56 78.", "je suis au +33 (0)6 12 34 56 78"),
+        ("Appelle le 06 12 34 56 78 (04 76 12 34 56 en journée)", "0612345678, 0476123456"),
+        ("Voici :\n06 12 34 56 78\n04 76 12 34 56", "0612345678 ou 0476123456"),
+        ("Appelle le 06 12 34 56 78, ou le 04 76 12 34 56", "06.12.34.56.78/04.76.12.34.56"),
+        ("Voici 612 345 678", "je suis au 612 345 678\n3 rue Hoche"),
+        ("Rendez-vous le 30.12.2026 19h30", ""),
+        ("Rendez-vous le 05/12/2026 12 rue Hoche", ""),
+        ("Rendez-vous le 05.12.26 20.30, 4 personnes", ""),
+        ("Du 30/12/2026 - 02/01/2027, 19h30-21h30", ""),
+        ("Un prix de 1 000 000 €, commande 12345678", ""),
+        ("", ""),
+    ],
+)
+def test_what_the_person_gave_and_what_is_not_a_number_stay(text: str, written: str) -> None:
+    assert only_given(text, written) == text
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "evil.com",
+        "EVIL.COM/login",
+        "Evil.Com/login",
+        "Evil.Com",
+        "evil.ru",
+        "EVIL.RU",
+        "evil.be",
+        "evil.de",
+        "evil.de/login?a=1",
+        "bit.ly",
+        "bit.ly/AbC",
+        "x.com/evil",
+        "t.co/AbC",
+        "arnaque.shop",
+        "ARNAQUE.XYZ",
+        "paris2024.fr",
+        "evil.co.uk",
+        "evil.com.br",
+        "evil.photography/login",
+        "evil.example:8080/login",
+        "192.168.0.1/login",
+        "192.168.0.1:8080/login",
+        "http://192.168.0.1",
+        "HTTPS://evil.example",
+        "www.evil.example",
+        *(f"evil.{end}" for end in ("online", "site", "store", "top", "club", "live", "link")),
+        *(f"evil.{end}" for end in ("click", "pro", "dev", "app", "info", "biz", "net", "org")),
+    ],
+)
+def test_a_link_added_by_the_ai_goes(link: str) -> None:
+    """Il partirait sous le nom de la personne, qui relit vite."""
+    assert only_given(f"Salut, voir {link}, à demain", "écris à Paul") == "Salut, voir , à demain"
+    assert only_given(f"Voir {link}.", "va sur autre-site.example/page") == "Voir ."
+    # Celui que la personne a écrit reste, à la lettre.
+    assert only_given(f"Voir {link}.", f"parle de {link} à Paul") == f"Voir {link}."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "p.ex. demain, c.-à-d. mardi",
+        "M.Dupont arrive, M.Dupont/Julie aussi",
+        "à demain.Il arrive",
+        "Demain.Info à 9h30/10h",
+        "le plan.pdf et le 20.30",
+        "du pain, du vin, etc.",
+        "à 20h30.tu viens ?",
+        "a.m. ou p.m., la S.N.C.F., le Ph.D",
+        "3.5 km, 192.168.0.1, 1.234.567 €",
+    ],
+)
+def test_words_with_a_dot_are_not_links(text: str) -> None:
+    assert only_given(text, "") == text
+
+
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [
+        # Leurs chiffres ressemblent à un numéro que la personne n'a pas donné seul.
+        (
+            "Rejoins zoom.example/j/1234567890, 20 h",
+            "lien https://zoom.example/j/1234567890 3 fois",
+        ),
+        ("Écris à paul0699999999@example.com", "l'adresse de Paul0699999999@Example.com"),
+        # « jean.li » a l'air d'un site.
+        ("Écris à jean.li-dupont@example.com", "écris à jean.li-dupont@example.com"),
+    ],
+)
+def test_a_given_link_or_email_stays_whole(text: str, written: str) -> None:
+    assert only_given(text, written) == text
+
+
+@pytest.mark.parametrize("before", ["(", "«\u202f", "l'", "...", "@", "piege(at)", "ici : -", "→"])
+def test_nothing_in_front_of_a_link_protects_it(before: str) -> None:
+    assert not re.search("evil|ru", only_given(f"Regarde {before}evil.ru !", ""))
+
+
+def test_an_email_added_by_the_ai_goes() -> None:
+    text = "Écris à jean.li@evil.ru ou paul@example.com"
+    assert only_given(text, "écris à paul@example.com") == "Écris à  ou paul@example.com"
