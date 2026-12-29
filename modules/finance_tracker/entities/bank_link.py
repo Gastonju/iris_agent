@@ -38,7 +38,7 @@ class BankProblem(StrEnum):
     DECLINED = "declined"
     # L'adresse collée n'est pas celle du retour de la banque.
     WRONG_ADDRESS = "wrong_address"
-    # C'était la bonne adresse, mais l'accord a déjà servi, ou il est trop vieux.
+    # L'accord a déjà servi, il est trop vieux, ou personne n'est revenu de la page de la banque.
     NOT_CONFIRMED = "not_confirmed"
     # L'accord donné dans Iris a été retiré.
     NOT_ALLOWED = "not_allowed"

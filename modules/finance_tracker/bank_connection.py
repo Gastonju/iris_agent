@@ -29,7 +29,12 @@ from modules.finance_tracker.adapters.enable_banking import (
     network,
     read_return,
 )
-from modules.finance_tracker.entities.bank_link import BankError, BankLink, BankProblem
+from modules.finance_tracker.entities.bank_link import (
+    NEVER_LEFT,
+    BankError,
+    BankLink,
+    BankProblem,
+)
 from modules.finance_tracker.entities.bank_statement import BankStatement, StatementPart
 from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.entities.operation import Account
@@ -46,10 +51,14 @@ logger = logging.getLogger(__name__)
 # Le réseau n'est pas toujours là au démarrage du PC.
 _FIRST_LOOK_MS = 60_000
 _LOOK_MS = 30 * 60_000
+# Une page de banque fermée sans « Annuler » : personne n'en reviendra.
+_PAGE_LASTS_S = 30 * 60
 # Ces raisons ne concernent peut-être qu'un compte : les autres peuvent encore répondre.
 _OF_ONE_ACCOUNT = (
-    *(BankProblem.BANK_DOWN, BankProblem.SERVICE_DOWN),
-    *(BankProblem.PERIOD, BankProblem.UNREADABLE),
+    BankProblem.BANK_DOWN,
+    BankProblem.SERVICE_DOWN,
+    BankProblem.PERIOD,
+    BankProblem.UNREADABLE,
 )
 
 Run = Callable[[Callable[[], None]], None]
@@ -118,23 +127,26 @@ class BankConnection(QObject):
             run: Exécute un travail lent.
         """
         super().__init__()
-        self._access, self._desk, self._run = access, desk, run
+        self._key, self._access, self._desk, self._run = key, access, desk, run
         self._consents = access.consents or ConsentManager(SqliteConsentRepository())
-        self._service = EnableBanking(key, lambda: self.is_allowed, access.client, access.now)
         self.step = BankStep.IDLE
         # Ce qui a empêché de se connecter ou de se déconnecter.
         self.problem: BankProblem | None = None
         self.country = ""
         self._banks: tuple[Bank, ...] = ()
-        # La banque ouverte dans le navigateur, et le texte qu'elle doit rendre.
+        # La banque ouverte dans le navigateur, le texte qu'elle doit rendre, et depuis quand.
         self._asked: tuple[Bank, str] | None = None
+        self._opened_at = 0
         # Par connexion : ce qui attend la personne, et pourquoi la dernière lecture a échoué.
         self._waiting: dict[str, BankStatement] = {}
         self._problems: dict[str, BankProblem] = {}
+        # Celles déjà lues depuis le démarrage, même sans réponse.
         self._tried: set[str] = set()
         self._queue: list[str] = []
-        # Change à chaque échange : une réponse arrivée après « Annuler » est jetée.
-        self._ticket = object()
+        # L'échange en cours : une réponse arrivée après « Annuler » est jetée.
+        self._current: _Request | None = None
+        # Les lectures que le PC n'a pas encore pu noter dans le livre.
+        self._late: list[Edit] = []
         self._answered.connect(self._on_answer)
         self._stayed_open.connect(self._on_stayed_open)
         self._timer = QTimer(self)
@@ -149,6 +161,7 @@ class BankConnection(QObject):
         """Ne demande plus rien, et oublie ce qui a été lu."""
         self._timer.stop()
         self._leave()
+        self._save_late()
         self._banks, self.problem = (), None
         self._waiting.clear()
         self._problems.clear()
@@ -167,7 +180,7 @@ class BankConnection(QObject):
         if not allowed:
             self._leave()
             self._banks, self.problem = (), None
-            self._disconnect([link.session for link in self._desk.ledger.links])
+            self._disconnect([link.session for link in self._ledger.links])
         self.changed.emit()
 
     # ─── Se connecter ─────────────────────────────────────────────────────────
@@ -185,7 +198,7 @@ class BankConnection(QObject):
         """
         if self.step is BankStep.IDLE:
             self.country, self._banks = country, ()
-            self._ask(BankStep.ASKING, lambda: self._service.banks(country), self._on_banks)
+            self._ask(BankStep.ASKING, lambda service: service.banks(country), self._on_banks)
 
     def connect_to(self, name: str) -> None:
         """Ouvre la page d'une banque dans le navigateur, pour que la personne donne son accord.
@@ -198,9 +211,8 @@ class BankConnection(QObject):
             return
         state, language = secrets.token_urlsafe(32), translator.language
 
-        def ask() -> str:
-            address = self._service.return_address()
-            return self._service.authorize(bank, address, state, language)
+        def ask(service: EnableBanking) -> str:
+            return service.authorize(bank, service.return_address(), state, language)
 
         self._ask(BankStep.ASKING, ask, partial(self._on_page, bank, state))
 
@@ -222,7 +234,7 @@ class BankConnection(QObject):
             self._on_banks(banks)
             self.connect_to(link.bank)
 
-        self._ask(BankStep.ASKING, lambda: self._service.banks(link.country), go_on)
+        self._ask(BankStep.ASKING, lambda service: service.banks(link.country), go_on)
 
     def finish(self, address: str) -> None:
         """Ouvre la connexion que la personne vient d'accepter, puis lit ses comptes.
@@ -244,7 +256,7 @@ class BankConnection(QObject):
         self._asked = None
         self._ask(
             BankStep.READING,
-            lambda: self._service.open_session(code),
+            lambda service: service.open_session(code),
             partial(self._on_session, bank),
             # Personne ne saurait plus la fermer.
             lost=lambda session: self._close([session.key]),
@@ -263,17 +275,20 @@ class BankConnection(QObject):
         logger.info("Page de la banque ouverte dans le navigateur")
         self._access.open_page(url)
         self._asked, self.step = (bank, state), BankStep.WAITING
+        self._opened_at = self._now()
 
     def _on_session(self, bank: Bank, session: BankSession) -> None:
         link = BankLink(session.key, bank.name, bank.country, session.until)
-        old = follow_bank.same_bank(self._desk.ledger, bank.name, bank.country)
+        old = follow_bank.same_bank(self._ledger, bank.name, bank.country)
         if not session.accounts:
             self.problem = BankProblem.NOT_ACTIVE
-        elif not self._desk.change_ledger(lambda ledger: follow_bank.add_link(ledger, link)):
+        elif not self._save(lambda ledger: follow_bank.add_link(ledger, link)):
             self.problem = BankProblem.NOT_SAVED
         else:
             self._banks = ()
             if old is not None:
+                if waiting := self._waiting.get(old.session):
+                    self._waiting[session.key] = replace(waiting, session=session.key)
                 self._forget([old.session])
                 self._close([old.session])
             self._read(session.key, session.accounts, is_shown=True)
@@ -285,7 +300,7 @@ class BankConnection(QObject):
     @property
     def links(self) -> tuple[ConnectedBank, ...]:
         """Les banques connectées."""
-        ledger, now, found = self._desk.ledger, self._now(), []
+        ledger, now, found = self._ledger, self._now(), []
         for link in ledger.links:
             waiting = self._waiting.get(link.session)
             accounts, lines = follow_bank.count_waiting(ledger, waiting) if waiting else (0, 0)
@@ -310,19 +325,22 @@ class BankConnection(QObject):
         Args:
             key: Numéro de la connexion.
         """
-        link = self._link(key)
-        is_possible = link is not None and not follow_bank.next_read(link, self._now())
-        if is_possible and self.step is BankStep.IDLE:
+        if self.step is BankStep.IDLE:
             self._read(key, None, is_shown=False)
 
     def refresh_due(self) -> None:
         """Relit l'une après l'autre les banques qui en ont besoin, si rien d'autre n'est ouvert."""
+        now = self._now()
+        if self.step is BankStep.WAITING and now - self._opened_at >= _PAGE_LASTS_S:
+            self._leave()
+            self.problem = BankProblem.NOT_CONFIRMED
+            self.changed.emit()
+        self._save_late()
         if self.step is not BankStep.IDLE or self._desk.is_reviewing or not self.is_allowed:
             return
-        now = self._now()
         self._queue = [
             link.session
-            for link in self._desk.ledger.links
+            for link in self._ledger.links
             if follow_bank.is_due(link, now, has_forgotten=link.session not in self._tried)
         ]
         self._read_next()
@@ -348,15 +366,21 @@ class BankConnection(QObject):
             self.refresh(self._queue.pop(0))
 
     def _read(self, key: str, accounts: tuple[BankAccount, ...] | None, *, is_shown: bool) -> None:
-        link = self._link(key)
-        if link is None:
-            return
-        self._tried.add(key)
-        ledger, today = self._desk.ledger, datetime.fromtimestamp(self._now(), UTC).date()
+        """Lit une banque, sauf si elle demande d'attendre : un nouvel accord n'y change rien.
 
-        def read() -> Reading:
-            given = accounts or self._service.session(key).accounts
-            return _read_accounts(self._service, given, link, ledger, today)
+        Args:
+            key: Numéro de la connexion.
+            accounts: Ses comptes, `None` s'il faut les demander.
+            is_shown: Vrai pour montrer aussitôt ce qui est à vérifier.
+        """
+        link, ledger, now = self._link(key), self._ledger, self._now()
+        if link is None or follow_bank.next_read(link, now):
+            return
+        today = datetime.fromtimestamp(now, UTC).date()
+
+        def read(service: EnableBanking) -> Reading:
+            given = accounts or service.session(key).accounts
+            return _read_accounts(service, given, link, ledger, today)
 
         self._ask(BankStep.READING, read, partial(self._on_reading, key, is_shown), key)
 
@@ -370,9 +394,11 @@ class BankConnection(QObject):
             left.append(waiting)
             return ledger
 
-        if not self._desk.change_ledger(add):
+        if not self._save(add):
             self._problems[key] = BankProblem.NOT_SAVED
+            self._count(key)
             return
+        self._tried.add(key)
         self._waiting.pop(key, None)
         if reading.problem is not None:
             self._problems[key] = reading.problem
@@ -389,13 +415,18 @@ class BankConnection(QObject):
         Args:
             key: Son numéro.
         """
-        self._leave()
+        # La lecture d'une autre banque continue.
+        if self._current is None or self._current.key in ("", key):
+            self._leave()
+        self.problem = None
         self._disconnect([key])
         self.changed.emit()
 
     def close_all(self, links: Iterable[BankLink]) -> None:
         """Ferme des connexions que le livre ne connaît déjà plus : tout vient d'être effacé."""
         sessions = [link.session for link in links]
+        # Plus aucune lecture à noter : cela réécrirait le fichier qui vient d'être effacé.
+        self._current, self._late = None, []
         self._leave()
         self._forget(sessions)
         self._close(sessions)
@@ -403,7 +434,7 @@ class BankConnection(QObject):
     def _disconnect(self, sessions: list[str]) -> None:
         if not sessions:
             return
-        if self._desk.change_ledger(lambda ledger: follow_bank.remove_links(ledger, sessions)):
+        if self._save(lambda ledger: follow_bank.remove_links(ledger, sessions)):
             self._forget(sessions)
             self._close(sessions)
         else:
@@ -419,9 +450,10 @@ class BankConnection(QObject):
             self._run(lambda: self._close_apart(sessions))
 
     def _close_apart(self, sessions: list[str]) -> None:
+        service = self._make_service(lambda: True)
         for session in sessions:
             try:
-                self._service.close_session(session)
+                service.close_session(session)
             except BankError as error:
                 # Déjà finie, ou retirée chez la banque : c'est ce que la personne voulait.
                 if error.problem is not BankProblem.EXPIRED:
@@ -436,18 +468,47 @@ class BankConnection(QObject):
     def _now(self) -> int:
         return int(self._access.now())
 
+    @property
+    def _ledger(self) -> Ledger:
+        """Le livre, avec les lectures que le PC n'a pas encore pu y noter."""
+        return _noted(self._desk.ledger, self._late)
+
     def _link(self, key: str) -> BankLink | None:
-        return next((link for link in self._desk.ledger.links if link.session == key), None)
+        return next((link for link in self._ledger.links if link.session == key), None)
+
+    def _save(self, edit: Edit) -> bool:
+        """Change le livre, et y note aussi les lectures en retard. Faux si le PC a refusé."""
+        late, self._late = self._late, []
+        if self._desk.change_ledger(lambda ledger: edit(_noted(ledger, late))):
+            return True
+        self._late = late
+        return False
+
+    def _save_late(self) -> None:
+        if self._late:
+            self._save(lambda ledger: ledger)
+
+    def _count(self, key: str, problem: BankProblem | None = None) -> None:
+        """Note une lecture qui n'a rien donné : la banque, elle, l'a comptée."""
+        self._tried.add(key)
+        note = partial(follow_bank.note_problem, session=key, problem=problem, now=self._now())
+        if not self._save(note):
+            self._late.append(note)
 
     def _leave(self) -> None:
-        """Abandonne l'échange en cours : sa réponse sera jetée."""
-        self._ticket, self.step, self._asked = object(), BankStep.IDLE, None
-        self._queue = []
+        """Abandonne l'échange en cours : plus rien n'est demandé, et sa réponse sera jetée."""
+        left, self._current = self._current, None
+        self.step, self._asked, self._queue = BankStep.IDLE, None, []
+        if left is not None and left.key and left.service.has_asked:
+            self._count(left.key)
+
+    def _make_service(self, is_allowed: Callable[[], bool]) -> EnableBanking:
+        return EnableBanking(self._key, is_allowed, self._access.client, self._access.now)
 
     def _ask(
         self,
         step: BankStep,
-        ask: Callable[[], Any],
+        ask: Callable[[EnableBanking], Any],
         then: Callable[[Any], None],
         key: str = "",
         lost: Callable[[Any], None] = lambda _answer: None,
@@ -461,16 +522,23 @@ class BankConnection(QObject):
             key: Connexion concernée, vide pour une nouvelle.
             lost: La reçoit à sa place si la personne a abandonné entre-temps.
         """
-        self._ticket = ticket = object()
-        self.step, self.problem = step, None
-        self._problems.pop(key, None)
-        self._run(lambda: self._ask_apart(ask, _Request(ticket, then, key, lost)))
+
+        def is_wanted() -> bool:
+            return self._current is request and self.is_allowed
+
+        request = _Request(self._make_service(is_wanted), then, key, lost)
+        self._current, self.step = request, step
+        if key:
+            self._problems.pop(key, None)
+        else:
+            self.problem = None
+        self._run(lambda: self._ask_apart(ask, request))
         self.changed.emit()
 
-    def _ask_apart(self, ask: Callable[[], Any], request: _Request) -> None:
+    def _ask_apart(self, ask: Callable[[EnableBanking], Any], request: _Request) -> None:
         answer: Any = BankProblem.UNREADABLE
         try:
-            answer = ask()
+            answer = ask(request.service)
         except BankError as error:
             answer = error.problem
         except Exception as error:
@@ -481,34 +549,37 @@ class BankConnection(QObject):
 
     def _on_answer(self, request: _Request, answer: Any) -> None:
         is_problem = isinstance(answer, BankProblem)
-        if request.ticket is not self._ticket:
+        if request is not self._current:
             if not is_problem:
                 request.lost(answer)
             return
-        self.step = BankStep.IDLE
+        self._current, self.step = None, BankStep.IDLE
         if not is_problem:
             request.then(answer)
         elif request.key:
-            self._on_failed_reading(request.key, answer)
+            self._problems[request.key] = answer
+            if request.service.has_asked or answer not in NEVER_LEFT:
+                self._count(request.key, answer)
         else:
             self.problem = answer
         self._read_next()
         self.changed.emit()
-
-    def _on_failed_reading(self, key: str, problem: BankProblem) -> None:
-        self._problems[key] = problem
-        now = self._now()
-        self._desk.change_ledger(lambda ledger: follow_bank.note_problem(ledger, key, problem, now))
 
 
 @dataclass(frozen=True)
 class _Request:
     """Un échange en cours, et ce qu'il faut faire de sa réponse."""
 
-    ticket: object
+    service: EnableBanking
     then: Callable[[Any], None]
     key: str
     lost: Callable[[Any], None]
+
+
+def _noted(ledger: Ledger, late: Iterable[Edit]) -> Ledger:
+    for note in late:
+        ledger = note(ledger)
+    return ledger
 
 
 def _moment(seconds: int) -> datetime | None:
@@ -547,7 +618,7 @@ def _read_accounts(
         if not mine and any(mark in account.ids for mark, _ in link.skipped):
             continue
         try:
-            found, late = _read_account(service, account, mine, today)
+            found, cut = _read_account(service, account, mine, today)
         except BankError as error:
             if error.problem in _OF_ONE_ACCOUNT:
                 silent = error.problem
@@ -556,7 +627,7 @@ def _read_accounts(
                 raise
             return Reading(tuple(parts), error.problem)
         parts += found
-        problem, has_read = problem or late, True
+        problem, has_read = problem or cut, True
     if not has_read and (silent or is_missing):
         raise BankError(silent or BankProblem.MISSING_ACCOUNT)
     if silent:
