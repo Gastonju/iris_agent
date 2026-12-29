@@ -70,17 +70,13 @@ class AccountsPage(FinancePage):
         """La somme des soldes connus. Ceux qui manquent sont nommés, jamais comptés pour zéro."""
         finance, currency = self._finance, self._finance.chosen_currency
         accounts = [account for account in finance.accounts if account.currency == currency]
-        unknown = ", ".join(account.name for account in accounts if account.balance is None)
+        unknown = [account.name for account in accounts if account.balance is None]
         if finance.balance is None:
-            text, note = "–", tr("Solde inconnu : {names}").format(names=unknown)
+            text, note = "–", tr("Solde inconnu : {names}").format(names=", ".join(unknown))
         else:
             text = amount_text(finance.balance, currency)
             days = {account.balance_day for account in accounts if account.balance is not None}
-            note = (
-                tr("Sans {names} : son solde est inconnu.").format(names=unknown)
-                if unknown
-                else _day_note(days)
-            )
+            note = _without_note(unknown) or _day_note(days)
         info = (
             tr("La somme du dernier solde connu de chaque compte.")
             if len(accounts) == len(finance.accounts)
@@ -178,6 +174,15 @@ def _day_note(days: set[date | None]) -> str:
     if len(days) == 1 and day is not None:
         return tr("au {day}").format(day=long_date(day))
     return tr("Ces soldes ne sont pas tous du même jour.")
+
+
+def _without_note(names: list[str]) -> str:
+    """Les comptes que le total laisse de côté. Vide s'il les compte tous."""
+    if not names:
+        return ""
+    if len(names) == 1:
+        return tr("Sans {names} : son solde est inconnu.").format(names=names[0])
+    return tr("Sans {names} : leurs soldes sont inconnus.").format(names=", ".join(names))
 
 
 def _balance_text(account: AccountItem) -> str:

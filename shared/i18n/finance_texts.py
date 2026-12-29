@@ -280,6 +280,7 @@ FINANCE_TEXTS: dict[str, str] = {
         "The sum of the latest known balance of your accounts in this currency."
     ),
     "Sans {names} : son solde est inconnu.": "Without {names}: its balance is unknown.",
+    "Sans {names} : leurs soldes sont inconnus.": "Without {names}: their balances are unknown.",
     "Solde inconnu : {names}": "Unknown balance: {names}",
     "solde inconnu": "unknown balance",
     "solde du {day}": "balance on {day}",

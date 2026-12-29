@@ -1361,6 +1361,11 @@ class TestAccounts:
         ):
             assert text in said, text
 
+    def test_several_unknown_balances_are_named_together(self) -> None:
+        cash = replace(SAVINGS, key="cash", name="Espèces")
+        said = shown_text(open_screen(two_months(accounts=(MAIN, SAVINGS, cash)), "Comptes"))
+        assert "1 250,40 €\nSans Livret, Espèces : leurs soldes sont inconnus." in said
+
     def test_no_known_balance_at_all(self) -> None:
         finance = two_months(accounts=(replace(MAIN, balance=None, balance_day=None), SAVINGS))
         said = shown_text(open_screen(finance, "Comptes"))
