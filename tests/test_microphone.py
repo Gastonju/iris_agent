@@ -6,14 +6,16 @@ import struct
 from threading import Event
 
 import pytest
-from PySide6 import QtMultimedia
 from PySide6.QtCore import QByteArray, QObject, Signal
-from PySide6.QtMultimedia import QAudioFormat, QtAudio
 
 from shared.voice import microphone
 from shared.voice.ear import SAMPLE_RATE
 from shared.voice.microphone import Microphone
 from shared.voice.sound_queue import SoundQueue
+
+# Sous Linux, il demande des bibliothèques du système qui ne sont pas toujours là.
+QtMultimedia = pytest.importorskip("PySide6.QtMultimedia", exc_type=ImportError)
+QAudioFormat, QtAudio = QtMultimedia.QAudioFormat, QtMultimedia.QtAudio
 
 pytestmark = pytest.mark.usefixtures("qt_app")
 
