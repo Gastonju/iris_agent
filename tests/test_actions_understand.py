@@ -253,7 +253,7 @@ def test_drafts_leave_numbered_without_phone_nor_email() -> None:
     ai = FakeAi()
     message = Message(
         EMAIL,
-        "Appelle-moi au 06 12 34 56 78\nou écris à moi@example.com",
+        "Appelle-moi au 06 12 34 56 78\nou écris à moi@example.com, avant le 01/01/2027 20 h",
         "Vendredi",
         Way.EMAIL,
         PHONE,
@@ -266,6 +266,7 @@ def test_drafts_leave_numbered_without_phone_nor_email() -> None:
     (text,) = ai.texts
     for private in ("612", "34 56", "example", "@"):
         assert private not in text
+    assert "avant le 01/01/2027 20 h" in text
     assert '{"draft": 1, "type": "message", "recipient": "⟦' in text
     assert (
         '{"draft": 2, "type": "table", "place": "Chez Ada", "city": "Lyon", "day": "2027-01-01", '
@@ -275,6 +276,28 @@ def test_drafts_leave_numbered_without_phone_nor_email() -> None:
         '{"draft": 3, "type": "event", "what": "Dentiste", "day": "2027-01-01", "minutes": 60}'
     ) in text
     assert '{"draft": 4, "type": "task", "what": "x"}' in text
+
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "06/12/34/56/78",
+        "0475/12.34.56",
+        "0475/123456",
+        "0475-12-34-56",
+        "02/123.45.67",
+        "+32 475/12 34 56",
+        "06.12.34.56.78",
+    ],
+)
+def test_a_phone_stays_here_however_it_is_written(phone: str) -> None:
+    """Même collé à une date, qui part, elle : l'IA en a besoin."""
+    ai = FakeAi()
+    text = f"Le 30/12/2026 {phone}, le 2027-01-02 {phone} ou le 3/1."
+    draft = Message("Thomas", text)
+    assert _is_untouched(_read(ai, "merci", [draft]), [draft])
+    assert '"text": "Le 30/12/2026 ⟦1⟧, le 2027-01-02 ⟦1⟧ ou le 3/1."' in ai.texts[0]
+    assert _corrected(_echo(1, draft), draft, "merci") is draft
 
 
 def test_a_hidden_number_comes_back_where_it_was() -> None:
@@ -542,6 +565,8 @@ def test_older_drafts_stay_on_this_pc_and_in_place() -> None:
     [
         ("écris à Thomas au 06 12 34 56 78 ce soir", "0612345678", "0612345678"),
         ("écris à Thomas au 0612345678", "06.12.34.56.78", "0612345678"),
+        ("écris à Thomas au 06/12/34/56/78", "0612345678", "0612345678"),
+        ("le 30/12/2026 au 0475/12.34.56", "0475123456", "0475123456"),
         (f"son numéro : {TYPED_PHONE}.", PHONE, PHONE),
         ("son numéro : +33 (0)6 12 34 56 78", PHONE, PHONE),
         # Inventé, coupé, ou complété par l'IA.
@@ -713,6 +738,61 @@ def test_a_web_address_from_the_ai_is_removed() -> None:
     draft = Message(text="Voici https://bon.example/12345678")
     kept = _card("message", text="Regarde https://bon.example/⟦1⟧, ou https://faux.example")
     assert _corrected(kept, draft).text == "Regarde https://bon.example/12345678, ou"
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "https\u200b://faux.example/a",
+        "faux.example/a?b=1",
+        "faux-site.fr",
+        "Faux.co.uk",
+        "moi@faux.example",
+        "06 99 99 99 99",
+        "+33\u00a06\u00a099\u00a099\u00a099\u00a099",
+        "06/99/99/99/99",
+        "555-123-4567",
+    ],
+)
+def test_what_the_ai_adds_to_a_message_is_removed(added: str) -> None:
+    """Il partirait sous le nom de la personne, qui relit vite."""
+    card = _card("message", text=f"Salut, voici : {added} !", subject=f"Film {added}")
+    message = _only(card)
+    assert message.text == "Salut, voici : !" and message.subject == "Film"
+
+
+@pytest.mark.parametrize(
+    ("given", "back"),
+    [
+        ("https://www.Site.example/Page/", "site.example/Page"),
+        ("chezada.fr", "https://chezada.fr"),
+        ("bit.ly/AbC", "bit.ly/AbC"),
+        ("Moi@Example.com", "moi@example.com"),
+        ("06 12 34 56 78", "06.12.34.56.78"),
+        ("+33 (0)6 12 34 56 78", "+33612345678"),
+        ("le 30/12/2026", "le 30/12/2026 20 h"),
+    ],
+)
+def test_what_the_person_gave_stays(given: str, back: str) -> None:
+    """Dans la demande ou dans une fiche, même écrit un peu autrement."""
+    card = _card("message", text=f"Voici : {back}")
+    assert _only(card, f"envoie {given} à Thomas").text == f"Voici : {back}"
+    assert _corrected(card, Message(text=f"Regarde {given} !")).text == f"Voici : {back}"
+    assert _only(_card("task", what=f"Lire {back}"), f"note {given}").title == f"Lire {back}"
+
+
+def test_ordinary_words_are_not_links() -> None:
+    """Un point sans espace, une fraction ou une date n'est pas une adresse."""
+    text = (
+        "Demain.Info à 9h30/10h, M.Dupont/Julie, le 2027-01-01 20:00, 3/4 de 1 000 000 €, p.ex. ok"
+    )
+    assert _only(_card("message", text=text)).text == text
+
+
+def test_a_page_keeps_its_capital_letters() -> None:
+    """« bit.ly/abc » n'est pas « bit.ly/AbC »."""
+    card = _card("message", text="Voici bit.ly/abc")
+    assert _only(card, "envoie bit.ly/AbC à Thomas").text == "Voici"
 
 
 def test_a_table_has_nothing_to_name() -> None:

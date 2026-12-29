@@ -7,7 +7,7 @@ destinataire, ni changer de site.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import quote
 
 from shared.actions import Booking, BookingKind
@@ -23,6 +23,7 @@ _MAPS = "https://www.google.com/maps/search/?api=1&query="
 _SEARCH = "https://www.google.com/search?q="
 _WHATSAPP = "https://wa.me/"
 _MAIL = "mailto:"
+_TO_REPLACE = "…"
 
 _RESTAURANT = "restaurant"
 _SHOWTIMES = "séances"
@@ -60,7 +61,11 @@ def whatsapp_link(phone: str, text: str) -> Link:
         text: Le message.
     """
     start = _WHATSAPP + (phone.removeprefix("+") if is_international(phone) else "")
-    return _with_text(start, f"?text={_encoded(_lines(text))}")
+    link = _with_text(start, f"?text={_encoded(_lines(text))}")
+    if link.address == _WHATSAPP:
+        # Sans numéro ni texte, WhatsApp n'ouvre rien : la personne remplacera ce signe.
+        return replace(link, address=f"{_WHATSAPP}?text={_encoded(_TO_REPLACE)}")
+    return link
 
 
 def mail_link(email: str, subject: str, body: str) -> Link:

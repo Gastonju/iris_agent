@@ -25,9 +25,11 @@ from modules.autonomous_actions.use_cases.understand import (
 )
 from modules.autonomous_actions.use_cases.understand_private import (
     email_said,
+    only_given,
     phone_said,
     private_words,
     show,
+    texts_of,
 )
 from modules.autonomous_actions.use_cases.understand_text import one_line, several_lines
 from shared.actions import (
@@ -55,7 +57,6 @@ _BOOKINGS = {kind.value: kind for kind in BookingKind}
 _TASKS = {kind.value: kind for kind in TaskKind}
 _KINDS = frozenset({*_BOOKINGS, *_TASKS, MESSAGE_TYPE, EVENT_TYPE})
 _TIME = re.compile(r"([0-9]{1,2})[:h]([0-9]{2})?")
-_WEB_ADDRESS = re.compile(r"(?:https?:/|www\.)\S*[\w/]", re.IGNORECASE)
 # Signes que l'IA préfère et qu'un clavier ne tape pas : ils trahiraient le message d'une machine.
 _TYPED_SIGNS = str.maketrans({"\u2011": "-", "\u2019": "'"})
 # Ce que l'IA écrit pour effacer un champ (voir la consigne).
@@ -89,8 +90,13 @@ def read_answer(
             raise AiError(AiProblem.FAILED)
 
     words = private_words(drafts)
+    written = "\n".join((request, *texts_of(drafts)))
     read = partial(
-        _card, request=request, words=words, links=_links_in(request, drafts), today=today
+        _card,
+        request=request,
+        words=words,
+        written=several_lines(written, len(written)),
+        today=today,
     )
     returned: dict[int, Action] = {}
     added: list[Action] = []
@@ -166,12 +172,13 @@ def _card(
     *,
     request: str,
     words: tuple[str, ...],
-    links: Collection[str],
+    written: str,
     today: date,
 ) -> Action:
     """Une fiche d'une sorte connue. Numéro et adresse : ceux de la demande, sinon rien."""
     kind = _word(row.get("type"))
-    what, place, city = (_line(row.get(name), words) for name in ("what", "place", "city"))
+    text = partial(_text, words=words, written=written)
+    what, place, city = (one_line(text(row.get(name))) for name in ("what", "place", "city"))
     day, at = _day(row.get("day"), today), _time(row.get("time"))
     if kind in _TASKS:
         return NewTask(what, _TASKS[kind], day)
@@ -180,9 +187,9 @@ def _card(
     phone, email = phone_said(row.get("phone"), request), email_said(row.get("email"), request)
     if kind == MESSAGE_TYPE:
         return Message(
-            recipient=_line(row.get("recipient"), words),
-            text=_message(row.get("text"), words, links),
-            subject=_line(row.get("subject"), words),
+            recipient=one_line(text(row.get("recipient"))),
+            text=text(row.get("text")),
+            subject=one_line(text(row.get("subject"))),
             way=_way(row.get("way"), MESSAGE_WAYS),
             phone=phone,
             email=email,
@@ -206,25 +213,17 @@ def _word(value: object) -> str:
     return one_line(value).lower()
 
 
-def _typed(value: object, words: tuple[str, ...]) -> str:
-    """Texte de l'IA, avec les signes d'un clavier et les numéros qui lui étaient cachés."""
+def _text(value: object, *, words: tuple[str, ...], written: str) -> str:
+    """Texte de l'IA, avec les signes d'un clavier et les numéros qui lui étaient cachés.
+
+    Les liens, adresses et numéros qu'elle ajoute n'y restent pas.
+    """
     text = value.translate(_TYPED_SIGNS) if isinstance(value, str) else ""
-    return "" if text.strip() in _ERASED else show(text, words)
-
-
-def _line(value: object, words: tuple[str, ...]) -> str:
-    return one_line(_WEB_ADDRESS.sub("", _typed(value, words)))
-
-
-def _message(value: object, words: tuple[str, ...], links: Collection[str]) -> str:
-    """Texte d'un message. Une adresse web n'y reste que si elle vient de la personne."""
-    kept = _WEB_ADDRESS.sub(lambda link: link[0] if link[0] in links else "", _typed(value, words))
-    return several_lines(kept, MAX_TEXT_CHARS)
-
-
-def _links_in(request: str, drafts: Sequence[Action]) -> frozenset[str]:
-    texts = [request, *(draft.text for draft in drafts if isinstance(draft, Message))]
-    return frozenset(link for text in texts for link in _WEB_ADDRESS.findall(text))
+    if text.strip() in _ERASED:
+        return ""
+    # Nettoyé avant : un signe invisible au milieu d'un lien le ferait passer.
+    text = several_lines(show(text, words), MAX_TEXT_CHARS)
+    return several_lines(only_given(text, written), MAX_TEXT_CHARS)
 
 
 def _day(value: object, today: date) -> date | None:

@@ -161,6 +161,12 @@ def test_a_long_text_is_left_out_and_said_so(letter: str, size: int) -> None:
         assert too_long.is_text_left_out and too_long.address == start
 
 
+def test_a_long_text_for_nobody_still_opens_the_choice_of_a_person() -> None:
+    """Sans numéro ni texte, l'adresse de WhatsApp ne mène à aucune conversation."""
+    link = whatsapp_link("", "a" * MAX_MESSAGE_CHARS)
+    assert link.is_text_left_out and link.address == "https://wa.me/?text=%E2%80%A6"
+
+
 def test_an_endless_subject_is_cut() -> None:
     """Même sans le corps, l'adresse tient dans la limite."""
     link = mail_link("a@b.fr", "é" * 5_000, "Salut")

@@ -225,19 +225,24 @@ def test_nothing_is_written_when_the_vault_goes_mute(file: Path, sealing_vault: 
     assert SealedNotebook(file).contacts == (THOMAS,)
 
 
-def test_a_full_disk_leaves_the_old_notebook(file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Et l'écran continue de montrer ce qui est vraiment gardé."""
+@pytest.mark.parametrize("step", ["write_text", "replace"])
+def test_a_full_disk_leaves_the_old_notebook(
+    file: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """Entier sur le disque, et l'écran continue de montrer ce qui est vraiment gardé."""
     notebook = SealedNotebook(file)
     notebook.keep_contact(THOMAS)
 
-    def refuse(*_: object) -> None:
-        raise OSError(28, "No space left", str(file))
+    def refuse(path: Path, *_: object, **__: object) -> None:
+        if step == "write_text":
+            path.write_bytes(b"la moitie")
+        raise OSError(28, "No space left", str(path))
 
-    monkeypatch.setattr(Path, "replace", refuse)
-    assert _writes(notebook) == [False] * 5
+    with monkeypatch.context() as disk:
+        disk.setattr(Path, step, refuse)
+        assert _writes(notebook) == [False] * 5
     assert notebook.contacts == (THOMAS,) and not notebook.is_broken
-    monkeypatch.undo()
-    assert notebook.contacts == (THOMAS,)
+    assert SealedNotebook(file).contacts == (THOMAS,)
 
 
 # ─── Repartir de zéro ─────────────────────────────────────────────────────────

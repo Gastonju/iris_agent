@@ -54,6 +54,7 @@ from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher import home_window, onboarding_wizard
 from shared.launcher.actions_ask_page import ACTIONS_AI_TITLE
+from shared.launcher.actions_screen import ActionsScreen
 from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
@@ -80,6 +81,7 @@ from shared.web_file import WebFile
 from tests._actions import FakeDesktop, let_ai_finish
 from tests._ideas import book, edition
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
+from tests._portfolio import shown_button, shown_text
 from tests._statements import TODAY
 from tests._writing_coach_scene import wait_for
 from tests.test_article_reader import FakeGroq, ManualExecutor
@@ -796,7 +798,7 @@ def _actions(window: HomeWindow) -> AutonomousActions:
 def test_an_evening_goes_from_the_voice_to_the_calendar(
     launch: _Launch, desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Dite, relue, confirmée, puis notée : le parcours entier, avec le vrai agenda et carnet."""
+    """Dite, relue, confirmée, puis notée : le parcours entier, par les boutons de la fenêtre."""
     day = date.today() + timedelta(days=2)
     table = {"place": "Chez Ada", "day": day.isoformat(), "time": "20:00", "people": 2}
     message = {"recipient": "Thomas", "text": "Table à 20 h !", "way": "whatsapp"}
@@ -806,9 +808,13 @@ def test_an_evening_goes_from_the_voice_to_the_calendar(
         asked.append(text)
         return {"cards": [{"type": "table", **table}, {"type": "message", **message}]}
 
+    said: list[str] = []
+    monkeypatch.setattr(VoiceRequest, "say", lambda _self, text: said.append(text))
     monkeypatch.setattr(main, "AiInterpreter", partial(AiInterpreter, ask=ask))
     _iris, window = launch()
     actions = _actions(window)
+    window.open_module_settings("autonomous_actions")
+    screen = window.findChildren(ActionsScreen)[-1]
     actions.keep_contact(Contact("Thomas", "+33612345678"))
     voice = cast(VoiceRequest, actions.voice)
     request = "réserve chez Ada après-demain à 20 h pour deux, et préviens Thomas"
@@ -820,10 +826,9 @@ def test_an_evening_goes_from_the_voice_to_the_calendar(
     voice.heard.emit(request)
     let_ai_finish()
     assert request in asked[0] and "336" not in asked[0]
-    booked, written = actions.steps
     assert desktop.opened == []
-    assert actions.confirm(booked.id, booked.action)
-    assert actions.confirm(written.id, written.action)
+    shown_button(screen, "Confirmer et ouvrir Google Maps").click()
+    shown_button(screen, "Confirmer et ouvrir WhatsApp").click()
     assert [unquote(address) for address in desktop.opened] == [
         "https://www.google.com/maps/search/?api=1&query=Chez Ada",
         "https://wa.me/33612345678?text=Table à 20 h !",
@@ -831,12 +836,16 @@ def test_an_evening_goes_from_the_voice_to_the_calendar(
     calendar = window._calendar
     assert calendar is not None and calendar.events(day, day) == ()
 
-    actions.finish(booked.id)
+    shown_button(screen, "C'est réservé").click()
     assert [event.title for event in calendar.events(day, day)] == ["Table : Chez Ada"]
+    assert "Tout est prêt" not in shown_text(screen)
+    shown_button(screen, "C'est envoyé").click()
+    assert "Tout est prêt" in shown_text(screen)
+    assert said == ["C'est prêt. Relis, puis confirme.", "Tout est prêt"]
 
     _restarted, new_window = launch()
     again = _actions(new_window)
-    assert [past.title for past in again.history] == ["Table : Chez Ada"]
+    assert [past.title for past in again.history] == ["Message à Thomas", "Table : Chez Ada"]
     assert again.contacts == actions.contacts and again.steps == ()
 
 
