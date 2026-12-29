@@ -883,6 +883,15 @@ def test_fees_that_nothing_explains_are_doubtful() -> None:
     assert not any(_doubts(_only_part(text, roles=first.layout.roles)))
 
 
+def test_the_fees_of_an_unreadable_amount_are_not_asked() -> None:
+    part = _only_part("""
+        Date;Libellé;Montant;Frais
+        03/12/2026;CAFE;-4,10;0,00
+        04/12/2026;RETRAIT;#REF!;1,00
+    """)
+    assert _doubts(part) == [(), (LineDoubt.NO_AMOUNT,)]
+
+
 def test_a_net_amount_already_contains_its_fees() -> None:
     part = _only_part("""
         Date;Nom;Avant commission;Commission;Net
