@@ -143,15 +143,15 @@ class TestFacts:
         [
             # Sortis 36 jours après leur trimestre, et le suivant finit 91 jours plus tard.
             (date(2026, 11, 5), date(2026, 6, 30), date(2027, 2, 4), date(2027, 2, 13)),
-            # Le dernier jour que la loi laisse, puis le lendemain : la date serait alors fausse.
-            (date(2026, 11, 14), date(2026, 6, 30), date(2027, 2, 13), date(2027, 2, 13)),
-            (date(2026, 11, 15), date(2026, 6, 30), None, date(2027, 2, 13)),
+            # La veille du dernier jour que la loi laisse, puis ce jour : il ne dit rien de plus.
+            (date(2026, 11, 13), date(2026, 6, 30), date(2027, 2, 12), date(2027, 2, 13)),
+            (date(2026, 11, 14), date(2026, 6, 30), None, date(2027, 2, 13)),
             # Les prochains sont ceux de l'année : le dernier rapport annuel est sorti en 40 jours.
             (date(2026, 11, 5), date(2025, 12, 31), date(2027, 2, 8), date(2027, 3, 30)),
             # Les derniers étaient ceux de l'année : rien ne dit le délai d'un simple trimestre.
             (date(2026, 11, 5), date(2026, 9, 30), None, date(2027, 2, 13)),
         ],
-        ids=["usual", "last legal day", "too late", "yearly", "after the yearly ones"],
+        ids=["usual", "just in time", "last legal day", "yearly", "after the yearly ones"],
     )
     def test_next_accounts_are_expected_after_the_usual_delay(
         self, quarter_out: date, year_end: date, expected: date | None, limit: date
@@ -620,6 +620,14 @@ class TestBets:
         assert shown.bets is not None and 1 < shown.bets < 2
         assert find_ideas([candidate("4", 7)], TODAY).bets is None
         assert find_ideas([], TODAY).bets is None
+
+    def test_an_eleventh_company_is_not_counted(self) -> None:
+        """Ses comptes sont aussi récents, mais son nom vient après : elle n'est pas montrée."""
+        names = [*map(str, range(9)), "80", "9"]
+        found = [candidate(n, 7 if n == "9" else 1, history=self._HEAVY) for n in names]
+        search = find_ideas(found, TODAY)
+        assert "9" not in {idea.company for idea in choose_ideas(search.ideas)}
+        assert (len(search.ideas), search.bets) == (11, 1.0)
 
 
 class TestPrices:

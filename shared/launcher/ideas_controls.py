@@ -308,11 +308,6 @@ class BookItem(Protocol):
         """Toutes les idées depuis le début, de la plus ancienne à la plus récente."""
         ...
 
-    @property
-    def bets(self) -> float | None:
-        """Paris vraiment différents que font les idées montrées sans aucun choix."""
-        ...
-
 
 class RecordItem(Protocol):
     """Résultat de toutes les idées sorties."""
@@ -374,6 +369,11 @@ class IdeasControls(ModuleControls, Protocol):
     @property
     def ideas(self) -> Sequence[IdeaItem]:
         """Idées à montrer, dix au plus, par ordre alphabétique."""
+        ...
+
+    @property
+    def bets(self) -> float | None:
+        """Paris vraiment différents qu'elles font, `None` si Iris l'ignore."""
         ...
 
     @property

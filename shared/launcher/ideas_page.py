@@ -302,8 +302,8 @@ def bets_text(count: int, bets: float) -> str:
     """
     written = tr("{n} paris") if bets >= _PLURAL_FROM else tr("{n} pari")
     same = written.format(n=number(bets, 1))
-    # Des sociétés sans lien ne montent pas ensemble : la phrase ne le dit que si c'est vrai.
-    if bets < min(BETS[0], count / 2):
+    # Dit seulement si c'est vrai : la liste est plus près d'un seul pari que d'un par société.
+    if bets < min(BETS[0], (1 + count) / 2):
         text = tr("{n} sociétés, mais l'équivalent de {bets} : elles montent et baissent ensemble.")
     else:
         text = tr("{n} sociétés, l'équivalent de {bets}.")
@@ -533,7 +533,7 @@ class IdeasPage(QWidget):
             missing = tr("Iris cherche en euros et en dollars. Voici la liste en euros.")
             top.append(make_paragraph(missing, theme.amber_dark, bold=True))
         if why is None:
-            top.append(self._whole_list(book))
+            top.append(self._whole_list())
         return [
             *top,
             self._past(),
@@ -544,26 +544,31 @@ class IdeasPage(QWidget):
             self._notices(),
         ]
 
-    def _whole_list(self, book: BookItem) -> QWidget:
+    def _whole_list(self) -> QWidget:
         """Ce qui est vrai de toutes ces sociétés, et si elles font vraiment plusieurs paris."""
-        theme, ideas = self._theme, self._ideas
+        theme, count, bets = self._theme, len(self._ideas.ideas), self._ideas.bets
         block = QWidget()
         layout = QVBoxLayout(block)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
-        text = tr(
-            "Toutes vendent plus sans marge en nette baisse. Ce qui a chuté, c'est le prix que les "
-            "acheteurs acceptent de payer."
+        text = (
+            tr(
+                "Toutes vendent plus sans marge en nette baisse. Ce qui a chuté, c'est le prix que "
+                "les acheteurs acceptent de payer."
+            )
+            if count > 1
+            else tr(
+                "Elle vend plus sans marge en nette baisse. Ce qui a chuté, c'est le prix que les "
+                "acheteurs acceptent de payer."
+            )
         )
         layout.addWidget(make_paragraph(text, theme.slate_700))
-        # Compté pour la liste entière : une liste filtrée n'a plus les mêmes sociétés.
-        if book.bets is not None and not (ideas.chosen_regions or ideas.chosen_themes):
+        if bets is not None:
             few, too_few = BETS
-            color = theme.amber_dark if book.bets < few else theme.green_dark
-            if book.bets < too_few:
+            color = theme.amber_dark if bets < few else theme.green_dark
+            if bets < too_few:
                 color = theme.red
-            said = bets_text(len(ideas.ideas), book.bets)
-            layout.addWidget(make_paragraph(said, color, size=14, bold=True))
+            layout.addWidget(make_paragraph(bets_text(count, bets), color, size=14, bold=True))
         return block
 
     def _past(self) -> QWidget:
@@ -644,15 +649,13 @@ class IdeasPage(QWidget):
         last.addWidget(search, 2)
         layout.addLayout(last)
 
-    def _facts(self, idea: IdeaItem) -> QHBoxLayout:
+    def _facts(self, idea: IdeaItem) -> QGridLayout:
         """Ventes, action et marge : un grand chiffre, puis avant et maintenant."""
         currency = self._ideas.currency
         before, now = (tr(name) for name in PERIOD_NAMES[idea.market])
         amount = big_money(idea.revenue, idea.currency)
         year = tr("inconnu") if idea.year_change is None else percent(idea.year_change, signed=True)
-        row = QHBoxLayout()
-        row.setSpacing(28)
-        for fact in (
+        facts = (
             _Fact(
                 tr("Hausse des ventes sur un an"),
                 percent(idea.growth, signed=True),
@@ -668,7 +671,7 @@ class IdeasPage(QWidget):
                 ),
                 (tr("Au plus haut"), idea.high, money(idea.high, currency)),
                 (tr("Dernier cours"), idea.price, money(idea.price, currency)),
-                tr("Sur un an : {change}").format(change=year),
+                tr("L'action sur un an : {change}").format(change=year),
             ),
             _Fact(
                 tr("Marge opérationnelle"),
@@ -677,11 +680,18 @@ class IdeasPage(QWidget):
                 (tr("Un an plus tôt"), idea.margin_before, percent(idea.margin_before, decimals=1)),
                 (now, idea.margin, percent(idea.margin, decimals=1)),
             ),
-        ):
-            row.addLayout(self._fact(fact), 1)
-        return row
+        )
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(28)
+        grid.setVerticalSpacing(2)
+        for column, fact in enumerate(facts):
+            grid.setColumnStretch(column, 1)
+            grid.addLayout(self._figure(fact), 0, column)
+            # Leur propre rangée : elles restent côte à côte, même sous un texte plus long.
+            grid.addWidget(self._bars(fact), 1, column, Qt.AlignmentFlag.AlignTop)
+        return grid
 
-    def _fact(self, fact: _Fact) -> QVBoxLayout:
+    def _figure(self, fact: _Fact) -> QVBoxLayout:
         theme = self._theme
         block = QVBoxLayout()
         block.setSpacing(2)
@@ -690,12 +700,15 @@ class IdeasPage(QWidget):
         block.addWidget(make_paragraph(fact.note, theme.slate_500, size=11))
         if fact.context:
             block.addWidget(make_label(fact.context, color=theme.slate_900, size=12, bold=True))
+        block.addStretch(1)
+        return block
+
+    def _bars(self, fact: _Fact) -> QWidget:
+        theme = self._theme
         pair = zip((fact.before, fact.now), (theme.slate_300, theme.chart[0]), strict=True)
         bars = [RankedBar(name, value, text, color=color) for (name, value, text), color in pair]
         is_signed = min(fact.before[1], fact.now[1]) < 0
-        block.addWidget(make_ranked_bars(theme, bars, is_signed=is_signed))
-        block.addStretch(1)
-        return block
+        return make_ranked_bars(theme, bars, is_signed=is_signed)
 
     def _more_facts(self, idea: IdeaItem) -> str:
         """Ce qui n'est pas connu pour toutes les sociétés, sur une ligne."""
@@ -755,7 +768,7 @@ class IdeasPage(QWidget):
         if expected is None:
             when = tr("Ces comptes-là doivent sortir avant le {day} environ.").format(day=deadline)
         else:
-            when = tr("Comptes attendus vers le {expected}, au plus tard le {day}.").format(
+            when = tr("Comptes attendus vers le {expected}, au plus tard le {day} environ.").format(
                 expected=long_date(expected), day=deadline
             )
         layout.addWidget(make_paragraph(f"{proof} {when}", theme.slate_900, size=12))

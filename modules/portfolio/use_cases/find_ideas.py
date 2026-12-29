@@ -328,7 +328,7 @@ def _describe(case: _Case, sector_fall: float | None, today: date) -> Idea:
         next_accounts_by=deadline,
         traded_a_day=statistics.median(_recent_trades(case.listing, today)),
         year_change=None if year is None or year.is_worst_case else year.value,
-        next_accounts_expected=None if expected is None or expected > deadline else expected,
+        next_accounts_expected=expected if expected and expected < deadline else None,
     )
 
 

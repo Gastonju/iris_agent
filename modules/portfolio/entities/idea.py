@@ -226,7 +226,8 @@ class Idea:
             cotée depuis un an, si son prix a sauté sans explication, ou dans un fichier d'avant.
         next_accounts_expected: Jour vers lequel ces comptes devraient sortir, d'après le délai de
             ses derniers comptes de même sorte, annuels ou trimestriels. `None` si ce délai est
-            inconnu, si ce jour est passé ou après `next_accounts_by`, ou dans un fichier d'avant.
+            inconnu, si ce jour est passé ou n'est pas avant `next_accounts_by`, ou dans un fichier
+            d'avant.
     """
 
     company: str

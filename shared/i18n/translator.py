@@ -1616,7 +1616,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Dernier trimestre": "Latest quarter",
     "Semestre d'avant": "Half-year before",
     "Dernier semestre": "Latest half-year",
-    "Sur un an : {change}": "Over a year: {change}",
+    "L'action sur un an : {change}": "Share price over a year: {change}",
     "avant intérêts et impôt": "before interest and tax",
     "avant intérêts et impôt, gains exceptionnels compris": (
         "before interest and tax, one-off gains included"
@@ -1651,6 +1651,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "acheteurs acceptent de payer."
     ): (
         "They all sell more, with no sharp drop in margin. What has fallen is the price buyers are "
+        "willing to pay."
+    ),
+    (
+        "Elle vend plus sans marge en nette baisse. Ce qui a chuté, c'est le prix que les "
+        "acheteurs acceptent de payer."
+    ): (
+        "It sells more, with no sharp drop in margin. What has fallen is the price buyers are "
         "willing to pay."
     ),
     "{n} pari": "{n} bets",
@@ -1836,8 +1843,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Des ventes qui montent de moins de {growth} au prochain semestre.": (
         "Sales rising by less than {growth} next half-year."
     ),
-    "Comptes attendus vers le {expected}, au plus tard le {day}.": (
-        "Accounts expected around {expected}, by {day} at the latest."
+    "Comptes attendus vers le {expected}, au plus tard le {day} environ.": (
+        "Accounts expected around {expected}, by about {day} at the latest."
     ),
     "Ces comptes-là doivent sortir avant le {day} environ.": (
         "Those accounts are due by about {day}."
