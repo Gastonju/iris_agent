@@ -136,7 +136,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "162 € sur 250 €": "€162 of €250",
     "38 € sur 90 €": "€38 of €90",
     "118 € sur 100 €": "€118 of €100",
-    "Sorties : tu as dépassé ton budget de 18 €.": "Going out: you're €18 over budget.",
+    "Sorties : 18 € de plus que ton budget.": "Going out: €18 over your budget.",
     "Réserve une table vendredi.": "Book a table on Friday.",
     "À quelle heure, et pour combien ?": "What time, and for how many?",
     "20 h, on est deux.": "8pm, we're two.",

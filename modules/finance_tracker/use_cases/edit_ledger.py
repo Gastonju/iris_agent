@@ -34,8 +34,8 @@ def list_alike(ledger: Ledger, key: str, category: Category) -> frozenset[str]:
         category: Catégorie choisie.
 
     Returns:
-        Leurs numéros. Le sien seulement quand ce choix n'apprend rien : son libellé ne nomme
-        personne, ou « Revenus » est choisi pour de l'argent qui sort.
+        Leurs numéros. Aucun quand ce choix n'apprend rien, et ne vaut que pour elle : son libellé
+        ne nomme personne, ou « Revenus » est choisi pour de l'argent qui sort.
 
     Raises:
         ValueError: L'opération n'existe pas.
@@ -43,7 +43,7 @@ def list_alike(ledger: Ledger, key: str, category: Category) -> frozenset[str]:
     chosen = _operation(ledger, key)
     merchant = _learning(chosen, category)
     if not merchant:
-        return frozenset({key})
+        return frozenset()
     is_apart = _is_income_apart(ledger, chosen, category)
     return frozenset(
         line.key
@@ -72,7 +72,7 @@ def choose_category(ledger: Ledger, key: str, category: Category, *, for_all: bo
         lines = tuple(
             replace(line, choice=category) if line is chosen else line for line in ledger.operations
         )
-        return replace(ledger, operations=lines)
+        return replace(ledger, operations=lines, corrections=_without_old_choice(ledger, chosen))
     alike = list_alike(ledger, key, category)
     lines = tuple(
         replace(line, choice=None) if line.choice is not None and line.key in alike else line
@@ -222,6 +222,21 @@ def _learning(chosen: Operation, category: Category) -> str:
     # De l'argent rendu à un employeur est un revenu en moins, et n'apprend rien de lui.
     is_income_paid = category is Category.INCOME and chosen.amount <= 0
     return "" if is_income_paid else merchant_of(chosen.label)
+
+
+def _without_old_choice(ledger: Ledger, chosen: Operation) -> tuple[Correction, ...]:
+    """Ce qu'Iris a appris, sauf de ce marchand si plus aucune autre opération ne le suit.
+
+    La personne vient de changer d'avis : la suivante reprendrait sinon le choix abandonné.
+    """
+    merchant = merchant_of(chosen.label)
+    is_followed = any(
+        line is not chosen and line.choice is None and merchant_of(line.label) == merchant
+        for line in ledger.operations
+    )
+    if is_followed:
+        return ledger.corrections
+    return tuple(known for known in ledger.corrections if known.merchant != merchant)
 
 
 def _is_income_apart(ledger: Ledger, chosen: Operation, category: Category) -> bool:
