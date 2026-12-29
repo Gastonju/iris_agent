@@ -173,7 +173,7 @@ class CalendarControls(Protocol):
         ...
 
     def export(self, path: Path) -> int:
-        """Écrit les tâches datées dans un fichier .ics. Peut lever `OSError`."""
+        """Écrit tâches datées et évènements d'Iris dans un fichier .ics. Peut lever `OSError`."""
         ...
 
 

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import pytest
@@ -29,6 +29,7 @@ from modules.planner.use_cases.sync_agenda import (
     SignedOutError,
     UnavailableError,
 )
+from shared.actions import MAX_DAYS_AHEAD
 from shared.agenda import (
     FILE_ACCOUNT,
     MAX_TITLE_CHARS,
@@ -493,6 +494,61 @@ def test_an_event_goes_to_the_iris_agenda_of_the_first_account(scene: Scene) -> 
     assert not scene.calendar.agendas()
 
 
+def test_an_added_event_is_in_iris_before_the_account_answers(scene: Scene) -> None:
+    """Iris peut se fermer pendant l'envoi : l'évènement ne serait nulle part."""
+    _connect(scene)
+    answers = _add(scene)
+    assert answers == [] and scene.waiting
+    assert _dinners(scene) == [replace(DINNER, key=EventKey(OWN_AGENDA, "", FILE_ACCOUNT))]
+
+
+def test_an_event_whose_answer_was_lost_is_only_in_the_account(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    create = scene.online.create
+
+    def _cut(calendar_id: str, event: Event) -> str:
+        create(calendar_id, event)
+        raise UnavailableError("coupé")
+
+    monkeypatch.setattr(scene.online, "create", _cut)
+    _connect(scene)
+    # Un titre collé depuis une page web, que le compte rend nettoyé.
+    answers = _add(scene, replace(DINNER, title=" Table :  Chez \u200b Lina\n"))
+    scene.work()
+    assert answers == [Saved.ONLY_HERE]
+    assert [event.key for event in _dinners(scene)] == [EventKey(OWN_AGENDA, "", FILE_ACCOUNT)]
+    scene.sync._soon.timeout.emit()
+    scene.work()
+    assert [event.key for event in _dinners(scene)] == [EventKey("iris1", "n1", "google")]
+    # Supprimé depuis un téléphone, il ne revient pas par la copie d'Iris.
+    scene.online.shown["iris1"].clear()
+    scene.sync._sync_all()
+    scene.work()
+    assert _dinners(scene) == []
+
+
+def test_the_farthest_day_allowed_stays_after_the_next_reading(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = scene.online.events
+
+    def _until(calendar_id: str, first: date, last: date, without: Collection[str]) -> list[Event]:
+        # Les services s'arrêtent à minuit en temps universel : au plus tôt, midi la veille.
+        end = datetime.combine(last, time()) - timedelta(hours=12)
+        return [e for e in read(calendar_id, first, last, without) if e.starts < end]
+
+    monkeypatch.setattr(scene.online, "events", _until)
+    _connect(scene)
+    day = date.today() + timedelta(days=MAX_DAYS_AHEAD)
+    starts = datetime.combine(day, time(23, 59))
+    _add(scene, replace(DINNER, starts=starts, ends=starts + timedelta(hours=2)))
+    scene.work()
+    scene.sync._sync_all()
+    scene.work()
+    assert [event.title for event in scene.calendar.events(day, day)] == [DINNER.title]
+
+
 def test_the_next_reading_shows_an_added_event_once(scene: Scene) -> None:
     _connect(scene)
     _add(scene)
@@ -540,16 +596,20 @@ def test_an_event_that_no_disk_keeps_is_said(
     scene.work()
     # Il est dans le compte : la prochaine lecture le montrera.
     assert answers == [Saved.EVERYWHERE]
+    scene.online.problem = UnavailableError("panne")
+    answers = _add(scene)
+    scene.work()
+    assert answers == [Saved.NOWHERE]
     assert "Lina" not in caplog.text
 
 
-def test_an_added_event_is_cut_and_has_no_guests(scene: Scene) -> None:
+def test_an_added_event_is_cleaned_and_has_no_guests(scene: Scene) -> None:
     _connect(scene)
-    long = "a" * (MAX_TITLE_CHARS + 1)
+    long = " Chez\n\u200b Lina " + "a" * MAX_TITLE_CHARS
     _add(scene, replace(DINNER, title=long, place=long, key=COURSE.key, tells_guests=True))
     scene.work()
-    cut = long[:MAX_TITLE_CHARS]
-    assert scene.online.added == [("iris1", replace(DINNER, title=cut, place=cut))]
+    clean = ("Chez Lina " + "a" * MAX_TITLE_CHARS)[:MAX_TITLE_CHARS]
+    assert scene.online.added == [("iris1", replace(DINNER, title=clean, place=clean))]
 
 
 def test_an_event_waits_for_the_end_of_a_reading(scene: Scene) -> None:

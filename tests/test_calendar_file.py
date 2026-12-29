@@ -5,7 +5,9 @@ from __future__ import annotations
 import time
 import zipfile
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as day_time
 from pathlib import Path
 
 import pytest
@@ -13,8 +15,9 @@ from icalendar import Calendar
 from icalendar import Event as FileEvent
 
 from modules.planner import calendar_file
-from modules.planner.calendar_file import read_agendas, write_tasks
+from modules.planner.calendar_file import read_agendas, uid_of, write_dates
 from modules.planner.task_list import Task
+from shared.actions import MAX_DAYS_AHEAD
 from shared.agenda import Event
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.task_kind import TaskKind
@@ -243,7 +246,7 @@ def test_tasks_are_written_as_whole_days_for_google(tmp_path: Path) -> None:
         Task(4, "Sans date", TaskKind.TASK, None, False, "d"),
         Task(5, "Fini", TaskKind.TASK, date(2027, 1, 5), True, "e"),
     ]
-    assert write_tasks(path, tasks, now) == 3
+    assert write_dates(path, tasks, [], now) == 3
     events = _written(path)
     assert [(e.uid, e.summary, e.start, e.end) for e in events] == [
         ("a", "Devoir : Macro, chapitre 4 ; exercices", date(2027, 1, 4), date(2027, 1, 5)),
@@ -251,16 +254,76 @@ def test_tasks_are_written_as_whole_days_for_google(tmp_path: Path) -> None:
         ("c", "Racheter de l'encre", date(2027, 1, 5), date(2027, 1, 6)),
     ]
     first_version = events[0].sequence
-    write_tasks(path, tasks, datetime(2026, 12, 25, 13, tzinfo=UTC))
+    write_dates(path, tasks, [], datetime(2026, 12, 25, 13, tzinfo=UTC))
     again = _written(path)
     assert first_version < again[0].sequence < 2**31
 
 
+DINNER = Event(
+    "Table : Chez Lina",
+    "Lyon ; centre",
+    datetime(2027, 1, 8, 20),
+    datetime(2027, 1, 8, 22),
+    False,
+)
+
+
+def test_events_are_written_in_universal_time(tmp_path: Path) -> None:
+    path = tmp_path / "iris.ics"
+    day_off = Event("Congé", "", datetime(2027, 1, 8), datetime(2027, 1, 9), True)
+    over = replace(DINNER, title="Fini", ends=datetime(2027, 1, 8, 21))
+    # Le dîner et le congé sont en cours.
+    now = datetime(2027, 1, 8, 21).astimezone()
+    assert write_dates(path, [], [DINNER, over, day_off], now) == 2
+    dinner, holiday = _written(path)
+    assert (dinner.summary, dinner["LOCATION"]) == (DINNER.title, DINNER.place)
+    assert (dinner.start, dinner.end) == (DINNER.starts.astimezone(), DINNER.ends.astimezone())
+    assert f"DTSTART:{DINNER.starts.astimezone(UTC):%Y%m%dT%H%M%SZ}" in path.read_text("utf-8")
+    assert (holiday.start, holiday.end) == (date(2027, 1, 8), date(2027, 1, 9))
+    assert "LOCATION" not in holiday
+
+
+def test_an_event_keeps_its_name_from_one_export_to_the_next(tmp_path: Path) -> None:
+    path = tmp_path / "iris.ics"
+    versions = []
+    for hour in (12, 13):
+        write_dates(path, [], [DINNER], datetime(2026, 12, 25, hour, tzinfo=UTC))
+        (event,) = _written(path)
+        # Écrit en toutes lettres : des agendas l'ont déjà importé sous ce nom.
+        assert event.uid == "a11ad8bc-33f2-5949-9829-a3885bf5791f@iris-agent"
+        versions.append(event.sequence)
+    assert versions[0] < versions[1]
+    others = [
+        replace(DINNER, title="Table"),
+        replace(DINNER, place=""),
+        replace(DINNER, starts=datetime(2027, 1, 8, 19)),
+        replace(DINNER, ends=datetime(2027, 1, 8, 23)),
+        replace(DINNER, is_all_day=True),
+    ]
+    assert len({uid_of(event) for event in (DINNER, *others)}) == 6
+
+
+def test_a_year_typed_wrong_does_not_block_the_export(tmp_path: Path) -> None:
+    """Windows ne connaît pas l'heure universelle d'un jour de l'an 3027."""
+    path = tmp_path / "iris.ics"
+    wrong = replace(DINNER, starts=datetime(3027, 1, 8, 20), ends=datetime(3027, 1, 8, 22))
+    assert write_dates(path, [], [wrong, DINNER], datetime(2026, 12, 25, tzinfo=UTC))
+    assert DINNER.starts.astimezone() in [event.start for event in _written(path)]
+
+
+def test_the_farthest_day_allowed_is_read_again(tmp_path: Path) -> None:
+    path = tmp_path / "iris.ics"
+    starts = datetime.combine(TODAY + timedelta(days=MAX_DAYS_AHEAD), day_time(23, 59))
+    late = replace(DINNER, starts=starts, ends=starts + timedelta(hours=2))
+    write_dates(path, [], [late], datetime(2026, 12, 25, 12, tzinfo=UTC))
+    (agenda,) = read_agendas(path, TODAY)
+    assert agenda.events == (late,)
+
+
 def test_nothing_to_write_creates_no_file(tmp_path: Path) -> None:
     path = tmp_path / "iris.ics"
-    assert (
-        write_tasks(path, [Task(1, "Un jour", TaskKind.TASK, None, False)], datetime.now(UTC)) == 0
-    )
+    undated = Task(1, "Un jour", TaskKind.TASK, None, False)
+    assert write_dates(path, [undated], [DINNER], datetime(2027, 2, 1, tzinfo=UTC)) == 0
     assert not path.exists()
 
 

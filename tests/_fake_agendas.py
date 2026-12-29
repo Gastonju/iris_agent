@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
 
+from modules.planner.adapters.web_api import text
 from modules.planner.use_cases.sync_agenda import AgendaError, NotFoundError, OnlineCalendar
-from shared.agenda import Event, EventKey
+from shared.agenda import MAX_TITLE_CHARS, Event, EventKey
 
 
 @dataclass
@@ -86,7 +87,7 @@ class FakeOnline:
         """Voir `OnlineAgenda`."""
         self.created.append(name)
         number = f"iris{len(self.created)}"
-        self.known.append(OnlineCalendar(number, name, "", False, True, True))
+        self.known.append(OnlineCalendar(number, name, "", False, True, True, can_edit=True))
         return number
 
     def save(self, calendar_id: str, event_id: str | None, uid: str, title: str, day: date) -> str:
@@ -106,7 +107,14 @@ class FakeOnline:
             raise self.problem
         self.added.append((calendar_id, event))
         number = f"n{len(self.added)}"
-        self.shown.setdefault(calendar_id, []).append((number, event))
+        # Relu plus tard comme le font Google et Outlook.
+        read = replace(
+            event,
+            title=text(event.title, MAX_TITLE_CHARS),
+            place=text(event.place, MAX_TITLE_CHARS),
+            key=EventKey(calendar_id, number),
+        )
+        self.shown.setdefault(calendar_id, []).append((number, read))
         return number
 
     def change(self, key: EventKey, before: Event, after: Event) -> str:
