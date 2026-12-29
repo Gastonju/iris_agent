@@ -389,7 +389,7 @@ class TestLines:
         screen = _review(statement(part(*lines)))
         assert "L49" in shown_text(screen) and "L50" not in shown_text(screen)
         _tick(screen, "L4")
-        _press(screen, "Afficher la suite (30)")
+        _press(screen, "Voir plus (30)")
         assert "L79" in shown_text(screen)
         # La réponse déjà donnée est toujours là.
         assert not named(screen, ToggleSwitch, "Garder L4").isChecked()

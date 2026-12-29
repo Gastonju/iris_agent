@@ -52,7 +52,7 @@ from shared.launcher import (
 )
 from shared.launcher.charts import Columns, Donut, Sparkline
 from shared.launcher.finance_dues import DueForm
-from shared.launcher.finance_page import ROWS_SHOWN, PagedList, typed_amount
+from shared.launcher.finance_page import PagedList, typed_amount
 from shared.launcher.finance_screen import FinanceScreen, build_due_card, finance_tile
 from shared.launcher.finance_words import TABS
 from shared.launcher.holdings_form import REFUSED
@@ -288,7 +288,7 @@ class TestTabs:
         screen = open_screen(finance)
         proofs = {
             "Vue d'ensemble": "Où part ton argent",
-            "Opérations": "9 opérations · Total",
+            "Opérations": "9 opérations · Argent entré",
             "Budget": "Budget de chaque mois",
             "Échéances": "Les prochains paiements",
             "Comptes": "Tes comptes",
@@ -618,7 +618,7 @@ class TestSpending:
         said = shown_text(screen)
         assert "MARCHAND 3" in said and "MARCHAND 2" not in said and "et 2 de plus" in said
         _press(named(screen, QPushButton, "Tout voir : Opérations"))
-        assert "8 opérations · Total : −171,00 €" in shown_text(screen)
+        assert "8 opérations · Argent entré moins argent sorti : −171,00 €" in shown_text(screen)
         assert named(screen, QPushButton, "Catégorie").text().startswith("À classer")
 
     def test_the_last_statement_can_be_undone(self, questions: Questions) -> None:
@@ -674,7 +674,8 @@ class TestOperations:
     def test_the_latest_first_under_its_day(self) -> None:
         said = shown_text(open_screen(two_months(), "Opérations"))
         # 2 000 − 650 − 200 + 2 000 − 650 − 118 − 100 − 90 − 60.
-        assert "9 opérations · Total : +2 132,00 €\n20 décembre 2026\nQUINCAILLERIE BONVIS" in said
+        total = "9 opérations · Argent entré moins argent sorti : +2 132,00 €"
+        assert f"{total}\n20 décembre 2026\nQUINCAILLERIE BONVIS" in said
         # Deux opérations le même jour : la date n'est écrite qu'une fois.
         assert said.count("15 décembre 2026") == 1
         assert "SALAIRE DECEMBRE\nCompte courant\n+2 000,00 €" in said
@@ -686,11 +687,11 @@ class TestOperations:
         )
         screen = open_screen(finance, "Opérations")
         pick(screen, "Mois", "Novembre 2026")
-        assert "3 opérations · Total : +1 150,00 €" in shown_text(screen)
+        assert "3 opérations · Argent entré moins argent sorti : +1 150,00 €" in shown_text(screen)
         pick(screen, "Catégorie", "Courses")
-        assert "1 opération · Total : −200,00 €" in shown_text(screen)
+        assert "1 opération · Argent entré moins argent sorti : −200,00 €" in shown_text(screen)
         pick(screen, "Mois", "Tous les mois")
-        assert "3 opérations · Total : −418,00 €" in shown_text(screen)
+        assert "3 opérations · Argent entré moins argent sorti : −418,00 €" in shown_text(screen)
         pick(screen, "Catégorie", "Toutes les catégories")
         pick(screen, "Compte", "Livret")
         assert _labels(screen) == ["INTERETS"]
@@ -725,16 +726,16 @@ class TestOperations:
         assert field.text() == "loy"
 
     def test_a_long_list_comes_by_packets(self) -> None:
-        screen = open_screen(_many(120), "Opérations")
-        assert "120 opérations" in shown_text(screen) and len(_labels(screen)) == ROWS_SHOWN
-        _press(shown_button(screen, "Afficher la suite (70)"))
-        assert len(_labels(screen)) == 100
-        _press(shown_button(screen, "Afficher la suite (20)"))
-        assert _labels(screen) == [f"ACHAT {rank}" for rank in range(120)]
-        assert not any("Afficher la suite" in text for text in button_texts(screen))
+        screen = open_screen(_many(50), "Opérations")
+        assert "50 opérations" in shown_text(screen) and len(_labels(screen)) == 20
+        _press(shown_button(screen, "Voir plus (30)"))
+        assert len(_labels(screen)) == 40
+        _press(shown_button(screen, "Voir plus (10)"))
+        assert _labels(screen) == [f"ACHAT {rank}" for rank in range(50)]
+        assert not any("Voir plus" in text for text in button_texts(screen))
         # Un autre filtre montre à nouveau le premier paquet.
         pick(screen, "Catégorie", "À classer")
-        assert len(_labels(screen)) == ROWS_SHOWN
+        assert len(_labels(screen)) == 20
 
     def test_only_the_lines_that_change_are_made_again(self) -> None:
         finance = two_months()
@@ -841,7 +842,8 @@ class TestOperations:
         questions.answer = True
         _press(named(screen, QPushButton, "Effacer QUINCAILLERIE BONVIS"))
         assert finance.asked == [("remove_operation", "2026-12-20-QUINCAILLERIE BONVIS--60.00")]
-        assert "8 opérations · Total : +2 192,00 €\n15 décembre 2026" in shown_text(screen)
+        total = "8 opérations · Argent entré moins argent sorti : +2 192,00 €"
+        assert f"{total}\n15 décembre 2026" in shown_text(screen)
 
     def test_an_operation_without_a_label_is_still_named(self, questions: Questions) -> None:
         nameless = [line(date(2026, 12, day), "", f"-{day}.00") for day in (2, 3)]
@@ -1644,7 +1646,7 @@ def test_the_whole_screen_in_english(theme: str, monkeypatch: pytest.MonkeyPatch
     screen = FinanceScreen(THEMES[theme], finance, lambda: None)
     proofs = {
         "At a glance": "3 transactions added",
-        "Transactions": "transactions · Total: ",
+        "Transactions": "transactions · Money in minus money out: ",
         "Budget": "Monthly budget",
         "Due dates": "1 January 2027 · in 3 days · already paid 14 times\n€690.00",
         "Accounts": "Euro · balance on 28 December 2026\n€1,250.40",

@@ -173,7 +173,11 @@ class PagedList(QWidget):
     """Longue liste, montrée par paquets : une ligne pas encore vue n'est pas construite."""
 
     def __init__(
-        self, theme: Theme, items: Sequence[Hashable], make_row: Callable[[Any], QWidget]
+        self,
+        theme: Theme,
+        items: Sequence[Hashable],
+        make_row: Callable[[Any], QWidget],
+        packet: int = ROWS_SHOWN,
     ) -> None:
         """Construit les premières lignes.
 
@@ -181,10 +185,11 @@ class PagedList(QWidget):
             theme: Thème actif.
             items: Ce que chaque ligne montre. Deux lignes ne sont jamais égales.
             make_row: Construit la ligne d'un de ces éléments.
+            packet: Nombre de lignes montrées d'abord, puis ajoutées à chaque clic.
         """
         super().__init__()
         self._items, self._make_row = items, make_row
-        self._most = ROWS_SHOWN
+        self._packet = self._most = packet
         self._shown: dict[Hashable, QWidget] = {}
         self._rows = make_column(self, 10)
         self._more = quiet_button(theme, "")
@@ -194,7 +199,7 @@ class PagedList(QWidget):
 
     def restart(self) -> None:
         """Revient au premier paquet, pour montrer tout autre chose."""
-        self._most = ROWS_SHOWN
+        self._most = self._packet
 
     def rebuild(self) -> None:
         """Refait les lignes montrées, même celles qui n'ont pas changé."""
@@ -221,13 +226,13 @@ class PagedList(QWidget):
             row.hide()
             row.deleteLater()
         rest = len(items) - len(self._shown)
-        self._more.setText(tr("Afficher la suite ({n})").format(n=number(rest, 0)))
+        self._more.setText(tr("Voir plus ({n})").format(n=number(rest, 0)))
         if not rest:
             _let_go(self._more)
         self._more.setVisible(rest > 0)
 
     def _show_more(self) -> None:
-        self._most += ROWS_SHOWN
+        self._most += self._packet
         self.show_items(self._items)
 
 

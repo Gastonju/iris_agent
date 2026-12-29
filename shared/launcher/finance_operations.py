@@ -43,12 +43,15 @@ from shared.launcher.widgets import (
     make_choice_button,
     make_label,
     make_line,
+    make_paragraph,
     make_text_field,
 )
 from shared.ui_theme.theme import Theme
 
 _LONGEST_TEXT = 80
 _DELAY_MS = 150
+# Une ligne coûte une dizaine de millisecondes : à 50, chaque filtre figeait l'écran.
+_ROWS_SHOWN = 20
 
 
 @dataclass(frozen=True)
@@ -111,8 +114,8 @@ class OperationsPage(FinancePage):
         # Gardée d'une mise à jour à l'autre : seules les lignes qui changent sont refaites.
         self._card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = fill_card(self._card)
-        self._total = make_label("", color=theme.slate_900, size=14, bold=True)
-        self._list = PagedList(theme, (), self._build_row)
+        self._total = make_paragraph("", theme.slate_900, size=14, bold=True)
+        self._list = PagedList(theme, (), self._build_row, _ROWS_SHOWN)
         layout.addWidget(self._total)
         layout.addWidget(self._list)
         self._layout.addWidget(self._card)
@@ -156,7 +159,7 @@ class OperationsPage(FinancePage):
         if not lines:
             return tr("Aucune opération ne correspond.")
         total = sum((line.amount for line in lines), Decimal(0))
-        return tr("{operations} · Total : {amount}").format(
+        return tr("{operations} · Argent entré moins argent sorti : {amount}").format(
             operations=counted(len(lines), "{n} opération", "{n} opérations"),
             amount=amount_text(total, self._finance.chosen_currency, signed=True),
         )

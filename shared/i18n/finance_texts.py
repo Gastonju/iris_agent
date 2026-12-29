@@ -160,8 +160,10 @@ FINANCE_TEXTS: dict[str, str] = {
     # Opérations.
     "{n} opération": "{n} transaction",
     "{n} opérations": "{n} transactions",
-    "{operations} · Total : {amount}": "{operations} · Total: {amount}",
-    "Afficher la suite ({n})": "Show more ({n})",
+    "{operations} · Argent entré moins argent sorti : {amount}": (
+        "{operations} · Money in minus money out: {amount}"
+    ),
+    "Voir plus ({n})": "Show more ({n})",
     "Chercher une opération": "Search transactions",
     "Tous les mois": "All months",
     "Toutes les catégories": "All categories",
