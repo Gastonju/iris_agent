@@ -13,14 +13,16 @@ from PySide6.QtCore import (
     QLocale,
     QMimeData,
     QObject,
+    QPoint,
     QSignalBlocker,
     Qt,
     QTime,
     Signal,
 )
-from PySide6.QtGui import QKeyEvent, QResizeEvent, QWheelEvent
+from PySide6.QtGui import QKeyEvent, QResizeEvent, QTextCursor, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
+    QApplication,
     QButtonGroup,
     QHBoxLayout,
     QPlainTextEdit,
@@ -30,7 +32,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.actions import MAX_DAYS_AHEAD
+from shared.actions import MAX_DAYS_AHEAD, MAX_SHORT_CHARS
+from shared.clean_text import one_line
 from shared.i18n import tr, translator
 from shared.launcher.fit_row import FitRow
 from shared.launcher.todo_page import DateButton
@@ -77,8 +80,19 @@ def message_phone(text: str) -> str:
         text: Ce que la personne a tapé. Illisible, il reste tel quel : l'effacer ferait partir le
             message sans destinataire.
     """
+    # Sans les signes invisibles que WhatsApp ou Excel posent autour d'un numéro copié.
+    written = one_line(text, MAX_SHORT_CHARS)
     country = QLocale.territoryToCode(QLocale.system().territory())
-    return tidy_phone(text, country) or on_one_line(text)
+    return tidy_phone(written, country) or written
+
+
+def message_email(text: str) -> str:
+    """Adresse tapée, sans espace ni signe invisible.
+
+    Args:
+        text: Ce que la personne a tapé.
+    """
+    return one_line(text, MAX_SHORT_CHARS).replace(" ", "")
 
 
 def on_one_line(text: str) -> str:
@@ -185,6 +199,16 @@ class TextBox(QPlainTextEdit):
         self._known = self.toPlainText()
         self._fit()
 
+    def add(self, text: str) -> None:
+        """Ajoute un texte à la fin, comme s'il y était collé.
+
+        Args:
+            text: Ce que la personne a dit au lieu de l'écrire.
+        """
+        self.moveCursor(QTextCursor.MoveOperation.End)
+        written = self.toPlainText()
+        self._insert(f" {text}" if written and not written[-1].isspace() else text)
+
     def _on_text_changed(self) -> None:
         text = self.toPlainText()
         if text == self._known:
@@ -194,9 +218,11 @@ class TextBox(QPlainTextEdit):
             self.cut_short.emit()
             return
         self._known = text
-        self._fit()
+        is_resized = self._fit()
         self.edited.emit(text)
-        self._show_cursor()
+        # Pas à chaque lettre : mettre en forme une page de vingt fiches rendrait la frappe lente.
+        if is_resized or not self._is_cursor_in_view():
+            self.scroll_page()
 
     def _undo(self, added: int) -> None:
         """Remet le texte d'avant, et le curseur là où il était."""
@@ -206,8 +232,8 @@ class TextBox(QPlainTextEdit):
         cursor.setPosition(min(max(0, place), self.document().characterCount() - 1))
         self.setTextCursor(cursor)
 
-    def _fit(self) -> None:
-        """Donne au champ la hauteur de son texte."""
+    def _fit(self) -> bool:
+        """Donne au champ la hauteur de son texte. Rend vrai si elle change."""
         self.ensurePolished()
         height, block = 0.0, self.document().firstBlock()
         while block.isValid():
@@ -218,14 +244,41 @@ class TextBox(QPlainTextEdit):
         self.setVerticalScrollBarPolicy(
             policy.ScrollBarAsNeeded if wanted > _BOX_MAX_PX else policy.ScrollBarAlwaysOff
         )
-        self.setFixedHeight(min(wanted, _BOX_MAX_PX))
+        before, height = self.maximumHeight(), min(wanted, _BOX_MAX_PX)
+        self.setFixedHeight(height)
+        return height != before
 
-    def _show_cursor(self) -> None:
-        """La page suit ce qui s'écrit : en grandissant, le champ peut dépasser de l'écran."""
+    def _is_cursor_in_view(self) -> bool:
+        """La ligne où la personne écrit est sous ses yeux."""
+        area, line = scroll_area_of(self), self.cursorRect()
+        if area is None:
+            return True
+        bottom = self.viewport().mapTo(area.viewport(), line.bottomLeft()).y()
+        return line.height() <= bottom <= area.viewport().height()
+
+    def _is_other_field_in_use(self) -> bool:
+        """La personne écrit ailleurs : la page ne s'en va pas sous ses doigts."""
+        used = QApplication.focusWidget()
+        takes_text = Qt.WidgetAttribute.WA_InputMethodEnabled
+        return used is not None and used is not self and used.testAttribute(takes_text)
+
+    def scroll_page(self, *parts: QWidget) -> None:
+        """Fait défiler la page jusqu'à ces morceaux s'ils y tiennent, et toujours au curseur.
+
+        Args:
+            parts: Le champ lui-même, et ce qui est dit de lui au-dessus ou en dessous.
+        """
         area = scroll_area_of(self)
-        if area is None or (page := area.widget()) is None:
+        if area is None or (page := area.widget()) is None or self._is_other_field_in_use():
             return
         finish_layout(self)
+        # Le champ défile d'abord lui-même : sinon le curseur semble être loin en dessous de lui.
+        self.ensureCursorVisible()
+        if parts:
+            tops = [part.mapTo(page, QPoint()).y() for part in parts]
+            ends = [top + part.height() for top, part in zip(tops, parts, strict=True)]
+            half = (max(ends) - min(tops) + 1) // 2
+            area.ensureVisible(0, min(tops) + half, 0, half)
         place = self.viewport().mapTo(page, self.cursorRect().bottomLeft())
         area.ensureVisible(place.x(), place.y(), 0, _BOX_AROUND_PX)
 
@@ -246,14 +299,18 @@ class TextBox(QPlainTextEdit):
             super().keyPressEvent(event)
 
     def insertFromMimeData(self, source: QMimeData) -> None:
-        """Colle ce qui tient encore, sans mise en forme."""
-        text = source.text() if self._keeps_lines else " ".join(source.text().split())
+        """Colle sans mise en forme."""
+        self._insert(source.text() if self._keeps_lines else " ".join(source.text().split()))
+
+    def _insert(self, text: str) -> None:
+        """Écrit ce qui tient encore, et prévient si la fin n'y est pas."""
         kept = len(self.toPlainText()) - len(self.textCursor().selectedText())
         room = max(0, self.max_chars - kept)
         is_too_long = len(text) > room
         if is_too_long:
             text = _CUT_SHORT.sub("", text[:room])
         self.insertPlainText(text)
+        self.scroll_page(self)
         if is_too_long:
             self.cut_short.emit()
 
@@ -270,7 +327,7 @@ class Cell(QWidget):
             field: Le champ.
         """
         super().__init__()
-        self._theme, self._name, self.field = theme, name, field
+        self._theme, self._name, self._note, self.field = theme, name, "", field
         layout = QVBoxLayout(self)
         layout.addStrut(_CELL_MIN_PX)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -283,7 +340,7 @@ class Cell(QWidget):
         if not field.accessibleName():
             field.setAccessibleName(name)
         if isinstance(field, TextBox):
-            field.cut_short.connect(lambda: self.mark(tr(TOO_LONG).format(n=field.max_chars)))
+            field.cut_short.connect(lambda: self._say_too_long(field))
         # Ce qui a un bord à colorer : le champ, ou ses morceaux.
         self._outlined: Sequence[QWidget] = getattr(field, "outlined", (field,))
         for part in self._outlined:
@@ -291,13 +348,20 @@ class Cell(QWidget):
                 f'{part.styleSheet()}*[{_MISSING}="true"] {{ border-color: {theme.amber}; }}'
             )
 
+    def _say_too_long(self, field: TextBox) -> None:
+        self.mark(tr(TOO_LONG).format(n=field.max_chars))
+        field.scroll_page(field, self._label)
+
     def mark(self, note: str) -> None:
         """Dit ce qui ne va pas à côté du nom. Vide : tout va bien.
 
         Args:
             note: Ce qu'il faut faire, déjà traduit.
         """
-        is_missing = bool(note)
+        if note == self._note:
+            # À chaque lettre : remettre le même style referait la mise en page de tout l'écran.
+            return
+        self._note, is_missing = note, bool(note)
         self._label.setText(f"{self._name} · {note}" if note else self._name)
         color = self._theme.amber_dark if is_missing else self._theme.slate_600
         self._label.setStyleSheet(f"color: {color}; background: transparent;")

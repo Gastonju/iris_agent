@@ -122,6 +122,7 @@ class FakeActions(QObject):
         *added: Action,
         corrected: Mapping[int, Action | None] | None = None,
         problem: AiProblem | None = None,
+        is_partly_read: bool = False,
     ) -> None:
         """L'IA a répondu. Sans rien changer, elle n'a pas compris.
 
@@ -129,16 +130,21 @@ class FakeActions(QObject):
             added: Fiches nouvelles, à la fin.
             corrected: Fiches corrigées sur place, par numéro. `None` : la demande l'annule.
             problem: Pourquoi elle n'a pas répondu.
+            is_partly_read: Une partie de sa réponse ne se lisait pas.
         """
         before, told = self.steps, corrected or {}
-        drafts = (replace(one, action=told.get(one.id, one.action)) for one in before)  # type: ignore[arg-type]
+        drafts = (
+            replace(one, action=told.get(one.id, one.action), is_corrected=one.id in told)  # type: ignore[arg-type]
+            for one in before
+        )
         self._dropped = tuple(one for one in before if told.get(one.id, one) is None)
         self.steps = (
             *(one for one in drafts if one.action is not None),
             *(Step(next(self._ids), action) for action in added),
         )
         self.is_thinking, self.problem = False, problem
-        self.is_not_understood = problem is None and self.steps == before
+        self.is_not_understood = problem is None and not added and not told
+        self.is_partly_read = is_partly_read
         self.changed.emit()
 
     def put(self, step_id: int, **changes: object) -> None:
@@ -167,7 +173,7 @@ class FakeActions(QObject):
         self._dropped = ()
         # Sur une ligne, comme le vrai module.
         self.request, self.is_thinking = " ".join(text.split()), True
-        self.problem, self.is_not_understood = None, False
+        self.problem, self.is_not_understood, self.is_partly_read = None, False, False
         self.changed.emit()
 
     def stop_asking(self) -> None:
@@ -187,7 +193,7 @@ class FakeActions(QObject):
             assert isinstance(action, Booking)
             assert isinstance(old.action, Booking)
             action = as_agreed(old.action, action)
-        self.put(step_id, action=action)
+        self.put(step_id, action=action, is_corrected=False)
 
     def leaves_text_out(self, action: Action) -> bool:
         return self.is_text_too_long
@@ -203,7 +209,8 @@ class FakeActions(QObject):
         opens = isinstance(seen, Booking) or (
             isinstance(seen, Message) and seen.way is not Way.COPY
         )
-        self.put(step_id, status=StepStatus.OPENED if opens else StepStatus.DONE)
+        status = StepStatus.OPENED if opens else StepStatus.DONE
+        self.put(step_id, status=status, is_corrected=False)
         return True
 
     def open_again(self, step_id: int) -> None:
