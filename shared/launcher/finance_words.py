@@ -106,6 +106,10 @@ DOUBT_TEXTS = {
         "Ce montant se lit de deux façons : « 1,234 » vaut 1 234 dans un pays, et un peu plus de 1 "
         "dans un autre. Compare avec ton relevé."
     ),
+    "fees": (
+        "Des frais sont écrits à part pour cette ligne. Ils sont peut-être déjà comptés dans son "
+        "montant : compare avec ton relevé."
+    ),
     NO_SIGN: "Le relevé ne dit pas clairement si cet argent entre ou sort.",
     "no_currency": (
         "Ta banque ne dit pas dans quelle devise est ce montant. Active cette ligne seulement s'il "

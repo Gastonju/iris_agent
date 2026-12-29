@@ -90,7 +90,7 @@ class PartDraft:
     """Un compte du relevé : où il va, et lesquelles de ses lignes sont gardées.
 
     Une ligne sûre est gardée, sauf si la personne la désactive. Une ligne à vérifier, ou déjà
-    écartée la fois d'avant, ne l'est que si elle l'active, ou dit dans quel sens va l'argent. Une
+    écartée la fois d'avant, ne l'est que si elle l'active, ou dit son montant ou son sens. Une
     ligne déjà enregistrée ne l'est jamais.
     """
 
@@ -125,9 +125,11 @@ class PartDraft:
             possible = linked or [account for account in possible if not account.bank_id]
         self.offered: Sequence[AccountItem] = possible
         self.name = self._first_name()
-        # Lignes activées ou non par la personne, et celles dont elle a dit que l'argent entre.
+        # Lignes activées ou non par la personne, celles dont elle a dit que l'argent entre, et
+        # celles dont elle a pris l'autre montant.
         self._choices: dict[int, bool] = {}
         self._sides: dict[int, bool] = {}
+        self._others: dict[int, bool] = {}
         keys = [account.key for account in self.offered]
         usual = keys[0] if self.is_linked else finance.usual_account(rank)
         self._proposed = usual if usual in keys else UNANSWERED if keys else NEW_ACCOUNT
@@ -216,6 +218,11 @@ class PartDraft:
                 for index, comes_in in before._sides.items()
                 if self.has_no_side(index)
             }
+            self._others = {
+                index: is_other
+                for index, is_other in before._others.items()
+                if self.has_two_amounts(index)
+            }
             self._keep_choices(before._choices, before.account, before.known)
 
     def _lines(self) -> list[tuple[str, Decimal | None]]:
@@ -228,15 +235,29 @@ class PartDraft:
     # ─── Une ligne ────────────────────────────────────────────────────────────
 
     def amount(self, index: int) -> Decimal | None:
-        """Montant d'une ligne, dans le sens dit par la personne. `None` s'il est illisible.
+        """Montant d'une ligne, tel que la personne l'a dit. `None` s'il est illisible."""
+        return self.amount_read(index, is_other=self._others.get(index, False))
+
+    def amount_read(self, index: int, *, is_other: bool) -> Decimal | None:
+        """L'un des montants d'une ligne, dans le sens dit par la personne. `None` s'il manque.
 
         Args:
             index: Son rang.
+            is_other: Vrai pour le second.
         """
-        amount, comes_in = self.part.operations[index].amount, self._sides.get(index)
+        operation, comes_in = self.part.operations[index], self._sides.get(index)
+        amount = operation.other if is_other else operation.amount
         if amount is None or comes_in is None:
             return amount
         return amount.copy_abs() if comes_in else amount.copy_abs().copy_negate()
+
+    def has_two_amounts(self, index: int) -> bool:
+        """Vrai si le montant de cette ligne se lit de deux façons."""
+        return self.part.operations[index].other is not None
+
+    def is_other(self, index: int) -> bool | None:
+        """Vrai si la personne a pris le second, faux pour le premier, `None` avant sa réponse."""
+        return self._others.get(index)
 
     def has_no_side(self, index: int) -> bool:
         """Vrai si le relevé ne dit pas si l'argent de cette ligne entre ou sort."""
@@ -246,6 +267,14 @@ class PartDraft:
     def asks_side(self, index: int) -> bool:
         """Vrai si, en plus, la personne ne l'a pas encore dit."""
         return self.has_no_side(index) and index not in self._sides
+
+    def asks_amount(self, index: int) -> bool:
+        """Vrai si la personne doit encore choisir entre ses deux montants."""
+        return self.has_two_amounts(index) and index not in self._others
+
+    def is_unknown(self, index: int) -> bool:
+        """Vrai si son montant ou son sens dépend d'une réponse que la personne n'a pas donnée."""
+        return self.asks_side(index) or self.asks_amount(index)
 
     def is_counted(self, index: int) -> bool:
         """Vrai si les totaux comptent cette ligne.
@@ -266,9 +295,19 @@ class PartDraft:
         self._sides[index] = comes_in
         self._choices[index] = True
 
+    def choose_amount(self, index: int, *, is_other: bool) -> None:
+        """Choisit l'un de ses deux montants. La ligne est alors gardée, si elle peut l'être.
+
+        Args:
+            index: Son rang.
+            is_other: Vrai pour le second.
+        """
+        self._others[index] = is_other
+        self._choices[index] = True
+
     def can_keep(self, index: int) -> bool:
         """Faux s'il manque son jour, son montant ou son sens."""
-        return self.part.operations[index].is_complete and not self.asks_side(index)
+        return self.part.operations[index].is_complete and not self.is_unknown(index)
 
     def is_kept(self, index: int) -> bool:
         """Vrai si cette ligne, pas encore enregistrée, le sera."""
@@ -314,18 +353,29 @@ class PartDraft:
     def gap(self) -> Decimal | None:
         """De combien son solde est faux, zéro s'il est juste. `None` si rien ne permet de le dire.
 
-        Le module a fait ce contrôle sans savoir si l'argent d'une ligne sans signe entre ou sort :
-        il se refait avec les réponses de la personne.
+        Le module a fait ce contrôle avec ce qu'il a lu : il se refait avec les réponses de la
+        personne, là où elles y changent quelque chose.
         """
         part, lines = self.part, list(filter(self.is_counted, range(len(self.part.operations))))
-        if part.check == RIGHT:
-            return Decimal(0)
-        if part.gap is None or part.opening is None or not any(map(self.has_no_side, lines)):
-            return part.gap
-        if part.closing is None or part.uncounted or any(map(self.asks_side, lines)):
+        as_read = Decimal(0) if part.check == RIGHT else part.gap
+        if as_read is None or not self._changes_the_check(lines):
+            return as_read
+        if part.opening is None or part.closing is None or part.uncounted:
+            return None
+        if any(map(self.is_unknown, lines)):
             return None
         moved = sum((self.amount(index) or Decimal(0) for index in lines), Decimal(0))
         return abs(part.closing - part.opening - moved)
+
+    def _changes_the_check(self, lines: Sequence[int]) -> bool:
+        """Vrai si une réponse à ces lignes, donnée ou attendue, change le contrôle du module."""
+        if any(map(self.is_other, lines)):
+            return True
+        if self.part.check == RIGHT or self.part.opening is None:
+            # Juste avec ce qu'Iris a lu, il le reste. Et sans solde de départ, chaque ligne a le
+            # sien, qui a déjà dit son sens.
+            return False
+        return any(self.has_no_side(index) or self.asks_amount(index) for index in lines)
 
     @property
     def has_nothing_new(self) -> bool:

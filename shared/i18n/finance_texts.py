@@ -587,6 +587,12 @@ FINANCE_TEXTS: dict[str, str] = {
         "{n} lines aren't counted here: the statement doesn't say whether the money comes in or "
         "goes out."
     ),
+    "{n} ligne n'est pas comptée ici : elle a deux montants possibles.": (
+        "{n} line isn't counted here: it has two possible amounts."
+    ),
+    "{n} lignes ne sont pas comptées ici : elles ont deux montants possibles.": (
+        "{n} lines aren't counted here: they have two possible amounts."
+    ),
     "{n} montant illisible n'est pas compté dans ces totaux.": (
         "{n} unreadable amount isn't counted in these totals."
     ),
@@ -612,6 +618,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "{n} lignes illisibles": "{n} unreadable lines",
     "{n} ligne déjà écartée": "{n} line already left out",
     "{n} lignes déjà écartées": "{n} lines already left out",
+    "Choisis le bon montant.": "Choose the right amount.",
     "Dis si cet argent entre ou sort.": "Say whether this money comes in or goes out.",
     "Compare avec ton relevé, et active-la si elle est juste.": (
         "Compare with your statement, and turn it on if it's right."
@@ -655,6 +662,11 @@ FINANCE_TEXTS: dict[str, str] = {
     "dans un autre. Compare avec ton relevé.": (
         "This amount can be read in two ways: “1,234” is over a thousand in one country, and a "
         "little over 1 in another. Compare with your statement."
+    ),
+    "Des frais sont écrits à part pour cette ligne. Ils sont peut-être déjà comptés dans son "
+    "montant : compare avec ton relevé.": (
+        "Fees are written separately for this line. They may already be included in its amount: "
+        "compare with your statement."
     ),
     "Le relevé ne dit pas clairement si cet argent entre ou sort.": (
         "The statement doesn't clearly say whether this money comes in or goes out."

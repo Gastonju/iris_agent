@@ -25,7 +25,7 @@ from shared.i18n.finance_texts import FINANCE_TEXTS
 from shared.launcher import finance_draft, finance_import, finance_words
 from shared.launcher.finance_page import ROWS_SHOWN
 from shared.launcher.finance_screen import FinanceScreen
-from shared.launcher.finance_words import DOUBT_TEXTS, TABS
+from shared.launcher.finance_words import DOUBT_TEXTS, TABS, amount_text
 from shared.launcher.holdings_form import REFUSED
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import theme_manager
@@ -48,6 +48,10 @@ from tests._portfolio import pick, shown_button, shown_text, told_text
 BAKERY = found(date(2026, 12, 3), "BOULANGERIE", "-3.20")
 CINEMA = found(date(2026, 12, 4), "CINEMA", "-9.00")
 REFUND = found(date(2026, 12, 5), "REMBOURSEMENT", "42.10")
+# « -1.650 », au milieu de montants écrits avec un point avant leurs centimes.
+RENT = replace(
+    found(date(2026, 12, 6), "LOYER", "-1.650", LineDoubt.TWO_READINGS), other=Decimal("-1650")
+)
 THREE = part(BAKERY, CINEMA, REFUND)
 KEPT = {0: Decimal("-3.20"), 1: Decimal("-9.00"), 2: Decimal("42.10")}
 READ_AGAIN = "Lire avec ces colonnes"
@@ -76,6 +80,11 @@ def _asked(screen: FinanceScreen) -> list[tuple[object, ...]]:
 
 def _press(screen: FinanceScreen, text: str) -> None:
     QTest.mouseClick(shown_button(screen, text), Qt.MouseButton.LeftButton)
+
+
+def _press_amount(screen: FinanceScreen, amount: str) -> None:
+    """Choisit l'un des montants d'une ligne qui se lit de deux façons."""
+    _press(screen, amount_text(Decimal(amount), "EUR"))
 
 
 def _tick(screen: FinanceScreen, label: str) -> None:
@@ -290,6 +299,63 @@ class TestTotals:
         _press(screen, "L'argent entre")
         assert "Il manque\n161,00 €" in shown_text(screen)
 
+    def test_the_balance_is_checked_again_with_the_amount_given_by_the_person(self) -> None:
+        """2 000,00 - 1 650,00 = 350,00. Le module a compté 1,65."""
+        read = part(
+            RENT,
+            check=BalanceCheck.WRONG,
+            gap=Decimal("1648.35"),
+            opening=Decimal("2000.00"),
+            closing=Decimal("350.00"),
+        )
+        screen = _review(statement(read))
+        said = shown_text(screen)
+        assert "Le compte est bon ?\nImpossible à dire" in said and "Il manque" not in said
+        assert finance_import.ANSWERS_FIRST in said
+        _press_amount(screen, "-1.65")
+        said = shown_text(screen)
+        assert "Il manque\n1 648,35 €" in said and finance_import.ANSWERS_FIRST not in said
+        _press_amount(screen, "-1650")
+        assert "Le compte est bon ?\nOui\nSolde final : 350,00 €" in shown_text(screen)
+
+    def test_a_right_balance_stays_right_until_the_person_chooses_the_other_amount(self) -> None:
+        read = part(
+            BAKERY,
+            RENT,
+            check=BalanceCheck.RIGHT,
+            opening=Decimal("2000.00"),
+            closing=Decimal("1995.15"),
+        )
+        screen = _review(statement(read))
+        assert "Le compte est bon ?\nOui" in shown_text(screen)
+        _press_amount(screen, "-1650")
+        assert "Il manque\n1 648,35 €" in shown_text(screen)
+        _press_amount(screen, "-1.65")
+        assert "Le compte est bon ?\nOui" in shown_text(screen)
+
+    @pytest.mark.parametrize(
+        ("check", "gap", "before"),
+        [
+            (BalanceCheck.WRONG, Decimal("1648.35"), "Il manque\n1 648,35 €"),
+            (BalanceCheck.RIGHT, None, "Le compte est bon ?\nOui"),
+        ],
+        ids=["faux", "juste"],
+    )
+    def test_another_amount_leaves_a_balance_written_on_each_line_unknown(
+        self, check: BalanceCheck, gap: Decimal | None, before: str
+    ) -> None:
+        """Sans solde de départ écrit à part, ce contrôle ne peut pas être refait."""
+        read = part(BAKERY, RENT, check=check, gap=gap, closing=Decimal("350.00"))
+        screen = _review(statement(read))
+        assert before in shown_text(screen)
+        _press_amount(screen, "-1.65")
+        assert before in shown_text(screen)
+        _press_amount(screen, "-1650")
+        said = shown_text(screen)
+        assert "Le compte est bon ?\nImpossible à dire" in said
+        for text in (finance_import.ANSWERS_FIRST, finance_words.CHECK_TEXTS["impossible"]):
+            assert text not in said, text
+
     @pytest.mark.parametrize(
         ("changes", "answer"),
         [
@@ -386,7 +452,7 @@ class TestLines:
         assert finance_import.NOTHING_KEPT in shown_text(screen)
         assert not _save_button(screen).isEnabled()
 
-    @pytest.mark.parametrize("doubt", [LineDoubt.TWO_READINGS, LineDoubt.LATER, LineDoubt.BALANCE])
+    @pytest.mark.parametrize("doubt", [LineDoubt.TOO_WIDE, LineDoubt.LATER, LineDoubt.BALANCE])
     def test_a_doubtful_line_waits_for_the_person(self, doubt: LineDoubt) -> None:
         doubtful = found(date(2026, 12, 6), "GARAGE", "-1234.00", doubt)
         screen = _review(statement(part(BAKERY, doubtful)))
@@ -440,19 +506,23 @@ class TestLines:
                 "Compare avec ton relevé, et active celles qui sont justes.",
             ),
             ([LineDoubt.NO_SIGN], "Dis si cet argent entre ou sort."),
+            ([LineDoubt.TWO_READINGS], "Choisis le bon montant."),
             (
-                [LineDoubt.NO_SIGN, LineDoubt.LATER, LineDoubt.STATUS],
-                "Dis si cet argent entre ou sort. Compare avec ton relevé, et active celles qui "
-                "sont justes.",
+                [LineDoubt.NO_SIGN, LineDoubt.TWO_READINGS, LineDoubt.LATER, LineDoubt.STATUS],
+                "Choisis le bon montant. Dis si cet argent entre ou sort. Compare avec ton relevé, "
+                "et active celles qui sont justes.",
             ),
         ],
-        ids=["une à activer", "à activer", "sans sens", "les deux"],
+        ids=["une à activer", "à activer", "sans sens", "deux montants", "tout"],
     )
     def test_the_advice_says_what_can_really_be_done(
         self, doubts: list[LineDoubt], advice: str
     ) -> None:
         lines = [
-            found(date(2026, 12, 6), f"L{at}", "8.50", doubt) for at, doubt in enumerate(doubts)
+            replace(RENT, label=f"L{at}")
+            if doubt is LineDoubt.TWO_READINGS
+            else found(date(2026, 12, 6), f"L{at}", "8.50", doubt)
+            for at, doubt in enumerate(doubts)
         ]
         assert advice in shown_text(_review(statement(part(*lines)))).splitlines()
 
@@ -569,6 +639,45 @@ class TestLines:
         _press(screen, "L'argent entre")
         assert "Argent entré\n+80,50 €" in shown_text(screen)
         assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("80.50")}
+
+    def test_an_amount_read_in_two_ways_is_chosen_by_the_person(self) -> None:
+        screen = _review(statement(part(BAKERY, RENT)))
+        said = shown_text(screen)
+        # Aucun des deux n'est écrit comme si c'était le bon.
+        assert f"LOYER\n6 décembre 2026\n{DOUBT_TEXTS['two_readings']}" in said
+        assert "1 ligne n'est pas comptée ici : elle a deux montants possibles." in said
+        assert "Argent sorti\n−3,20 €" in said
+        assert _save_button(screen).text() == "Enregistrer 1 opération"
+        _press_amount(screen, "-1650")
+        said = shown_text(screen)
+        assert "LOYER\n6 décembre 2026\n−1 650,00 €" in said
+        assert "Argent sorti\n−1 653,20 €" in said and "comptée ici" not in said
+        assert "1 ligne vérifiée" in said and "sans réponse" not in said
+        assert shown_button(screen, amount_text(Decimal(-1650), "EUR")).isChecked()
+        # Elle change d'avis, puis n'en veut plus, puis la reprend.
+        _press_amount(screen, "-1.65")
+        assert "Argent sorti\n−4,85 €" in shown_text(screen)
+        _tick(screen, "LOYER")
+        assert _save_button(screen).text() == "Enregistrer 1 opération"
+        _tick(screen, "LOYER")
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-1.650")}
+
+    def test_an_amount_read_in_two_ways_may_not_say_its_side_either(self) -> None:
+        doubts = (LineDoubt.TWO_READINGS, LineDoubt.NO_SIGN)
+        rent = replace(RENT, amount=Decimal("1.650"), other=Decimal("1650"), doubts=doubts)
+        screen = _review(statement(part(BAKERY, rent)))
+        # Une seule ligne ne se compte pas deux fois.
+        assert shown_text(screen).count("comptée ici") == 1
+        _press_amount(screen, "1650")
+        said = shown_text(screen)
+        assert "LOYER\n6 décembre 2026\n1 650,00 €" in said
+        assert "1 ligne à vérifier est sans réponse" in said
+        assert "Dis si cet argent entre ou sort." in said.splitlines()
+        _press(screen, "L'argent sort")
+        assert "LOYER\n6 décembre 2026\n−1 650,00 €" in shown_text(screen)
+        # Les deux montants suivent ce sens.
+        assert shown_button(screen, amount_text(Decimal("-1.65"), "EUR")).isEnabled()
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-1650")}
 
     @pytest.mark.parametrize(("text", "sign"), [("sort", -1), ("entre", 1)])
     def test_every_amount_without_a_sign_at_once(self, text: str, sign: int) -> None:

@@ -473,9 +473,11 @@ class StatementReview(QWidget):
             title = counted(len(ranks), "{n} ligne vérifiée", "{n} lignes vérifiées")
             return self._head(draft, ranks, title)
         title = counted(len(waiting), "{n} ligne à vérifier", "{n} lignes à vérifier")
-        advice = (
-            [tr("Dis si cet argent entre ou sort.")] if any(map(draft.asks_side, waiting)) else []
-        )
+        advice = []
+        if any(map(draft.asks_amount, waiting)):
+            advice.append(tr("Choisis le bon montant."))
+        if any(map(draft.asks_side, waiting)):
+            advice.append(tr("Dis si cet argent entre ou sort."))
         if count := sum(map(draft.can_keep, waiting)):
             advice.append(
                 counted(
@@ -666,7 +668,7 @@ class _PartCard(Card):
     # ─── Les totaux ───────────────────────────────────────────────────────────
 
     def show_totals(self) -> None:
-        """Recompte les totaux, après une réponse sur le sens d'une ligne."""
+        """Recompte les totaux, après une réponse sur le montant ou le sens d'une ligne."""
         self._totals = swap_widget(self._layout, self._totals, self._build_totals())
 
     def _build_totals(self) -> QWidget:
@@ -676,12 +678,11 @@ class _PartCard(Card):
         column = make_column(box, 8)
         lines = range(len(part.operations))
         ranks = [index for index in lines if draft.is_counted(index)]
-        amounts = [draft.amount(index) for index in ranks if not draft.asks_side(index)]
+        amounts = [draft.amount(index) for index in ranks if not draft.is_unknown(index)]
         known = [amount for amount in amounts if amount is not None]
         came = sum((amount for amount in known if amount > 0), Decimal(0))
         went = sum((amount for amount in known if amount < 0), Decimal(0))
         days = [operation.day for operation in part.operations if operation.day is not None]
-        balances, unknown = len(lines) - len(ranks), len(ranks) - len(amounts)
         currency, gap = draft.shown_currency, draft.gap
         figures = [
             Figure(tr("Opérations"), number(len(ranks), 0), note=_period(days)),
@@ -693,17 +694,26 @@ class _PartCard(Card):
         ink = replace(theme, slate_900=theme.amber_dark) if gap else theme
         cards.append(make_figure_card(ink, self._check(currency, gap)))
         column.addWidget(make_row(*cards))
-        if doubt := self._doubt(gap, unknown):
+        if doubt := self._doubt(gap):
             color = theme.amber_dark if gap else theme.slate_600
             column.addWidget(make_paragraph(tr(doubt), color, size=12))
-        for note in self._left_out(balances, unknown, len(amounts) - len(known)):
+        for note in self._left_out(ranks, len(amounts) - len(known)):
             column.addWidget(make_paragraph(note, theme.slate_600, size=12))
         return box
 
-    def _left_out(self, balances: int, unknown: int, unreadable: int) -> list[str]:
-        """Ce que ces totaux ne comptent pas, et pourquoi."""
-        saved, skipped, notes = self._draft.saved, self._draft.part.skipped, []
-        if balances:
+    def _left_out(self, ranks: Sequence[int], unreadable: int) -> list[str]:
+        """Ce que ces totaux ne comptent pas, et pourquoi.
+
+        Args:
+            ranks: Rangs de ses lignes, sans celles qui sont peut-être un solde.
+            unreadable: Combien d'entre elles ont un montant illisible.
+        """
+        draft, notes = self._draft, []
+        saved, skipped = draft.saved, draft.part.skipped
+        no_side = sum(map(draft.asks_side, ranks))
+        # Une ligne sans sens ni montant sûr ne se compte pas deux fois.
+        unsure = sum(map(draft.is_unknown, ranks)) - no_side
+        if balances := len(draft.part.operations) - len(ranks):
             notes.append(
                 counted(
                     balances,
@@ -719,14 +729,22 @@ class _PartCard(Card):
                     "{n} montants illisibles ne sont pas comptés dans ces totaux.",
                 )
             )
-        if unknown:
+        if no_side:
             notes.append(
                 counted(
-                    unknown,
+                    no_side,
                     "{n} ligne n'est pas comptée ici : le relevé ne dit pas si l'argent entre ou "
                     "sort.",
                     "{n} lignes ne sont pas comptées ici : le relevé ne dit pas si l'argent entre "
                     "ou sort.",
+                )
+            )
+        if unsure:
+            notes.append(
+                counted(
+                    unsure,
+                    "{n} ligne n'est pas comptée ici : elle a deux montants possibles.",
+                    "{n} lignes ne sont pas comptées ici : elles ont deux montants possibles.",
                 )
             )
         if saved:
@@ -747,15 +765,18 @@ class _PartCard(Card):
             )
         return notes
 
-    def _doubt(self, gap: Decimal | None, unknown: int) -> str:
+    def _doubt(self, gap: Decimal | None) -> str:
         """Pourquoi le compte n'est pas bon, ou pourquoi Iris n'en sait rien."""
-        if self._draft.is_from_bank or gap == 0:
+        draft = self._draft
+        if draft.is_from_bank or gap == 0:
             return ""
         if gap:
             return CHECK_TEXTS[WRONG]
-        # Le relevé a ses deux soldes : il ne manque que le sens de ces lignes.
-        is_soon_known = unknown and self._draft.part.check == WRONG
-        return ANSWERS_FIRST if is_soon_known else CHECK_TEXTS[IMPOSSIBLE]
+        if draft.part.check == IMPOSSIBLE:
+            return CHECK_TEXTS[IMPOSSIBLE]
+        # Le relevé a ses deux soldes : il ne manque que des réponses. Une ligne déjà enregistrée
+        # n'en attend plus.
+        return ANSWERS_FIRST if any(map(draft.is_unknown, draft.to_check)) else ""
 
     def _check(self, currency: str, gap: Decimal | None) -> Figure:
         """Le compte est bon ? Oui, il manque tant, ou rien ne permet de le dire."""
@@ -857,6 +878,13 @@ class _Line(QWidget):
         row.addLayout(self._column, 1)
         self._text = self._build_text()
         self._column.addWidget(self._text)
+        if draft.has_two_amounts(index):
+            amounts = {
+                self._written(draft.amount_read(index, is_other=is_other)): is_other
+                for is_other in (False, True)
+            }
+            answers = _chips(theme, amounts, draft.is_other(index), self._choose_amount)
+            self._column.addWidget(line_up(*answers))
         if draft.has_no_side(index):
             texts = {tr("L'argent sort"): False, tr("L'argent entre"): True}
             sides = _chips(theme, texts, draft.shared_side([index]), self._choose_side)
@@ -870,7 +898,9 @@ class _Line(QWidget):
         box = QWidget()
         column = make_column(box, 6)
         day = tr("date illisible") if operation.day is None else long_date(operation.day)
-        column.addWidget(make_entry(theme, label_text(operation.label), day, self._amount()))
+        # Rien tant qu'il y a le choix : le premier des deux passerait pour le bon.
+        amount = "" if draft.asks_amount(index) else self._written(draft.amount(index))
+        column.addWidget(make_entry(theme, label_text(operation.label), day, amount))
         doubts = [doubt for doubt in operation.doubts if doubt != NO_SIGN or draft.asks_side(index)]
         reasons = [DOUBT_TEXTS[doubt] for doubt in doubts]
         if (known := draft.known[index]) in KNOWN_TEXTS:
@@ -880,8 +910,9 @@ class _Line(QWidget):
             column.addWidget(make_paragraph(tr(reason), color, size=12))
         return box
 
-    def _amount(self) -> str:
-        amount, currency = self._draft.amount(self._index), self._draft.shown_currency
+    def _written(self, amount: Decimal | None) -> str:
+        """Un montant de cette ligne, avec son signe si la personne ou le relevé le dit."""
+        currency = self._draft.shown_currency
         if amount is None:
             return tr("montant illisible")
         if self._draft.asks_side(self._index):
@@ -890,6 +921,13 @@ class _Line(QWidget):
 
     def _choose_side(self, comes_in: bool) -> None:
         self._draft.choose_side(self._index, comes_in=comes_in)
+        self._show_again()
+
+    def _choose_amount(self, is_other: bool) -> None:
+        self._draft.choose_amount(self._index, is_other=is_other)
+        self._show_again()
+
+    def _show_again(self) -> None:
         self._body = swap_widget(self._layout, self._body, self._build())
         self._on_change()
 

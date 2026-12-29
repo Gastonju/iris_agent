@@ -285,6 +285,28 @@ def test_a_statement_without_signs_recognises_what_the_person_corrected() -> Non
     assert match_operations(saved, found) == (Match(_SAVED, "1"), Match(_SAVED, "2"))
 
 
+@pytest.mark.parametrize("kept", ["-1234", "-1.234"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        _found(4, "LOYER", "-1234", other=Decimal("-1.234"), doubts=(LineDoubt.TWO_READINGS,)),
+        _found(
+            4,
+            "LOYER",
+            "1.234",
+            other=Decimal("1234"),
+            doubts=(LineDoubt.TWO_READINGS, LineDoubt.NO_SIGN),
+        ),
+    ],
+    ids=["avec son signe", "sans signe"],
+)
+def test_an_amount_read_in_two_ways_is_recognised_whichever_was_kept(
+    line: FoundOperation, kept: str
+) -> None:
+    saved = [operation(_on(4), "LOYER", kept, key="1")]
+    assert match_operations(saved, [line]) == (Match(_SAVED, "1"),)
+
+
 @pytest.mark.parametrize(
     "unsure",
     [

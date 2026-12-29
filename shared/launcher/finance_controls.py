@@ -263,6 +263,11 @@ class FoundOperationItem(Protocol):
         ...
 
     @property
+    def other(self) -> Decimal | None:
+        """L'autre montant possible, `None` s'il n'y en a qu'un."""
+        ...
+
+    @property
     def doubts(self) -> Sequence[str]:
         """Ce qui empêche d'en être sûr, parmi `finance_words.DOUBT_TEXTS`."""
         ...

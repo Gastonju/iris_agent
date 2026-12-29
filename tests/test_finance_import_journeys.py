@@ -25,6 +25,8 @@ from modules.finance_tracker.entities.bank_statement import (
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from shared.i18n import translator
 from shared.launcher import finance_words
+from shared.launcher.finance_import import ANSWERS_FIRST
+from shared.launcher.finance_words import amount_text
 from shared.launcher.holdings_form import REFUSED
 from shared.launcher.home_window import SCREEN_HOME, HomeWindow
 from shared.launcher.module_catalog import FINANCE_TRACKER_KEY
@@ -73,6 +75,28 @@ CARD_WITH_BALANCES = """Date;Libellé;Montant EUR
 07/12/2026;HOTEL DES TILLEULS;120,00
 28/12/2026;Solde final;299,50
 """
+# 2 000,00 - 1 650,00 = 350,00, mais « -1.650 » se lit aussi 1,65.
+RENT_IN_THOUSANDS = """Date;Libellé;Montant EUR
+01/12/2026;Solde initial;2000.00
+05/12/2026;PRLV LOYER RESIDENCE DES PINS;-1.650
+28/12/2026;Solde final;350.00
+"""
+# Rien ne dit si les frais sont déjà comptés dans le montant.
+WITH_FEES = """Date;Libellé;Montant EUR;Frais
+05/12/2026;PRLV LOYER RESIDENCE DES PINS;-600,00;0,00
+12/12/2026;RETRAIT GARE CENTRALE;-50,00;1,50
+"""
+# Une carte sans signe. En octobre, 500,00 - 80,50 - 120,00 = 299,50 : novembre part de là.
+CARD_IN_OCTOBER = """Date;Libellé;Montant EUR
+06/10/2026;GARAGE VULCAIN;80,50
+30/10/2026;HOTEL DES TILLEULS;120,00
+31/10/2026;Solde final;299,50
+"""
+CARD_IN_NOVEMBER = """Date;Libellé;Montant EUR
+04/11/2026;LIBRAIRIE DU PORT;10,00
+28/11/2026;CAFE DU PORT;20,00
+30/11/2026;Solde final;269,50
+"""
 # Les mêmes opérations, sans puis avec leurs soldes.
 WITHOUT_BALANCE = """Date;Libellé;Montant EUR
 05/12/2026;PRLV LOYER RESIDENCE DES PINS;-600,00
@@ -101,6 +125,11 @@ def _press(desk: Desk, window: HomeWindow, text: str) -> None:
     """Clique sur un bouton, puis laisse finir la lecture qu'il demande peut-être."""
     QTest.mouseClick(shown_button(window, text), Qt.MouseButton.LeftButton)
     desk.later.go()
+
+
+def _press_amount(desk: Desk, window: HomeWindow, amount: str) -> None:
+    """Choisit l'un des montants d'une ligne qui se lit de deux façons."""
+    _press(desk, window, amount_text(Decimal(amount), "EUR"))
 
 
 def _tick(window: HomeWindow, label: str) -> None:
@@ -169,6 +198,29 @@ class TestAnswersLast:
         _press(desk, window, "Enregistrer 2 opérations")
         amounts = sorted(line.amount for line in finance.ledger.operations)
         assert amounts == [Decimal("-80.50"), Decimal("-12.90")]
+
+    def test_reading_the_columns_again_keeps_the_amount_of_each_line(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, RENT_IN_THOUSANDS)
+        _press_amount(desk, window, "-1650")
+        _press(desk, window, "Iris a mal lu ?")
+        _press(desk, window, "Lire avec ces colonnes")
+        assert shown_button(window, amount_text(Decimal(-1650), "EUR")).isChecked()
+        _press(desk, window, "Enregistrer 1 opération")
+        assert [line.amount for line in finance.ledger.operations] == [Decimal(-1650)]
+
+    def test_columns_checked_by_the_person_settle_the_fees(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, WITH_FEES)
+        _press_amount(desk, window, "-50")
+        _press(desk, window, "Iris a mal lu ?")
+        _press(desk, window, "Lire avec ces colonnes")
+        assert "à vérifier" not in shown_text(window)
+        _press(desk, window, "Enregistrer 2 opérations")
+        amounts = [line.amount for line in finance.ledger.operations]
+        assert amounts == [Decimal("-600.00"), Decimal("-51.50")]
 
     def test_other_columns_ask_everything_again(self, desk: Desk) -> None:
         """Le libellé n'est plus le même : une réponse irait à la mauvaise ligne."""
@@ -351,6 +403,50 @@ class TestBalance:
         _press(desk, window, "Tout cet argent sort")
         assert "Le compte est bon ?\nOui\nSolde final : 299,50 €" in shown_text(window)
 
+    def test_the_amount_given_by_the_person_makes_it_right(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, RENT_IN_THOUSANDS)
+        assert "Le compte est bon ?\nImpossible à dire" in shown_text(window)
+        _press_amount(desk, window, "-1.65")
+        assert "Il manque\n1 648,35 €" in shown_text(window)
+        _press_amount(desk, window, "-1650")
+        assert "Le compte est bon ?\nOui\nSolde final : 350,00 €" in shown_text(window)
+        _press(desk, window, "Enregistrer 1 opération")
+        # Le même relevé, donné à nouveau : il ne la compte pas deux fois.
+        desk.give(finance, RENT_IN_THOUSANDS)
+        said = shown_text(window)
+        assert "Tu as déjà tout ce relevé : rien à ajouter." in said
+        assert ANSWERS_FIRST not in said
+        assert [line.amount for line in finance.ledger.operations] == [Decimal(-1650)]
+
+    @pytest.mark.parametrize("amount", ["-51.50", "-50"])
+    def test_fees_perhaps_already_counted_are_asked_once(self, desk: Desk, amount: str) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, WITH_FEES)
+        assert finance_words.DOUBT_TEXTS["fees"] in shown_text(window)
+        _press_amount(desk, window, amount)
+        _press(desk, window, "Enregistrer 2 opérations")
+        desk.give(finance, WITH_FEES)
+        assert "Tu as déjà tout ce relevé : rien à ajouter." in shown_text(window)
+        amounts = [line.amount for line in finance.ledger.operations]
+        assert amounts == [Decimal("-600.00"), Decimal(amount)]
+
+    def test_the_next_statement_starts_where_the_answers_lead(self, desk: Desk) -> None:
+        """Le solde de départ se déduit des opérations, donc du sens que la personne leur donne."""
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, CARD_IN_OCTOBER)
+        _press(desk, window, "Tout cet argent sort")
+        _press(desk, window, "Enregistrer 2 opérations")
+        desk.give(finance, CARD_IN_NOVEMBER)
+        pick(window, "Compte", "Compte courant (EUR)")
+        _press(desk, window, "Tout cet argent sort")
+        _press(desk, window, "Enregistrer 2 opérations")
+        # Il part de 299,50 €, là où octobre finit : aucun relevé ne manque.
+        assert not finance.report(date(2026, 11, 1)).missing
+
     def test_the_same_statement_twice_has_nothing_to_add(self, desk: Desk) -> None:
         finance = desk.open()
         window = _open(finance)
@@ -360,6 +456,17 @@ class TestBalance:
         assert "Tu as déjà tout ce relevé : rien à ajouter." in shown_text(window)
         _press(desk, window, "Fermer")
         assert finance.statement is None and "Vérifie ce qu'Iris a lu" not in shown_text(window)
+
+    def test_a_statement_without_signs_asks_nothing_twice(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, CARD_WITH_BALANCES)
+        _press(desk, window, "Tout cet argent sort")
+        _press(desk, window, "Enregistrer 2 opérations")
+        desk.give(finance, CARD_WITH_BALANCES)
+        said = shown_text(window)
+        assert "Tu as déjà tout ce relevé : rien à ajouter." in said
+        assert "à vérifier" not in said and ANSWERS_FIRST not in said
 
     def test_a_balance_missing_until_then_can_be_added_alone(self, desk: Desk) -> None:
         finance = desk.open()
