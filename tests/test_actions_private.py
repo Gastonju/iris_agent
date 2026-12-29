@@ -80,10 +80,12 @@ def test_a_number_never_leaves_however_it_is_spaced(sign: str) -> None:
         "5123 4567",
         # Un début, un milieu ou une fin qui ressemble à une date ou à une heure.
         "06/12 34 56 78",
+        "06-12 34 56 78",
         "04/76.12.34.56",
         "06.10.11.12.08",
         "06 10 11 12 08",
         "06/12 10.11.12",
+        "06/12 10.11 12",
         "01-02-03 04 05",
         "06.12.11.2026",
         "01/12/2011/22",
@@ -97,6 +99,12 @@ def test_a_number_never_leaves_however_it_is_spaced(sign: str) -> None:
         "0470 12.11.10",
         "06 12h34 56 78",
         "555 123 2027",
+        "2012 0612 345",
+        "+49 2012 012345678",
+        "+49-2012 012345678",
+        "+49 2 - 012345678",
+        # La seconde ligne n'est pas un numéro entier à elle seule.
+        "0470\n555 123 45678",
     ],
 )
 def test_a_number_that_looks_like_something_else_is_hidden(phone: str) -> None:
@@ -132,6 +140,7 @@ def test_a_number_that_looks_like_something_else_is_hidden(phone: str) -> None:
         "le 12 janvier 2027 | 20h30",
         "le 12 janvier 2027 \u2022 20h30 - 22h30",
         "Samedi 12 janvier 2027\n20h30-22h\n4 personnes",
+        "Samedi 12 janvier 2027\n20h30\nChez Ada",
         "Sat, Jan 12, 2027 8:30 PM",
         "Jan 12 2027 8.30 pm",
         "Jan 12 8:30-10:30pm",
@@ -141,6 +150,7 @@ def test_a_number_that_looks_like_something_else_is_hidden(phone: str) -> None:
         "le 05/12 20h30-22h",
         "le 05/12 20-22h30, ou 20h30/22h30",
         "le 12/01 8-10 pm, ou 20\u201322 h",
+        "le 12/01 8-10 PM",
         "le 30.12 20h30, ou 2027/01/12 20 h",
         "du 12-15/01 20h30, ou 12-15/01 20 h",
         "du 12/01-15/01, ou 12/01/27-15/01/27",
@@ -174,15 +184,23 @@ def test_dates_and_hours_stay_readable(text: str) -> None:
         ("Table pour 4\n06 12 34 56 78\n38000 Grenoble", "Table pour 4\n⟦1⟧\n38000 Grenoble"),
         ("Le 12 janvier 2027\r\n06 12 34 56 78\r\n2", "Le 12 janvier 2027\r\n⟦1⟧\r\n2"),
         ("Ada\n+32 470 12 34 56\n1000 Bruxelles", "Ada\n⟦1⟧\n1000 Bruxelles"),
+        ("Pour 4\n0032 470 12 34 56\n1000 Bruxelles", "Pour 4\n⟦1⟧\n1000 Bruxelles"),
         ("Table for 4\n555-123-4567\n12 Main St", "Table for 4\n⟦1⟧\n12 Main St"),
+        ("Table for 4\n1-555-123-4567\n12 Main St", "Table for 4\n⟦1⟧\n12 Main St"),
+        ("Table for 4\n5551234567\n12 Main St", "Table for 4\n⟦1⟧\n12 Main St"),
         ("1\n06 12 34 56 78\n2\n07 98 76 54 32", "1\n⟦1⟧\n2\n⟦2⟧"),
         ("1. 06 12 34 56 78\n2. 07 98 76 54 32", "1. ⟦1⟧\n2. ⟦2⟧"),
         ("Table 4 (06 12 34 56 78)", "Table 4 (⟦1⟧)"),
         ("le 12 janvier 2027 06 12 34 56 78", "le 12 janvier 2027 ⟦1⟧"),
         ("le 12 janvier 2027 06.12 34 56 78", "le 12 janvier 2027 ⟦1⟧"),
+        ("le 12 janvier 2027 02 123 45 67", "le 12 janvier 2027 ⟦1⟧"),
         # Coupé par la fin d'une ligne : il est caché en entier.
         ("Appelle le 06\n12 34 56 78 vite", "Appelle le ⟦1⟧ vite"),
         ("0033 6 12 34 56\n78 demain", "⟦1⟧ demain"),
+        # L'heure ou la date de devant ne le rend pas entier sur sa ligne.
+        ("Rdv 09:30 06 12 34 56\n78 demain", "Rdv 09:30 ⟦1⟧ demain"),
+        ("Rdv 05/12 06 12 34 56\n78 demain", "Rdv 05/12 ⟦1⟧ demain"),
+        ("Rdv 05/12/26 06 12 34 56\n78 demain", "Rdv 05/12/26 ⟦1⟧ demain"),
         ("+49 171 123 45\n67 demain", "⟦1⟧ demain"),
         ("+32\n0470 12 34 56 demain", "⟦1⟧ demain"),
         # Dans le doute aussi : ses six derniers chiffres ont l'air d'une date.
@@ -446,6 +464,9 @@ def test_a_number_from_elsewhere_is_read_the_same_way(request_text: str, phone: 
     "request_text",
     [
         "code 4512 06 12 34 56 78",
+        # Copié d'une page : des tirets longs, des espaces qui ne coupent pas la ligne.
+        "code 4512\u201306\u201312\u201334\u201356\u201378",
+        "code 4512\u00a006\u00a012\u00a034\u00a056\u00a078",
         "table pour 4 06 12 34 56 78",
         "écris au 06 12 34 56 78 90",
         "écris au 0612345678 9 ce soir",
@@ -481,6 +502,7 @@ def test_a_number_mixed_with_another_one_is_asked_again(request_text: str) -> No
         # Ici, « + » veut dire « et » : ce n'est pas un numéro du Pérou.
         ("51 23 45 67", "écris à Ada + 51 23 45 67", "51234567"),
         ("06 12 34 56 78", "écris au 06\u201312\u201334\u201356\u201378", PHONE),
+        ("06 12 34 56 78", "écris au 06\u00a012\u00a034\u00a056\n78", PHONE),
         # Un autre pays : ce n'est plus le même numéro.
         ("+32612345678", "écris au 06 12 34 56 78", ""),
         ("+33470123456", "écris au +32 470 12 34 56", ""),
