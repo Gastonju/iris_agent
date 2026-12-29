@@ -40,7 +40,7 @@ class LineKind(Enum):
 _BALANCES = frozenset(
     """
     solde soldes balance balances saldo saldos kontostand jaak atlikums atlikumas likutis bestand
-    zustatek egyenleg
+    zustatek zostatok stav egyenleg stanje sold bakiye bakiyesi
     """.split()
 )
 # « Algsaldo », « Beginsaldo » : le solde et son moment en un seul mot.
@@ -63,13 +63,14 @@ _OPENING = frozenset(
     ancien ancienne initial initiale precedent anterieur depart debut opening beginning starting
     start previous prior old brought alter alten inicial anterior iniziale precedente vorig vorige
     oud alg sakuma pradinis ingaende inngaende ouverture vorheriger last poczatkowe pocatecni nyito
+    pociatocny pocetno zacetno acilis
     """.split()
 )
 _CLOSING = frozenset(
     """
     nouveau nouvel final finale arrivee fin closing ending end new current actuel actual attuale
     neuer neuen letzter letzten aktueller nieuw nieuwe huidig laatste lopp beigu galutinis utgaende
-    carried next cloture fermeture koncowe konecny zaro
+    carried next cloture fermeture koncowe konecny koncovy zaro zavrsno koncno kapanis
     jour journee journalier daily day dia diario giorno giornaliero dag dagens
     """.split()
 )
@@ -80,7 +81,7 @@ _LINKS = frozenset(
     your crediteur debiteur reporte report reporter forward d l votre notre faveur mois periode
     extrait releve statement from to auszug nr um uhr dein ihr ihren zu gunsten lasten su favor
     vostro nostro credit debit credito debito em contabilistico afschrift der do da van for conta
-    cuenta conto
+    cuenta conto uctu k
     """.split()
 )
 # « Solde débiteur », « zu Ihren Lasten » : la personne doit cet argent, sans signe moins.
@@ -91,7 +92,7 @@ _ALSO_AN_OPERATION = _BALANCES | frozenset("new du de le compte account vortrag"
 _TOTALS = frozenset(
     """
     total totaux totals totale totali totaal totalt summe gesamt gesamtsumme insgesamt suma kokku
-    subtotal razem acznie ogoem celkem spolu osszesen yhteensa sammanlagt toplam viso kopa
+    subtotal razem lacznie ogolem celkem spolu osszesen yhteensa sammanlagt toplam viso kopa
     report reporter riporto ubertrag
     """.split()
 )

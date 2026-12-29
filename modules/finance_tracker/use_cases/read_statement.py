@@ -8,7 +8,7 @@ ici : la personne vérifie avant.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence, Set
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -27,9 +27,9 @@ from modules.finance_tracker.entities.bank_statement import (
 from modules.finance_tracker.use_cases.account_titles import name_accounts, titles_in
 from modules.finance_tracker.use_cases.check_balance import (
     Step,
-    Verdict,
     check_both_ends,
     check_each_line,
+    count_links,
     find_signs,
 )
 from modules.finance_tracker.use_cases.find_columns import (
@@ -121,11 +121,12 @@ def read_statement(
     month_first, asks = find_day_order(days, sums, today, layout.month_first, month_first)
     layout = replace(layout, month_first=month_first)
     read = _read_all(tables, main, layout, today)
-    # Une disposition retenue ne prouve rien : elle vient peut-être d'un relevé sans aucuns frais.
-    if roles is None and ColumnRole.FEE in found and _amounts_include_fees(read):
-        found = tuple(ColumnRole.IGNORED if role is ColumnRole.FEE else role for role in found)
-        layout = replace(layout, roles=found)
-        read = _read_all(tables, main, layout, today)
+    # Une disposition retenue ne prouve rien : son relevé n'avait peut-être ni frais, ni voyage.
+    for role in _maybe_misread(read) if roles is None and ColumnRole.BALANCE in found else ():
+        others = tuple(ColumnRole.IGNORED if each is role else each for each in found)
+        without = _read_all(tables, main, replace(layout, roles=others), today)
+        if _count_links(without) > _count_links(read):
+            found, layout, read = others, replace(layout, roles=others), without
     lines = [lines for _, lines in read]
     asks_if_card, is_card = ask_if_card(lines, layout.is_card, is_card)
     if asks_if_card:
@@ -220,25 +221,30 @@ def _gather(read: Iterable[tuple[Surroundings, Lines]]) -> Mapping[_Key, _Group]
     return groups
 
 
-def _amounts_include_fees(read: Iterable[tuple[Surroundings, Lines]]) -> bool:
-    """Vrai si les soldes prouvent que les frais sont déjà dans les montants."""
-    right = {True: 0, False: 0}
-    for group in _gather(read).values():
-        if any(line.fee for line in group.lines):
-            for adds_fees in right:
-                verdict = _check_lines(group.lines, adds_fees)
-                right[adds_fees] += verdict.check is BalanceCheck.RIGHT
-    return right[False] > right[True]
+def _maybe_misread(read: Iterable[tuple[Surroundings, Lines]]) -> Iterator[ColumnRole]:
+    """Les frais, peut-être déjà dans les montants, et la devise, peut-être celle des achats.
+
+    Les soldes le diront : sans cette colonne, ils se suivent.
+    """
+    lines = [line for _, lines in read for line in lines.lines]
+    if any(line.fee for line in lines):
+        yield ColumnRole.FEE
+    if len({line.currency for line in lines}) > 1:
+        yield ColumnRole.CURRENCY
 
 
-def _amount(line: Line, adds_fees: bool = True) -> Decimal | None:
+def _count_links(read: Iterable[tuple[Surroundings, Lines]]) -> int:
+    """Nombre de soldes qui découlent du précédent, compte par compte."""
+    return sum(count_links(_steps(_with_signs(group.lines))) for group in _gather(read).values())
+
+
+def _amount(line: Line) -> Decimal | None:
     amount = line.operation.amount
-    return amount if amount is None or not adds_fees else amount - line.fee
+    return None if amount is None else amount - line.fee
 
 
-def _check_lines(lines: Sequence[Line], adds_fees: bool = True) -> Verdict:
-    steps = [Step(_amount(line, adds_fees), line.balance, line.operation.day) for line in lines]
-    return check_each_line(steps, _seems_newest_first(lines))
+def _steps(lines: Sequence[Line]) -> Sequence[Step]:
+    return [Step(_amount(line), line.balance, line.operation.day) for line in lines]
 
 
 def _seems_newest_first(lines: Sequence[Line]) -> bool:
@@ -288,7 +294,7 @@ def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> St
         replace(line, balance=None) if _is_later(line.operation.day, today) else line
         for line in _with_signs(group.lines)
     ]
-    verdict = _check_lines(lines)
+    verdict = check_each_line(_steps(lines), _seems_newest_first(lines))
     is_newest_first = verdict.is_newest_first
     if is_newest_first is None:
         is_newest_first = _seems_newest_first(lines)

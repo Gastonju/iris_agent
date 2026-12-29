@@ -108,7 +108,7 @@ class IdeaItem(Protocol):
 
     @property
     def margin(self) -> float:
-        """Marge de la période : opérationnelle, ou avant intérêts et impôt hors des États-Unis."""
+        """Marge opérationnelle. Hors des États-Unis, gains exceptionnels compris."""
         ...
 
     @property
@@ -169,6 +169,16 @@ class IdeaItem(Protocol):
     @property
     def traded_a_day(self) -> float | None:
         """Argent échangé un jour ordinaire en Europe, dans la devise `IdeasControls.currency`."""
+        ...
+
+    @property
+    def year_change(self) -> float | None:
+        """Variation de l'action sur un an, si elle est sûre."""
+        ...
+
+    @property
+    def next_accounts_expected(self) -> date | None:
+        """Jour vers lequel ses prochains comptes sont attendus, s'il est connu."""
         ...
 
     @property
@@ -359,6 +369,11 @@ class IdeasControls(ModuleControls, Protocol):
     @property
     def ideas(self) -> Sequence[IdeaItem]:
         """Idées à montrer, dix au plus, par ordre alphabétique."""
+        ...
+
+    @property
+    def bets(self) -> float | None:
+        """Paris vraiment différents qu'elles font, `None` si Iris l'ignore."""
         ...
 
     @property

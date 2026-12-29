@@ -36,7 +36,6 @@ from shared.launcher.finance_words import (
     counted,
     month_title,
 )
-from shared.launcher.ideas_page import number
 from shared.launcher.widgets import (
     Card,
     fill_card,
@@ -44,12 +43,15 @@ from shared.launcher.widgets import (
     make_choice_button,
     make_label,
     make_line,
+    make_paragraph,
     make_text_field,
 )
 from shared.ui_theme.theme import Theme
 
 _LONGEST_TEXT = 80
 _DELAY_MS = 150
+# Une ligne coûte une dizaine de millisecondes : à 50, chaque filtre figeait l'écran.
+_ROWS_SHOWN = 20
 
 
 @dataclass(frozen=True)
@@ -112,8 +114,8 @@ class OperationsPage(FinancePage):
         # Gardée d'une mise à jour à l'autre : seules les lignes qui changent sont refaites.
         self._card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = fill_card(self._card)
-        self._total = make_label("", color=theme.slate_900, size=14, bold=True)
-        self._list = PagedList(theme, (), self._build_row)
+        self._total = make_paragraph("", theme.slate_900, size=14, bold=True)
+        self._list = PagedList(theme, (), self._build_row, _ROWS_SHOWN)
         layout.addWidget(self._total)
         layout.addWidget(self._list)
         self._layout.addWidget(self._card)
@@ -157,7 +159,7 @@ class OperationsPage(FinancePage):
         if not lines:
             return tr("Aucune opération ne correspond.")
         total = sum((line.amount for line in lines), Decimal(0))
-        return tr("{operations} · Total : {amount}").format(
+        return tr("{operations} · Argent entré moins argent sorti : {amount}").format(
             operations=counted(len(lines), "{n} opération", "{n} opérations"),
             amount=amount_text(total, self._finance.chosen_currency, signed=True),
         )
@@ -249,13 +251,14 @@ class OperationsPage(FinancePage):
         return row
 
     def _choose(self, line: BankLine, category: str) -> None:
-        if self._finance.count_alike(line.key, category) > 1:
+        alike = self._finance.count_alike(line.key, category)
+        # Seule de son marchand et encore à classer : Iris retient ce choix pour les suivantes sans
+        # rien demander, comme dans la vue d'ensemble.
+        if alike > 1 or (alike and line.category != TO_SORT):
             self._asked = (line.key, category)
             self.refresh()
             return
-        # Seule de son marchand et encore à classer : Iris retient ce choix pour les suivantes,
-        # comme dans la vue d'ensemble.
-        self._classify(line, category, for_all=line.category == TO_SORT)
+        self._classify(line, category, for_all=bool(alike))
 
     def _question(self, line: BankLine, category: str) -> QWidget:
         """Demande si la catégorie choisie vaut pour tout le marchand."""
@@ -264,13 +267,14 @@ class OperationsPage(FinancePage):
         column = make_column(box, 6)
         text = tr("Ranger dans « {category} » :").format(category=category_name(category))
         column.addWidget(make_label(text, color=theme.slate_700, size=12, bold=True))
-        all_alike = (
-            tr("Les {n} entrées d'argent de ce marchand, et les suivantes")
+        all_alike = counted(
+            self._finance.count_alike(line.key, category),
+            "Celle-ci et les suivantes",
+            "Les {n} entrées d'argent de ce marchand, et les suivantes"
             if category == INCOME
-            else tr("Les {n} opérations de ce marchand, et les suivantes")
+            else "Les {n} opérations de ce marchand, et les suivantes",
         )
-        count = number(self._finance.count_alike(line.key, category), 0)
-        every = make_button(all_alike.format(n=count), bg=theme.teal, fg=theme.white)
+        every = make_button(all_alike, bg=theme.teal, fg=theme.white)
         every.clicked.connect(lambda: self._classify(line, category, for_all=True))
         alone = quiet_button(theme, tr("Seulement celle-ci"))
         alone.clicked.connect(lambda: self._classify(line, category, for_all=False))
@@ -292,7 +296,11 @@ class OperationsPage(FinancePage):
             self._list.rebuild()
 
     def _remove(self, line: BankLine) -> None:
-        question = tr("{label}, {amount}. Elle disparaîtra d'Iris. Rien ne change dans ta banque.")
+        question = tr(
+            "{label}, {amount}. Iris ne la montrera plus, et ne la reprendra pas d'un prochain "
+            "relevé. Pour la reconnaître, il la garde sur ce PC, dans un fichier que lui seul peut "
+            "lire. Rien ne change dans ta banque."
+        )
         is_agreed = confirm(
             self,
             tr("Effacer cette opération ?"),

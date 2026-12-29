@@ -7,7 +7,7 @@ les soldes disent eux-mêmes dans quel sens il se lit.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -112,6 +112,23 @@ def follow_each_other(steps: Sequence[Step]) -> bool:
     return any(reading is not None and reading.links == len(steps) - 1 for reading in readings)
 
 
+def count_links(steps: Sequence[Step]) -> int:
+    """Nombre de soldes qui découlent du précédent : le bon relevé est celui qui en a le plus.
+
+    Args:
+        steps: Les opérations, dans un ordre ou dans l'autre.
+
+    Returns:
+        Ce nombre, sans compter ceux qui partent de zéro : un autre compte, tout neuf, le fait
+        aussi.
+    """
+    steps = _whole_days(steps)
+    return max(
+        sum(follows and bool(before) for before, follows in _links(way))
+        for way in (steps, steps[::-1])
+    )
+
+
 def find_signs(steps: Sequence[Step], seems_newest_first: bool) -> Sequence[int]:
     """Dit si l'argent entre ou sort, là où aucun signe n'est écrit.
 
@@ -185,12 +202,17 @@ def _read(steps: Sequence[Step], is_newest_first: bool) -> _Reading | None:
     amounts = [step.amount for step in steps]
     balances = [step.balance or Decimal(0) for step in steps]
     opening = balances[known[0]] - _total(amounts[: known[0] + 1])
-    links = sum(
-        balances[before] + _total(amounts[before + 1 : after + 1]) == balances[after]
-        for before, after in pairwise(known)
-    )
+    links = sum(follows for _, follows in _links(steps))
     gap = abs(balances[-1] - opening - _total(amounts))
     return _Reading(is_newest_first, balances[-1], gap, links)
+
+
+def _links(steps: Sequence[Step]) -> Iterator[tuple[Decimal, bool]]:
+    """Chaque solde écrit, et si le suivant en découle."""
+    known = [(at, step.balance) for at, step in enumerate(steps) if step.balance is not None]
+    for (before, old), (after, new) in pairwise(known):
+        moved = _total([step.amount for step in steps[before + 1 : after + 1]])
+        yield old, old + moved == new
 
 
 def _closing_of_any_order(steps: Sequence[Step]) -> Decimal | None:

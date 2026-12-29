@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, QPoint
 from PySide6.QtWidgets import QApplication, QLabel
 
 from modules.portfolio.entities.currency import Currency
@@ -27,6 +27,7 @@ from modules.portfolio.entities.idea import (
 )
 from modules.portfolio.portfolio import Portfolio
 from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.i18n.company_texts import COMPANY_TEXTS
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import ideas_page
 from shared.launcher.country_names import country_name
@@ -43,6 +44,7 @@ from shared.launcher.ideas_page import (
     OBSTACLE_LABELS,
     REGION_LABELS,
     THEME_LABELS,
+    bets_text,
     build_new_ideas_card,
     doubt_text,
     ideas_tile,
@@ -130,21 +132,45 @@ class TestIdeaCard:
             "Company Inc.",
             "Hausse des ventes sur un an\n+60 %\n160 M USD au trimestre fini le 30 septembre 2026",
             "Trimestre d'avant\n+50 %\nDernier trimestre\n+60 %",
-            "Baisse de l'action\n−40 %\ndu 30 septembre 2026 au 24 décembre 2026",
+            "Baisse de l'action\n−40 %\ndu 30 septembre 2026 au 24 décembre 2026\n"
+            "L'action sur un an : +20 %",
             "Au plus haut\n100,00 €\nDernier cours\n60,00 €",
-            "20,0 %\npart des ventes qui lui reste\nUn an plus tôt\n18,0 %",
+            "Marge opérationnelle\n20,0 %\navant intérêts et impôt\nUn an plus tôt\n18,0 %",
             "Environ 5 000 € échangés par jour en Europe",
             "Les arguments contre",
             "Toutes les sociétés du même métier baissent",
             "Iris n'a pas trouvé pourquoi l'action a baissé",
-            "moins de 30 % au prochain trimestre",
-            "avant le 30 mars 2027 environ",
+            "moins de 30 % au prochain trimestre. Comptes attendus vers le 4 février 2027, au plus "
+            "tard le 30 mars 2027 environ.",
             "D'après ses comptes du 5 novembre 2026 et son annonce du 4 novembre 2026.",
             "Market data by Sparcero",
             "© 2026 Euronext N.V.",
         ):
             assert text in said, text
         assert "Commandes" not in said and "Sa direction" not in said
+
+    def test_the_bars_of_the_three_figures_stay_side_by_side(self, make: Make) -> None:
+        """Seule la chute a une ligne de plus : elle ne doit pas décaler ses barres."""
+        page = _page(make())
+        for label in page.findChildren(QLabel):
+            # Sans police installée, un texte n'a aucune hauteur, et rien ne pourrait se décaler.
+            label.setMinimumHeight(20)
+        # Plus haute que son contenu, pour ne rien tasser.
+        page.resize(1_180, 4_000)
+        page.grab()
+        tops = [
+            label.mapTo(page, QPoint()).y()
+            for label in page.findChildren(QLabel)
+            if label.text() in ("Trimestre d'avant", "Au plus haut", "Un an plus tôt")
+        ]
+        assert len(tops) == 3 and len(set(tops)) == 1
+
+    def test_what_is_not_known_is_said_not_guessed(self, make: Make) -> None:
+        unknown = idea(year_change=None, next_accounts_expected=None)
+        said = shown_text(_page(make(ideas=(unknown,))))
+        assert "L'action sur un an : inconnu" in said
+        assert "Ces comptes-là doivent sortir avant le 30 mars 2027 environ." in said
+        assert "attendus vers" not in said
 
     def test_the_bad_result_on_the_past_is_said_before_any_idea(self, make: Make) -> None:
         page = _page(make())
@@ -210,6 +236,93 @@ class TestIdeaCard:
         assert any(label.text() == "<b>COMPANY, INC.</b>" for label in page.findChildren(QLabel))
 
 
+class TestWholeList:
+    """Ce qui est vrai de toutes ces sociétés se lit en haut de la page."""
+
+    _EIGHT = tuple(idea(str(n), ticker=f"T{n}") for n in range(8))
+    _SAME_BET = "8 sociétés, mais l'équivalent de 1,6 pari : elles montent et baissent ensemble."
+
+    @pytest.mark.parametrize(("count", "who"), [(8, "Toutes vendent"), (1, "Elle vend")])
+    def test_what_fell_is_the_price_people_accept_to_pay(
+        self, make: Make, count: int, who: str
+    ) -> None:
+        text = (
+            f"{who} plus sans marge en nette baisse. Ce qui a chuté, c'est le prix que les "
+            "acheteurs acceptent de payer."
+        )
+        said = shown_text(_page(make(ideas=self._EIGHT[:count])))
+        assert said.index(text) < said.index("Company Inc.")
+
+    def test_nothing_is_said_of_companies_not_shown(self, make: Make) -> None:
+        old, stopped = {"today": LAST_DAY + timedelta(30)}, {"stopped_on": LAST_DAY}
+        for changes in ({"ideas": ()}, old, stopped):
+            said = shown_text(_page(make(**({"ideas": self._EIGHT, "bets": 1.6} | changes))))
+            assert "sans marge en nette baisse" not in said and "l'équivalent de" not in said
+        assert make(received=False).bets is None
+
+    def test_companies_that_move_together_are_not_as_many_bets(self, make: Make) -> None:
+        # Sans argument précis contre elle, la neuvième est suivie, mais pas montrée.
+        followed = idea("9", arguments=(Argument(Doubt.UNKNOWN_CAUSE),))
+        said = shown_text(_page(make(ideas=(*self._EIGHT, followed), bets=1.6)))
+        assert said.index(self._SAME_BET) < said.index("Company Inc.")
+        assert "l'équivalent de" not in shown_text(_page(make(ideas=self._EIGHT)))
+
+    def test_a_filter_that_removes_a_company_hides_the_bets(self, make: Make) -> None:
+        """Le nombre vaut pour toute la liste. Une société de moins, et il est inconnu."""
+        page = _page(make(ideas=(*self._EIGHT[1:], proven_idea("9")), bets=1.6))
+        shown_button(page, "Filtrer").click()
+        for choice in ("Électronique", "États-Unis", "Reste de l'Europe"):
+            assert self._SAME_BET in shown_text(page)
+            shown_button(page, choice).click()
+            assert "60,00 €" in shown_text(page) and "l'équivalent de" not in shown_text(page)
+            shown_button(page, choice).click()
+
+    def test_a_filter_that_removes_nothing_keeps_the_warning(self, make: Make) -> None:
+        page = _page(make(ideas=self._EIGHT, bets=1.6))
+        shown_button(page, "Filtrer").click()
+        for choice in ("Électronique", "États-Unis"):
+            shown_button(page, choice).click()
+            assert self._SAME_BET in shown_text(page)
+
+    def test_a_list_this_iris_cannot_show_whole_hides_the_bets(self, make: Make) -> None:
+        """Un robot plus récent compte des sociétés dont cet Iris ne connaît pas l'argument."""
+        newer = Argument(Doubt.NEEDS_UPDATE)
+        only = idea("9", arguments=(newer,))
+        assert make(ideas=(*self._EIGHT, only), bets=1.6).bets is None
+        # Un autre argument suffit à la montrer : les deux listes sont alors les mêmes.
+        both = replace(only, arguments=(newer, *idea().arguments))
+        assert make(ideas=(*self._EIGHT, both), bets=1.6).bets == 1.6
+
+    @pytest.mark.parametrize(
+        ("bets", "color"),
+        [(1.9, "red"), (2.0, "amber_dark"), (2.9, "amber_dark"), (3.0, "green_dark")],
+    )
+    def test_the_colour_is_the_one_of_the_risk_of_a_portfolio(
+        self, make: Make, bets: float, color: str
+    ) -> None:
+        page = _page(make(ideas=self._EIGHT, bets=bets))
+        (label,) = (
+            label for label in page.findChildren(QLabel) if label.text() == bets_text(8, bets)
+        )
+        assert getattr(theme_manager.current, color) in label.styleSheet()
+
+    @pytest.mark.parametrize(
+        ("count", "bets", "expected"),
+        [
+            (8, 2.0, "8 sociétés, mais l'équivalent de 2,0 paris : elles montent et baissent"),
+            (3, 1.9, "3 sociétés, mais l'équivalent de 1,9 pari : elles montent et baissent"),
+            (2, 1.4, "2 sociétés, mais l'équivalent de 1,4 pari : elles montent et baissent"),
+            # Dire que des sociétés sans lien, ou presque, bougent ensemble serait faux.
+            (2, 1.5, "2 sociétés, l'équivalent de 1,5 pari."),
+            (8, 3.0, "8 sociétés, l'équivalent de 3,0 paris."),
+        ],
+    )
+    def test_the_sentence_is_true_whatever_the_figure(
+        self, count: int, bets: float, expected: str
+    ) -> None:
+        assert bets_text(count, bets).startswith(expected)
+
+
 class TestIdeaFromAbroad:
     """Moins de choses sont connues : la page le dit, au lieu de le cacher."""
 
@@ -219,9 +332,10 @@ class TestIdeaFromAbroad:
             "Allemagne",
             "+60 %\n160 M EUR au semestre fini le 30 juin 2026",
             "Semestre d'avant\n+50 %\nDernier semestre\n+60 %",
-            "20,0 %\navant intérêts et impôt, gains exceptionnels compris",
+            "Marge opérationnelle\n20,0 %\navant intérêts et impôt, gains exceptionnels compris",
             "Iris n'a lu aucune de ses annonces",
-            "moins de 30 % au prochain semestre",
+            "moins de 30 % au prochain semestre. Ces comptes-là doivent sortir avant le 30 mars "
+            "2027 environ.",
             "Chiffres relevés par Sparcero. Document officiel : ses comptes du 15 septembre 2026.",
             "Company fundamentals by Sparcero.",
             "Source: ECB statistics.",
@@ -629,7 +743,8 @@ def test_every_text_of_the_page_is_translated() -> None:
     texts |= {text for market in _MARKET_TEXTS for told in market.values() for text in _all(told)}
     texts |= {label for labels in ideas_page.STEP_LABELS.values() for label in labels}
     assert len(texts) > 80
-    assert texts <= set(_EN_TRANSLATIONS), texts - set(_EN_TRANSLATIONS)
+    missing = texts - {*_EN_TRANSLATIONS, *COMPANY_TEXTS}
+    assert not missing, missing
 
 
 def _all(told: str | tuple[str, ...]) -> tuple[str, ...]:
@@ -639,12 +754,18 @@ def _all(told: str | tuple[str, ...]) -> tuple[str, ...]:
 @pytest.mark.parametrize("theme_name", sorted(THEMES))
 def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None:
     translator.set_language("en")
-    module = make(ideas=(_complete_idea(),))
+    others = tuple(idea(str(n), ticker=f"T{n}") for n in range(2, 5))
+    module = make(ideas=(_complete_idea(), *others), bets=1.2)
     screen = PortfolioScreen(THEMES[theme_name], module, lambda: None)
     shown_button(screen, "Companies to study").click()
     said = shown_text(screen)
     for text in (
-        "−40%\nfrom 30 September 2026 to 24 December 2026\nAt its high\n€100.00",
+        "−40%\nfrom 30 September 2026 to 24 December 2026\nShare price over a year: +20%\n"
+        "At its high\n€100.00",
+        "Operating margin\n20.0%\nbefore interest and tax",
+        "Accounts expected around 4 February 2027, by about 30 March 2027 at the latest.",
+        "What has fallen is the price buyers are willing to pay.",
+        "4 companies, but the equivalent of 1.2 bets: they rise and fall together.",
         "Sales growth over a year\n+60%\n1.2bn USD in the quarter ended 30 September 2026",
         "36 / 106\ncompanies did better, a year later, than a fund",
         "Iris is not a financial adviser.",

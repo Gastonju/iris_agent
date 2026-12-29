@@ -47,6 +47,9 @@ _DOMINATES = 2.0
 # retard : ce délai ne dit rien de ses habitudes.
 _LONGEST_WAIT = timedelta(days=125)
 _USUAL_WAIT = timedelta(days=60)
+_YEAR_DAYS = 365
+# Un exercice de 52 ou 53 semaines ne finit pas toujours le même jour.
+_SAME_DAY_MARGIN = 20
 _CLOSE_DAYS = 7
 # Au-delà, « à nombre d'actions égal » serait faux.
 _STEADY_SHARES = 0.1
@@ -138,19 +141,31 @@ def share_growth(statement: Statement, history: StatementHistory) -> float | Non
     return None
 
 
-def next_report(history: StatementHistory, today: date) -> date | None:
+def next_report(history: StatementHistory, today: date, *, is_sure: bool = False) -> date | None:
     """Jour vers lequel les prochains comptes devraient sortir, d'après le délai habituel.
+
+    Un rapport annuel met environ un mois de plus à sortir qu'un rapport trimestriel : le délai qui
+    compte est celui des derniers comptes de même sorte.
 
     Args:
         history: Relevés de la société.
         today: Jour du calcul.
+        is_sure: Vrai pour ne rien répondre quand ce délai-là est inconnu, au lieu d'en prendre un
+            autre.
     """
     known = max((*history.years, *history.quarters), key=lambda s: s.end, default=None)
     if known is None:
         return None
     quarters = [quarter.end for quarter in history.quarters[:2]]
-    gap = quarters[0] - quarters[1] if len(quarters) > 1 else timedelta(days=365)
-    expected = known.end + gap + _wait(known)
+    gap = quarters[0] - quarters[1] if len(quarters) > 1 else timedelta(_YEAR_DAYS)
+    end = known.end + gap
+    is_annual = closes_the_year(history, end)
+    latest = history.years[0] if is_annual else known
+    is_same_kind = bool(history.years) and closes_the_year(history, latest.end) == is_annual
+    is_late = latest.filing.published - latest.end > _LONGEST_WAIT
+    if is_sure and (is_late or not is_same_kind):
+        return None
+    expected = end + _wait(latest)
     return expected if expected > today else None
 
 
@@ -158,6 +173,19 @@ def _wait(statement: Statement) -> timedelta:
     """Délai entre la fin d'une période et la sortie de ses comptes."""
     seen = statement.filing.published - statement.end
     return seen if seen <= _LONGEST_WAIT else _USUAL_WAIT
+
+
+def closes_the_year(history: StatementHistory, end: date) -> bool:
+    """Vrai si une période qui finit ce jour-là finit aussi un exercice. Faux si aucun n'est connu.
+
+    Args:
+        history: Relevés de la société.
+        end: Dernier jour de la période.
+    """
+    if not history.years:
+        return False
+    days = (end - history.years[0].end).days % _YEAR_DAYS
+    return min(days, _YEAR_DAYS - days) <= _SAME_DAY_MARGIN
 
 
 def _weeks(
