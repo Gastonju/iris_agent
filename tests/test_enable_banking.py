@@ -277,6 +277,17 @@ def test_every_page_is_read_even_after_an_empty_one(api: EnableBanking, server: 
     assert server.asked[0] == (LINES, {"date_from": "2026-12-18"})
 
 
+def test_an_account_that_never_ends_is_given_up(
+    api: EnableBanking, server: FakeBank, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(enable_banking, "_MOST_LINES", 4)
+    lines = [booked("2026-12-28", "CAFE", "-2.50")] * 2
+    server.answers[LINES] = {"transactions": lines, "continuation_key": "suite"}
+    with pytest.raises(BankError) as refused:
+        api.read(ACCOUNT, None)
+    assert (refused.value.problem, len(server.asked)) == (BankProblem.UNREADABLE, 2)
+
+
 def test_an_operation_given_on_two_pages_counts_once(api: EnableBanking, server: FakeBank) -> None:
     coffee = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-1")
     others = [
@@ -290,7 +301,9 @@ def test_an_operation_given_on_two_pages_counts_once(api: EnableBanking, server:
     pages = {
         None: {"transactions": [coffee, plain], "continuation_key": "a"},
         "a": {"transactions": [coffee, plain, *others], "continuation_key": "b"},
-        "b": {"transactions": [coffee, coffee]},
+        "b": {"transactions": [coffee, coffee], "continuation_key": "c"},
+        "c": {"transactions": [others[0]], "continuation_key": "d"},
+        "d": {"transactions": [coffee, others[0]]},
     }
     server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
     part = _only(api.read(ACCOUNT, None))

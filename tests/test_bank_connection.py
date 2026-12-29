@@ -46,6 +46,7 @@ _READ_SESSION, _CLOSE_SESSION = f"GET /sessions/{SESSION}", f"DELETE /sessions/{
 _LINES = f"GET /accounts/{UID}/transactions"
 _BALANCES = f"GET /accounts/{UID}/balances"
 _OTHER_LINES = f"GET /accounts/{_OTHER_UID}/transactions"
+_OTHER_BALANCES = f"GET /accounts/{_OTHER_UID}/balances"
 _MAIN, _SAVINGS = (UID, "empreinte"), (_OTHER_UID, "autre empreinte")
 _MONTH = [
     booked("2026-12-28", "VIR SALAIRE DECEMBRE", "1500.00"),
@@ -127,7 +128,23 @@ class _Site:
         self.bank.answers[f"GET /accounts/{_OTHER_UID}/details"] = savings
         self.bank.answers[_OTHER_LINES] = {"transactions": []}
         amount = balance("CLBD", "50.00", "2026-12-28")
-        self.bank.answers[f"GET /accounts/{_OTHER_UID}/balances"] = {"balances": [amount]}
+        self.bank.answers[_OTHER_BALANCES] = {"balances": [amount]}
+
+    def add_bank(self, connection: BankConnection) -> None:
+        """Une deuxième banque, dont la personne n'a pas encore rangé le compte."""
+        self.bank.answers["POST /sessions"] = {
+            "session_id": _NEW_SESSION,
+            "accounts": [account(_OTHER_UID, "autre empreinte")],
+            "access": {"valid_until": "2027-06-27T09:00:00+00:00"},
+        }
+        self.bank.answers[f"GET /sessions/{_NEW_SESSION}"] = _session(_SAVINGS)
+        self.bank.answers[_OTHER_LINES] = {"transactions": []}
+        self.bank.answers[_OTHER_BALANCES] = {"balances": [balance("CLBD", "50.00", "2026-12-28")]}
+        self.bank.answers[f"DELETE /sessions/{_NEW_SESSION}"] = {"message": "OK"}
+        self.ask(connection, "Épargne du Port")
+        connection.finish(self.back())
+        self.go()
+        self.bank.asked.clear()
 
 
 @pytest.fixture
@@ -146,6 +163,13 @@ def _raising(error: Exception) -> Callable[[httpx.Request], httpx.Response]:
         raise error
 
     return answer
+
+
+def _only_recent(request: httpx.Request) -> object:
+    """Une banque qui ne remonte pas jusqu'au jour demandé."""
+    if "date_from" in request.url.params:
+        return refusal(422, "WRONG_TRANSACTIONS_PERIOD")
+    return {"transactions": _MONTH}
 
 
 def _session(*accounts: tuple[str, str]) -> dict[str, object]:
@@ -496,6 +520,17 @@ def test_a_line_that_cannot_be_kept_is_shown_once_even_after_a_restart(
     assert bank.read_at == datetime.fromtimestamp(site.now)
 
 
+def test_a_question_the_bank_takes_back_is_no_longer_asked(site: _Site) -> None:
+    _, connection = site.connect()
+    twin = booked("2026-12-28", "VIREMENT RECU DE MON EMPLOYEUR", "1500.00")
+    site.bank.answers[_LINES] = {"transactions": [twin]}
+    site.look(connection)
+    assert connection.links[0].to_check == 1
+    site.bank.answers[_LINES] = {"transactions": _MONTH}
+    site.look(connection)
+    assert connection.links[0].to_check == 0
+
+
 def test_the_same_month_read_twice_gives_the_same_operations(tmp_path: Path) -> None:
     """Critère du plan : mêmes opérations que le relevé, et aucun doublon par-dessus."""
     site = _Site(tmp_path)
@@ -629,6 +664,7 @@ def test_a_reading_given_up_asks_nothing_more_and_is_counted(site: _Site, gestur
     assert reads == ([] if closed else [(int(NOW), int(site.now))])
 
 
+@pytest.mark.parametrize("asked", [_READ_SESSION, _LINES])
 @pytest.mark.parametrize(
     ("answer", "problem", "wait"),
     [
@@ -639,11 +675,11 @@ def test_a_reading_given_up_asks_nothing_more_and_is_counted(site: _Site, gestur
     ],
 )
 def test_a_reading_that_fails_says_why(
-    site: _Site, answer: httpx.Response, problem: BankProblem, wait: int
+    site: _Site, asked: str, answer: httpx.Response, problem: BankProblem, wait: int
 ) -> None:
     finance, connection = site.connect()
     site.later()
-    site.bank.answers[f"GET /sessions/{SESSION}"] = answer
+    site.bank.answers[asked] = answer
     connection.refresh_due()
     site.go()
     (bank,) = connection.links
@@ -717,6 +753,32 @@ def test_a_limit_reached_halfway_keeps_what_was_read(site: _Site) -> None:
     assert bank.next_read == datetime.fromtimestamp(site.now + 6 * _HOUR)
 
 
+def test_two_banks_are_read_one_after_the_other(site: _Site) -> None:
+    finance, connection = site.connect()
+    site.add_bank(connection)
+    assert finance.save_statement(keep_new(finance, name="Livret"))
+    site.look(connection)
+    second = f"GET /sessions/{_NEW_SESSION}"
+    assert site.bank.names() == [
+        *(_READ_SESSION, _LINES, _BALANCES),
+        *(second, _OTHER_LINES, _OTHER_BALANCES),
+    ]
+    # Le compte de l'une ne manque pas à l'autre.
+    assert [bank.problem for bank in connection.links] == ["", ""]
+
+
+def test_a_bank_that_gives_no_account_keeps_what_was_never_filed(site: _Site) -> None:
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    finance.forget_file()
+    site.bank.answers[_READ_SESSION] = _session()
+    site.look(connection)
+    (bank,) = connection.links
+    assert (bank.new_accounts, bank.problem) == (1, BankProblem.MISSING_ACCOUNT)
+
+
 def test_a_bank_that_gives_no_account_for_a_month_loses_nothing(site: _Site) -> None:
     finance, connection = site.connect()
     site.bank.answers[_READ_SESSION] = _session()
@@ -787,6 +849,15 @@ def test_an_account_left_out_is_no_longer_read(site: _Site) -> None:
     assert connection.links[0].problem == ""
 
 
+def test_a_bank_whose_only_account_was_erased_has_nothing_to_say(site: _Site) -> None:
+    finance, connection = site.connect()
+    assert finance.remove_account(finance.accounts[0].key)
+    site.look(connection)
+    (bank,) = connection.links
+    assert site.bank.names() == [_READ_SESSION]
+    assert (bank.new_accounts, bank.to_check, bank.problem) == (0, 0, "")
+
+
 def test_the_history_given_only_once_waits_for_the_person(site: _Site) -> None:
     old = booked("2024-03-02", "VIR TRES ANCIEN", "10.00")
     site.bank.answers[_LINES] = {"transactions": [*_MONTH, old]}
@@ -805,20 +876,66 @@ def test_the_history_given_only_once_waits_for_the_person(site: _Site) -> None:
 
 
 def test_days_too_old_for_the_bank_are_said(site: _Site) -> None:
-    def only_recent(request: httpx.Request) -> object:
-        if "date_from" in request.url.params:
-            return refusal(422, "WRONG_TRANSACTIONS_PERIOD")
-        return {"transactions": _MONTH}
-
     finance, connection = site.connect()
     site.later(24 * 120)
-    site.bank.answers[_LINES] = only_recent  # type: ignore[assignment]
+    site.bank.answers[_LINES] = _only_recent  # type: ignore[assignment]
     connection.refresh(SESSION)
     site.go()
     (bank,) = connection.links
     assert (bank.problem, bank.to_check, len(finance.operations())) == (BankProblem.PERIOD, 0, 3)
     # La fois suivante repart d'aujourd'hui : inutile d'insister.
     assert bank.read_at == datetime.fromtimestamp(site.now)
+
+
+@pytest.mark.parametrize(
+    ("asked", "answer"),
+    [
+        (_OTHER_LINES, {"transactions": []}),
+        (_OTHER_LINES, refusal(400, "ASPSP_ERROR")),
+        (_READ_SESSION, _session(_MAIN)),
+    ],
+    ids=["bien lu", "muet", "absent"],
+)
+def test_days_too_old_are_said_whatever_the_other_account_does(
+    site: _Site, asked: str, answer: object
+) -> None:
+    """C'est la seule raison où la personne a quelque chose à faire."""
+    site.add_savings()
+    _, connection = site.connect()
+    site.bank.answers[_LINES] = _only_recent  # type: ignore[assignment]
+    site.bank.answers[asked] = answer  # type: ignore[assignment]
+    site.look(connection, hours=24 * 120)
+    assert connection.links[0].problem == BankProblem.PERIOD
+
+
+def test_a_bank_that_refuses_every_period_is_asked_once(site: _Site) -> None:
+    site.bank.answers[_LINES] = refusal(422, "WRONG_TRANSACTIONS_PERIOD")
+    _, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    assert connection.links[0].problem == BankProblem.PERIOD
+    assert site.bank.names().count(_LINES) == 1
+
+
+def test_a_question_in_dollars_sends_iris_back_for_the_dollars(site: _Site) -> None:
+    site.bank.answers[_BALANCES] = {
+        "balances": [balance("CLBD", "9.00", "2026-12-28", code) for code in ("EUR", "USD")]
+    }
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    assert finance.save_statement(keep_new(finance))
+    money = {"currency": "USD", "amount": "9.00"}
+    coffee = booked("2026-12-29", "COFFEE", "9", transaction_amount=money)
+    coffee["credit_debit_indicator"] = None
+    site.bank.answers[_LINES] = {"transactions": [coffee]}
+    site.look(connection, times=60)
+    site.bank.asked.clear()
+    site.look(connection)
+    # Les euros sont connus jusqu'à ce matin, mais la question date d'un mois.
+    assert (_LINES, {"date_from": "2026-12-19"}) in site.bank.asked
 
 
 def test_nothing_is_read_while_a_statement_is_being_checked(site: _Site) -> None:
@@ -833,6 +950,15 @@ def test_nothing_is_read_while_a_statement_is_being_checked(site: _Site) -> None
     connection.refresh_due()
     site.go()
     assert len(site.bank.asked) == 3
+
+
+def test_a_new_bank_never_takes_the_place_of_a_statement_being_checked(site: _Site) -> None:
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.desk.give(finance, _SAME_MONTH)
+    assert finance.statement is not None and finance.statement.session == ""
+    assert connection.links[0].new_accounts == 1
 
 
 @pytest.mark.parametrize("fresh", [[], [booked("2026-12-29", "CARTE CAFE DU COIN", "-2.50")]])
@@ -879,17 +1005,8 @@ def test_a_disconnection_the_pc_cannot_save_can_be_asked_again(site: _Site) -> N
 
 def test_disconnecting_a_bank_never_stops_the_reading_of_another(site: _Site) -> None:
     finance, connection = site.connect()
-    site.bank.answers["POST /sessions"] = {
-        "session_id": _NEW_SESSION,
-        "accounts": [account(_OTHER_UID, "autre empreinte")],
-        "access": {"valid_until": "2027-06-27T09:00:00+00:00"},
-    }
-    site.bank.answers[_OTHER_LINES] = {"transactions": []}
-    site.bank.answers[f"GET /accounts/{_OTHER_UID}/balances"] = {"balances": []}
-    site.bank.answers[f"DELETE /sessions/{_NEW_SESSION}"] = {"message": "OK"}
-    site.ask(connection, "Épargne du Port")
-    connection.finish(site.back())
-    site.go()
+    site.add_bank(connection)
+    finance.forget_file()
     assert len(connection.links) == 2
 
     def disconnect_the_other(_request: httpx.Request) -> dict[str, object]:
