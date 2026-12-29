@@ -13,6 +13,7 @@ from itertools import product
 
 from modules.finance_tracker.entities.bank_statement import ColumnRole
 from modules.finance_tracker.use_cases.column_contents import (
+    DAYS,
     MONEY,
     SUMS,
     Contents,
@@ -70,6 +71,7 @@ def find_roles(titles: Row, rows: Sequence[Row]) -> Roles:
             if index is not None:
                 found[index] = role
     _add_sums_left(found, plain, contents)
+    _add_other_day(found, plain, contents)
     _keep_one_way_to_read_sums(found, plain, contents)
     _drop_the_currency_of_purchases(found, plain, contents)
     _add_texts_left(found, plain, contents)
@@ -148,7 +150,7 @@ def _column_of(
 
 def _may_be(role: ColumnRole, title: str) -> bool:
     """Faux si un mot de l'intitulé écarte ce rôle."""
-    if role is ColumnRole.DAY:
+    if role in DAYS:
         return not VALUE_DAY.search(title)
     if role is ColumnRole.BALANCE and (
         NOT_THE_BALANCE.search(title) or OPENING_TITLE.search(title)
@@ -198,6 +200,23 @@ def _add_sums_left(
         )
         if (side := next(sides, None)) is not None:
             found[side] = ColumnRole.SIDE
+
+
+def _add_other_day(
+    found: dict[int, ColumnRole], titles: Sequence[str], contents: Sequence[Contents]
+) -> None:
+    """Ajoute l'autre date si la banque en écrit deux, « Date d'opération » et « Date comptable ».
+
+    Jamais la date de valeur : pour une carte à débit différé, tous les achats du mois ont la même.
+    """
+    if ColumnRole.DAY not in found.values():
+        return
+    role, words = ColumnRole.OTHER_DAY, TITLES[ColumnRole.DAY]
+    for is_exact in (True, False):
+        index = _column_of(role, words, titles, contents, found, is_exact)
+        if index is not None:
+            found[index] = role
+            return
 
 
 def _keep_one_way_to_read_sums(

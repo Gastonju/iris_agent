@@ -12,6 +12,8 @@ class ColumnRole(StrEnum):
     """À quoi sert une colonne d'un relevé."""
 
     DAY = "day"
+    # Quand la banque écrit deux dates : celle de l'achat, et celle où elle l'a débité.
+    OTHER_DAY = "other_day"
     LABEL = "label"
     # Suite du libellé, ajoutée derrière lui.
     DETAIL = "detail"
@@ -104,6 +106,8 @@ class FoundOperation:
         doubts: Ce qui empêche d'en être sûr.
         reference: Référence donnée par la banque, vide sans elle.
         other: L'autre montant possible s'il se lit de deux façons, `None` s'il n'y en a qu'un.
+        other_day: Son autre date, si la banque en donne deux : l'achat, et le jour où elle l'a
+            débité. `None` si elle n'en donne qu'une, ou deux fois la même.
     """
 
     day: date | None
@@ -112,6 +116,7 @@ class FoundOperation:
     doubts: tuple[LineDoubt, ...] = ()
     reference: str = field(default="", repr=False)
     other: Decimal | None = field(default=None, repr=False)
+    other_day: date | None = None
 
     @property
     def amounts(self) -> tuple[Decimal, ...]:

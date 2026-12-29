@@ -59,6 +59,7 @@ _AMOUNT = re.compile(r"-?\d{1,12}(?:\.\d{1,6})?")
 _BOOKED, _IN, _OUT = "BOOK", "CRDT", "DBIT"
 # Soldes comptables d'abord. Jamais un « disponible » : il compte parfois le découvert autorisé.
 _BALANCES = (("CLBD", "ITBD"), ("XPCD",), ("OTHR",))
+# Le jour du débit, celui de l'achat, puis la date de valeur, qui ne dit rien de l'achat.
 _DAYS = ("booking_date", "transaction_date", "value_date")
 
 _CODES = {
@@ -555,7 +556,8 @@ def _money(value: object) -> tuple[str, Decimal | None]:
 
 def _read_line(item: Mapping[str, Any], today: date) -> _Line:
     currency, number = _money(item.get("transaction_amount"))
-    day = next((found for key in _DAYS if (found := _day(item.get(key)))), None)
+    booked, bought, moved = (_day(item.get(key)) for key in _DAYS)
+    day = booked or bought or moved
     side = item.get("credit_debit_indicator")
     doubts = []
     if day is None:
@@ -579,6 +581,7 @@ def _read_line(item: Mapping[str, Any], today: date) -> _Line:
         number,
         tuple(doubts),
         one_line(reference, LONGEST_TEXT) if isinstance(reference, str) else "",
+        other_day=None if bought == day else bought,
     )
     return _Line(currency, item.get("status") == _BOOKED, operation)
 

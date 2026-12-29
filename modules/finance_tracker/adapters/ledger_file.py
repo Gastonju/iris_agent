@@ -16,7 +16,10 @@ from shared.typed_json import plain, require, require_different, typed
 _KEY_NAME = "finance_ledger_key"
 _MAGIC = b"IRIS-BUDGET-1\n"
 # Par liste, ce que les premiers livres n'écrivaient pas encore, et ce que cela y vaut.
-_ADDED_SINCE: Mapping[str, Mapping[str, object]] = {"accounts": {"bank_day": None}}
+_ADDED_SINCE: Mapping[str, Mapping[str, object]] = {
+    "accounts": {"bank_day": None},
+    **dict.fromkeys(("operations", "refused"), {"other_day": None}),
+}
 
 
 def finance_dir() -> Path:

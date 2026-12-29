@@ -10,8 +10,10 @@ from __future__ import annotations
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from functools import partial
+from itertools import product
 
 from modules.finance_tracker.entities.bank_statement import (
     FoundOperation,
@@ -22,10 +24,15 @@ from modules.finance_tracker.entities.bank_statement import (
 from modules.finance_tracker.entities.operation import Operation
 from modules.finance_tracker.use_cases.statement_cells import comparable
 
-# Le jour de l'achat ou celui du débit : un week-end les sépare parfois.
-_MOST_DAYS_APART = 3
+# Le jour de l'achat ou celui du débit : un week-end prolongé les sépare parfois.
+_MOST_DAYS_APART = 5
+# Au-delà, une même référence ne suffit plus pour répondre sans demander.
+_MOST_SURE_DAYS_APART = 3
 # Un prélèvement garde souvent la même référence d'un mois à l'autre.
 _MOST_DAYS_BY_REFERENCE = 20
+# Un jour et un montant. Vrai si c'est le jour principal de l'opération enregistrée, faux si
+# c'est son autre date.
+_Place = tuple[bool, int, Decimal]
 
 
 @dataclass(frozen=True)
@@ -34,23 +41,29 @@ class _Wanted:
 
     Attributes:
         at: Son rang dans le relevé.
-        day: Son jour, compté depuis l'an 1.
+        days: Son jour, puis son autre date si elle en a une, comptés depuis l'an 1.
         amounts: Ses montants possibles, et leurs opposés si le relevé ne dit pas le sens.
         label: Son libellé, prêt à être comparé.
         reference: Sa référence, vide si elle n'est pas unique.
     """
 
     at: int
-    day: int
+    days: tuple[int, ...]
     amounts: tuple[Decimal, ...] = field(repr=False)
     label: str = field(repr=False)
     reference: str = field(repr=False)
 
-    def places(self, days_apart: int) -> Iterator[tuple[int, Decimal]]:
-        """Les jours et les montants où chercher, à tant de jours de là, avant ou après."""
+    def places(self, days_apart: int) -> Iterator[_Place]:
+        """Où chercher, à tant de jours de là, avant ou après.
+
+        Jamais l'autre date de l'une contre l'autre date de l'autre : pour une carte à débit
+        différé, tous les achats du mois ont la même.
+        """
+        day, *others = self.days
         for amount in self.amounts:
-            yield self.day - days_apart, amount
-            yield self.day + days_apart, amount
+            for is_main, around in ((True, day), (False, day), *((True, day) for day in others)):
+                yield is_main, around - days_apart, amount
+                yield is_main, around + days_apart, amount
 
 
 def match_operations(
@@ -72,14 +85,15 @@ def match_operations(
         Une réponse par opération lue, dans l'ordre. Une opération illisible est nouvelle.
     """
     known = _KnownOperations(saved, refused)
-    exactly, *nearly = (
+    nearly = (
         partial(known.like, days_apart=days_apart, has_same_label=has_same_label)
         for has_same_label in (True, False)
         for days_apart in range(_MOST_DAYS_APART + 1)
     )
     looks: tuple[Callable[[_Wanted], Match | None], ...] = (
         known.with_its_reference,
-        exactly,
+        known.on_the_same_days,
+        known.on_a_common_day,
         known.with_only_its_reference,
         *nearly,
         known.near_a_doubtful_one,
@@ -101,7 +115,10 @@ def _all_wanted(found: Sequence[FoundOperation]) -> list[_Wanted]:
     count = Counter(operation.reference for operation in found)
     wanted = []
     # Les lignes sûres d'abord : une douteuse prendrait la place de sa jumelle déjà enregistrée.
-    for at, operation in sorted(enumerate(found), key=lambda pair: bool(pair[1].doubts)):
+    # Puis de la plus ancienne à la plus récente (voir `on_a_common_day`).
+    for at, operation in sorted(
+        enumerate(found), key=lambda pair: (bool(pair[1].doubts), pair[1].day or date.min)
+    ):
         day, amounts, reference = operation.day, operation.amounts, operation.reference
         if day is None or not amounts:
             continue
@@ -110,8 +127,12 @@ def _all_wanted(found: Sequence[FoundOperation]) -> list[_Wanted]:
             amounts = (*amounts, *(-amount for amount in amounts))
         reference = reference if count[reference] == 1 else ""
         label = comparable(operation.label)
-        wanted.append(_Wanted(at, day.toordinal(), amounts, label, reference))
+        wanted.append(_Wanted(at, _days(day, operation.other_day), amounts, label, reference))
     return wanted
+
+
+def _days(day: date, other: date | None) -> tuple[int, ...]:
+    return (day.toordinal(),) if other in (None, day) else (day.toordinal(), other.toordinal())
 
 
 class _KnownOperations:
@@ -121,28 +142,65 @@ class _KnownOperations:
         self._operations = (*saved, *refused)
         self._saved = range(len(saved))
         self._answers: dict[int, Known] = {}
+        self._days = [_days(one.day, one.other_day) for one in self._operations]
         self._by_reference: defaultdict[str, list[int]] = defaultdict(list)
-        # Par jour, montant et libellé. `None` : quel que soit le libellé.
-        self._alike: defaultdict[tuple[int, Decimal, str | None], deque[int]] = defaultdict(deque)
+        # Par jours, montant et libellé.
+        self._same: defaultdict[tuple[frozenset[int], Decimal, str], deque[int]] = defaultdict(
+            deque
+        )
+        # Par place et libellé. `None` : quel que soit le libellé.
+        self._alike: defaultdict[tuple[_Place, str | None], deque[int]] = defaultdict(deque)
         # Par jour, sens et libellé.
-        self._same_label: defaultdict[tuple[int, bool, str], deque[int]] = defaultdict(deque)
-        # Par jour et montant, celles qui n'ont peut-être pas reconnu la bonne ligne.
-        self._doubtful: dict[tuple[int, Decimal], int] = {}
-        for at, operation in enumerate(self._operations):
-            day, amount = operation.day.toordinal(), operation.amount
-            label = comparable(operation.label)
+        self._same_label: defaultdict[tuple[bool, int, bool, str], deque[int]] = defaultdict(deque)
+        # Par place, celles qui n'ont peut-être pas reconnu la bonne ligne.
+        self._doubtful: dict[_Place, int] = {}
+        # De la plus ancienne à la plus récente (voir `on_a_common_day`).
+        for at in sorted(range(len(self._operations)), key=self._days.__getitem__):
+            operation = self._operations[at]
+            amount, label = operation.amount, comparable(operation.label)
             self._by_reference[operation.reference].append(at)
-            self._alike[day, amount, label].append(at)
-            self._alike[day, amount, None].append(at)
-            if at in self._saved:
-                self._same_label[day, amount < 0, label].append(at)
+            self._same[frozenset(self._days[at]), amount, label].append(at)
+            for is_main, day, _ in self._places(at):
+                self._alike[(is_main, day, amount), label].append(at)
+                self._alike[(is_main, day, amount), None].append(at)
+                if at in self._saved:
+                    self._same_label[is_main, day, amount < 0, label].append(at)
 
     def with_its_reference(self, wanted: _Wanted) -> Match | None:
         """Même référence et même montant, à un jour proche : c'est elle."""
-        at = self._referenced(wanted, _MOST_DAYS_APART)
+        at = self._referenced(wanted, _MOST_SURE_DAYS_APART)
         if at is None or self._operations[at].amount not in wanted.amounts:
             return None
         return self._use(at, Known.SAVED)
+
+    def on_the_same_days(self, wanted: _Wanted) -> Match | None:
+        """Mêmes jours, même montant et même libellé : c'est elle."""
+        days = frozenset(wanted.days)
+        for amount in wanted.amounts:
+            at = self._first_free(self._same.get((days, amount, wanted.label)))
+            if at is not None:
+                return self._use(at, Known.SAVED)
+        return None
+
+    def on_a_common_day(self, wanted: _Wanted) -> Match | None:
+        """Même montant, même libellé, et le même jour : c'est elle.
+
+        Une source donne parfois les deux dates, et l'autre une seule : l'une ou l'autre convient.
+        Si chacune en a deux, ce doit être le même jour principal : le café de lundi, débité
+        mardi, n'est pas celui de mardi, débité mercredi. Pour un même café chaque jour, la plus
+        ancienne d'abord : aucune ne reste alors sans la sienne.
+        """
+        day, *others = wanted.days
+        for amount in wanted.amounts:
+            alike = [self._alike.get(((True, day, amount), wanted.label))]
+            if others:
+                alike.append(self._same.get((frozenset(others), amount, wanted.label)))
+            else:
+                alike.append(self._alike.get(((False, day, amount), wanted.label)))
+            free = [at for each in alike if (at := self._first_free(each)) is not None]
+            if free:
+                return self._use(min(free, key=self._days.__getitem__), Known.SAVED)
+        return None
 
     def with_only_its_reference(self, wanted: _Wanted) -> Match | None:
         """Même référence, mais un autre montant, ou bien des jours plus tard."""
@@ -154,20 +212,17 @@ class _KnownOperations:
         return Match(Known.CHANGED, self._operations[at].key) if at in self._saved else None
 
     def like(self, wanted: _Wanted, days_apart: int, has_same_label: bool) -> Match | None:
-        """La première du même montant, à tant de jours de là.
+        """La première du même montant, à tant de jours de là : c'est peut-être elle.
 
         Args:
             wanted: L'opération lue.
             days_apart: Écart, avant ou après.
             has_same_label: Faux si tous les libellés conviennent.
         """
-        answer = Known.SAVED if has_same_label and not days_apart else Known.MAYBE
         label = wanted.label if has_same_label else None
-        for day, amount in wanted.places(days_apart):
-            alike = self._alike.get((day, amount, label))
-            while alike:
-                if (match := self._use(alike.popleft(), answer)) is not None:
-                    return match
+        for place in wanted.places(days_apart):
+            if (at := self._first_free(self._alike.get((place, label)))) is not None:
+                return self._use(at, Known.MAYBE)
         return None
 
     def near_a_doubtful_one(self, wanted: _Wanted) -> Match | None:
@@ -180,8 +235,8 @@ class _KnownOperations:
 
     def with_only_its_label(self, wanted: _Wanted) -> Match | None:
         """Même jour, même libellé et même sens qu'une autre dont le relevé ne parle plus."""
-        for amount in wanted.amounts if wanted.label else ():
-            same = self._same_label.get((wanted.day, amount < 0, wanted.label))
+        for is_main, day, amount in wanted.places(0) if wanted.label else ():
+            same = self._same_label.get((is_main, day, amount < 0, wanted.label))
             while same and self._answers.get(same[0]) is Known.SAVED:
                 same.popleft()
             if same:
@@ -197,17 +252,29 @@ class _KnownOperations:
         same = self._by_reference.get(wanted.reference, []) if wanted.reference else []
         if len(same) != 1:
             return None
-        days_apart = abs(self._operations[same[0]].day.toordinal() - wanted.day)
+        pairs = product(enumerate(self._days[same[0]]), enumerate(wanted.days))
+        # Deux autres dates ne se comparent pas (voir `places`).
+        days_apart = min(abs(day - other) for (i, day), (j, other) in pairs if not (i and j))
         return same[0] if days_apart <= most_days else None
+
+    def _places(self, at: int) -> Iterator[_Place]:
+        """Où une opération enregistrée se cherche."""
+        for rank, day in enumerate(self._days[at]):
+            yield rank == 0, day, self._operations[at].amount
+
+    def _first_free(self, alike: deque[int] | None) -> int | None:
+        """La première qui n'a encore reconnu aucune ligne."""
+        while alike and alike[0] in self._answers:
+            alike.popleft()
+        return alike[0] if alike else None
 
     def _use(self, at: int, answer: Known) -> Match | None:
         """Chacune n'en reconnaît qu'une : `None` si c'est déjà fait."""
         if at in self._answers:
             return None
         self._answers[at] = answer
-        operation = self._operations[at]
         if answer is Known.MAYBE:
-            self._doubtful[operation.day.toordinal(), operation.amount] = at
+            self._doubtful.update(dict.fromkeys(self._places(at), at))
         elif at not in self._saved:
             answer = Known.REFUSED
-        return Match(answer, operation.key)
+        return Match(answer, self._operations[at].key)

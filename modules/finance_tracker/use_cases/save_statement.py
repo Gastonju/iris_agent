@@ -350,8 +350,15 @@ def _refuse_others(
 def _operation(found: FoundOperation, account: Account) -> Operation:
     if found.day is None or found.amount is None:
         raise ValueError("ligne incomplète")
-    key, reference = uuid.uuid4().hex, found.reference
-    return Operation(key, account.key, found.day, found.label, found.amount, reference=reference)
+    return Operation(
+        uuid.uuid4().hex,
+        account.key,
+        found.day,
+        found.label,
+        found.amount,
+        reference=found.reference,
+        other_day=found.other_day,
+    )
 
 
 def _with_balance_of(old: Account, account: Account) -> Account:

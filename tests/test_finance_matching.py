@@ -147,9 +147,11 @@ def test_a_reference_repeated_in_one_file_counts_for_nothing() -> None:
         (13, "CAFE", _MAYBE),
         (13, "CARTE 0000 CAFE", _MAYBE),
         (7, "CAFE", _MAYBE),
-        # Quatre jours : c'est une autre fois.
-        (14, "CAFE", _NEW),
-        (6, "CAFE", _NEW),
+        # Acheté la veille de Noël, débité le mardi : cinq jours. Au-delà, c'est une autre fois.
+        (15, "CAFE", _MAYBE),
+        (5, "CARTE 0000 CAFE", _MAYBE),
+        (16, "CAFE", _NEW),
+        (4, "CAFE", _NEW),
     ],
 )
 def test_the_same_amount_a_few_days_apart_is_asked(day: int, label: str, known: Known) -> None:
@@ -165,7 +167,7 @@ def test_a_line_beside_a_doubtful_one_is_asked_too() -> None:
     found = [
         _found(4, "CAFE DU PORT", "-4.10"),
         _found(7, "CB CAFE", "-4.10"),
-        _found(8, "CB CAFE", "-4.10"),
+        _found(10, "CB CAFE", "-4.10"),
     ]
     # La deuxième lui ressemble plus, mais c'est la première qui est déjà enregistrée.
     assert match_operations(saved, found) == (Match(_MAYBE, "1"), Match(_MAYBE, "1"), Match(_NEW))
@@ -190,6 +192,85 @@ def test_the_closest_match_wins() -> None:
     assert [match.operation for match in match_operations(saved, found)] == [
         *("one day", "three days", "other label", "other label"),
     ]
+
+
+# ─── Deux dates : l'achat et le débit ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("saved", "found"),
+    [
+        # Chacune des deux sources en donne une seule, ou les deux.
+        ((28, None), (24, 28)),
+        ((24, None), (28, 24)),
+        ((28, 24), (24, None)),
+        ((24, 28), (28, None)),
+        ((28, 24), (24, 28)),
+        ((28, 24), (28, 25)),
+    ],
+)
+def test_a_purchase_is_recognised_by_either_of_its_two_dates(
+    saved: tuple[int, int | None], found: tuple[int, int | None]
+) -> None:
+    """Le relevé donne le jour de l'achat, la banque connectée celui du débit."""
+    (day, other), (read, read_too) = saved, found
+    known = [operation(_on(day), "MARCHE", "-162.30", key="1", other_day=other and _on(other))]
+    line = _found(read, "MARCHE", "-162.30", other_day=read_too and _on(read_too))
+    assert match_operations(known, [line]) == (Match(_SAVED, "1"),)
+
+
+@pytest.mark.parametrize("are_both_saved", [False, True])
+def test_the_same_meal_every_day_is_counted_once_a_day(are_both_saved: bool) -> None:
+    """Débité le lendemain, le lundi pour le vendredi : ce jour est celui d'un autre repas."""
+    days = [(9, 10), (10, 11), (11, 12), (12, 13), (13, 16)]
+    both = [(_on(bought), _on(paid)) for bought, paid in days]
+    once = [(paid, None) for _, paid in both]
+    before, now = (both, once) if are_both_saved else (once, both)
+    saved = [
+        operation(day, "CANTINE", "-8.50", key=str(day), other_day=other) for day, other in before
+    ]
+    found = [
+        FoundOperation(day, "CANTINE", Decimal("-8.50"), other_day=other) for day, other in now
+    ]
+    expected = tuple(Match(_SAVED, line.key) for line in saved)
+    assert match_operations(saved, found) == expected
+    # L'ordre du relevé n'y change rien.
+    assert match_operations(saved, found[::-1]) == expected[::-1]
+
+
+def test_the_meal_of_the_next_day_is_not_the_one_of_the_day_before() -> None:
+    """Deux relevés qui se suivent : le jour de l'un est le débit de l'autre."""
+    monday = operation(_on(7), "CANTINE", "-8.50", key="1", other_day=_on(8))
+    tuesday = _found(8, "CANTINE", "-8.50", other_day=_on(9))
+    assert match_operations([monday], [tuesday]) == (Match(_MAYBE, "1"),)
+    # Ni dans l'autre sens.
+    sunday = _found(6, "CANTINE", "-8.50", other_day=_on(7))
+    assert match_operations([monday], [sunday]) == (Match(_MAYBE, "1"),)
+    # Celui de lundi est là aussi : l'autre est donc nouveau.
+    again = _found(7, "CANTINE", "-8.50", other_day=_on(8))
+    assert _known([monday], tuesday, again) == [_NEW, _SAVED]
+
+
+def test_all_the_purchases_debited_on_one_day_are_not_the_same_one() -> None:
+    """Une carte à débit différé : tous les achats du mois sont débités le dernier jour."""
+    saved = [operation(_on(3), "MARCHE", "-20.00", other_day=_on(31), reference="CARTE1")]
+    assert _known(saved, _found(17, "MARCHE", "-20.00", other_day=_on(31))) == [_NEW]
+    same = _found(17, "MARCHE", "-20.00", other_day=_on(31), reference="CARTE1")
+    assert _known(saved, same) == [_MAYBE]
+
+
+@pytest.mark.parametrize(
+    ("label", "amount", "known"),
+    [("CB MARCHE 24/12", "-162.30", _MAYBE), ("MARCHE", "-150.00", _CHANGED)],
+)
+def test_the_other_date_counts_for_a_question_too(label: str, amount: str, known: Known) -> None:
+    saved = [operation(_on(30), "MARCHE", "-162.30", key="1")]
+    line = _found(24, label, amount, other_day=_on(30))
+    assert match_operations(saved, [line]) == (Match(known, "1"),)
+    # À côté d'elle, une ligne du même montant est peut-être la bonne.
+    if known is _MAYBE:
+        beside = _found(22, "AUTRE", "-162.30", other_day=_on(28))
+        assert _known(saved, line, beside) == [_MAYBE, _MAYBE]
 
 
 # ─── Corrigée par la banque ───────────────────────────────────────────────────

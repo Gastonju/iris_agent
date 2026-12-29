@@ -593,6 +593,21 @@ def test_the_bank_read_after_a_statement_adds_nothing() -> None:
     assert done.accounts[0].bank_id == "compte-1"
 
 
+def test_a_purchase_debited_after_a_long_week_end_counts_once() -> None:
+    """La banque connectée ne donne que le débit, et son relevé les deux dates."""
+    debit = found(date(2026, 12, 28), "CARTE MARCHE", "-162.30")
+    bought = replace(debit, day=date(2026, 12, 21), other_day=debit.day)
+    file, bank = StatementPart("", "EUR", (bought,)), _part(debit)
+    after, _ = _read(_followed(), bank)
+    both = add_statement(after, statement(file), [_keep_all(file, "main")])
+    assert both.operations == after.operations
+    # Dans l'autre sens aussi : le livre retient les deux dates du relevé.
+    book = add_statement(_followed(), statement(file), [_keep_all(file, "main")])
+    assert [(line.day, line.other_day) for line in book.operations] == [(bought.day, debit.day)]
+    after, left = _read(book, bank)
+    assert (after.operations, left.parts) == (book.operations, ())
+
+
 def test_a_statement_that_brings_the_waiting_lines_leaves_nothing_to_check() -> None:
     after, left = _read(_followed(operation(_RENT.day, "LOYER", "-600")), _part(_RENT))  # type: ignore[arg-type]
     assert follow_bank.count_waiting(after, left) == (0, 1)

@@ -67,6 +67,8 @@ class Operation:
         amount: Montant exact, négatif quand l'argent sort.
         choice: Catégorie choisie par la personne pour cette seule ligne, `None` sinon.
         reference: Référence donnée par la banque, unique dans ce compte, vide sans elle.
+        other_day: Son autre date, si la banque en donne deux : l'achat, et le jour où elle l'a
+            débité. Une autre source ne donnera peut-être que celle-là.
     """
 
     key: str
@@ -76,3 +78,4 @@ class Operation:
     amount: Decimal = field(repr=False)
     choice: Category | None = None
     reference: str = field(default="", repr=False)
+    other_day: date | None = None

@@ -565,6 +565,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "Solde du compte": "Account balance",
     "Nom ou numéro du compte": "Account name or number",
     "Référence de la banque": "Bank reference",
+    "Autre date : achat ou débit": "Other date: purchase or posting",
     "Ne sert pas": "Not used",
     "Choisis au moins la colonne de la date, et celle du montant.": (
         "Choose at least the date column and the amount column."

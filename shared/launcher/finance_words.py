@@ -58,6 +58,7 @@ DAY, AMOUNT, DEBIT, CREDIT, DETAIL, IGNORED = (
 )
 ROLE_LABELS = {
     DAY: "Date",
+    "other_day": "Autre date : achat ou débit",
     "label": "Description",
     DETAIL: "Suite de la description",
     AMOUNT: "Montant",

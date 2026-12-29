@@ -424,6 +424,28 @@ def test_the_sign_the_day_and_the_label(api: EnableBanking, server: FakeBank) ->
     assert euros.operations[5].reference == "r-1"
 
 
+@pytest.mark.parametrize(
+    ("dates", "day", "other"),
+    [
+        ({"transaction_date": "2026-12-24"}, 28, 24),
+        ({"transaction_date": "2026-12-28"}, 28, None),
+        ({"transaction_date": "n'importe quoi"}, 28, None),
+        ({"transaction_date": "2026-12-24", "booking_date": None}, 24, None),
+        # La date de valeur ne dit rien de l'achat.
+        ({"value_date": "2026-12-31"}, 28, None),
+    ],
+)
+def test_the_day_of_the_purchase_is_kept_beside_the_one_of_the_debit(
+    api: EnableBanking, server: FakeBank, dates: dict[str, object], day: int, other: int | None
+) -> None:
+    server.answers[LINES] = {"transactions": [booked("2026-12-28", "CAFE", "-2.50", **dates)]}
+    (line,) = _only(api.read(ACCOUNT, None)).operations
+    assert (line.day, line.other_day) == (
+        date(2026, 12, day),
+        None if other is None else date(2026, 12, other),
+    )
+
+
 def test_an_empty_day_does_not_make_the_account_known_for_ever(
     api: EnableBanking, server: FakeBank
 ) -> None:
