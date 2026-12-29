@@ -143,6 +143,42 @@ def test_a_card_checked_for_nothing_spends_nothing() -> None:
     assert (report.income, report.spent, report.totals, report.unsorted) == (0, 0, (), 1)
 
 
+@pytest.mark.parametrize(
+    ("amounts", "income", "spent"),
+    [
+        (("-80", "80"), "0", "0"),
+        (("-80", "30"), "0", "50"),
+        # Rendu plus que payé : la différence est de l'argent reçu.
+        (("-80", "100"), "20", "0"),
+    ],
+)
+def test_a_refund_from_a_merchant_to_sort_is_deducted(
+    amounts: tuple[str, str], income: str, spent: str
+) -> None:
+    labels = ("CARTE 03/12 ZORGLUB SARL", "AVOIR CARTE 10/12 ZORGLUB SARL")
+    lines = [operation(TODAY, *line) for line in zip(labels, amounts, strict=True)]
+    report = _report(ledger(*lines))
+    assert (report.income, report.spent) == (Decimal(income), Decimal(spent))
+    assert report.totals == ((_total(Category.TO_SORT, spent),) if report.spent else ())
+    assert report.unsorted == 2
+
+
+def test_unknown_money_from_someone_else_is_received() -> None:
+    book = ledger(
+        operation(date(2026, 11, 28), "CARTE 28/11 ZORGLUB SARL", "-30"),
+        operation(date(2026, 12, 3), "AVOIR CARTE 03/12 ZORGLUB SARL", "30"),
+        operation(date(2026, 12, 4), "CARTE 04/12 QUINCAILLERIE BONVIS", "-80"),
+        operation(date(2026, 12, 5), "VIR DURAND ANNE", "80"),
+        # Deux libellés qui ne nomment personne ne se ressemblent pas.
+        operation(date(2026, 12, 6), "CARTE 06/12", "-9"),
+        operation(date(2026, 12, 7), "VIREMENT", "9"),
+    )
+    report = _report(book)
+    # 30 du mois d'avant + 80 + 9, puis 80 + 9.
+    assert (report.income, report.spent) == (Decimal(119), Decimal(89))
+    assert _report(book, month=_NOVEMBER).spent == Decimal(30)
+
+
 def test_a_negative_income_is_not_a_spending() -> None:
     # Un trop-perçu de salaire rendu : la personne l'a classé en revenu.
     book = ledger(

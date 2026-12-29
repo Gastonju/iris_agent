@@ -22,6 +22,7 @@ from modules.finance_tracker.entities.ledger import Budget, Ledger
 from modules.finance_tracker.entities.operation import Account, Operation, Period
 from modules.finance_tracker.entities.report import CategoryTotal, MonthReport, MonthTotal
 from modules.finance_tracker.use_cases.known_days import is_surely_missing
+from modules.finance_tracker.use_cases.name_merchant import merchant_of
 
 _MONTHS_IN_YEAR = 12
 _LONGEST_MONTH = 31
@@ -209,15 +210,21 @@ def _share_out(
     """Range chaque opération une seule fois : dans les revenus, ou dans une dépense."""
     income = Decimal(0)
     spent: defaultdict[Category, Decimal] = defaultdict(Decimal)
+    # Avant même d'être classé, un marchand qui rembourse ne donne pas un revenu.
+    unsorted: defaultdict[str, Decimal] = defaultdict(Decimal)
     for operation in operations:
         category = _category(operation, categories)
-        if category is Category.INTERNAL:
-            continue
-        is_unsorted_income = category is Category.TO_SORT and operation.amount >= 0
-        if category is Category.INCOME or is_unsorted_income:
+        if category is Category.TO_SORT:
+            unsorted[merchant_of(operation.label) or operation.key] += operation.amount
+        elif category is Category.INCOME:
             income += operation.amount
-        else:
+        elif category is not Category.INTERNAL:
             spent[category] -= operation.amount
+    for amount in unsorted.values():
+        if amount < 0:
+            spent[Category.TO_SORT] -= amount
+        else:
+            income += amount
     return income, dict(spent)
 
 
