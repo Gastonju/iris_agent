@@ -189,6 +189,8 @@ class StatementReview(QWidget):
             else tr("Rien n'est encore enregistré.")
         )
         self._column.addWidget(make_paragraph(note, theme.slate_600))
+        if self._statement.unread_pages:
+            self._column.addWidget(self._unread_pages())
         if self._statement.asks_day_order:
             self._column.addWidget(self._day_question())
         if self._statement.asks_if_card:
@@ -220,14 +222,30 @@ class StatementReview(QWidget):
 
     # ─── Comprendre le relevé ─────────────────────────────────────────────────
 
+    def _unread_pages(self) -> QWidget:
+        """Des pages sont des images : la personne regarde elle-même s'il y a des opérations."""
+        pages = self._statement.unread_pages
+        if len(pages) == 1:
+            title = tr("La page {pages} de ce fichier est une image : Iris ne l'a pas lue.")
+            text = tr("S'il y a des opérations dessus, elles manquent ici.")
+        else:
+            title = tr("Les pages {pages} de ce fichier sont des images : Iris ne les a pas lues.")
+            text = tr("S'il y a des opérations sur ces pages, elles manquent ici.")
+        advice = tr(
+            "Dans ce cas, télécharge ton relevé en CSV ou en Excel, si ta banque le propose."
+        )
+        title = title.format(pages=", ".join(str(page) for page in pages))
+        return self._question(title, f"{text} {advice}")
+
     def _question(self, title: str, text: str, *answers: QWidget) -> QWidget:
-        """Une question sans laquelle Iris lirait peut-être de travers tout le relevé."""
+        """Ce qu'il faut savoir ou demander avant tout le reste, avec les réponses possibles."""
         theme = self._theme
         card = Card(bg=theme.amber_surface, border=theme.amber_surface_border, shadow=False)
         layout = fill_card(card)
         layout.addWidget(make_paragraph(title, theme.slate_900, size=14, bold=True))
         layout.addWidget(make_paragraph(text, theme.slate_700))
-        layout.addWidget(line_up(*answers))
+        if answers:
+            layout.addWidget(line_up(*answers))
         return card
 
     def _day_question(self) -> QWidget:

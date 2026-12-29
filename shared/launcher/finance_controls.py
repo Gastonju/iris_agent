@@ -330,6 +330,11 @@ class BankStatementItem(Protocol):
         """Vrai si ce sont des achats. `None` tant que la personne ne l'a pas dit."""
         ...
 
+    @property
+    def unread_pages(self) -> Sequence[int]:
+        """Pages du PDF qui sont des images : il y manque peut-être des opérations."""
+        ...
+
 
 class BankControls(Protocol):
     """La connexion directe à une banque, pour qui a sa propre clé."""

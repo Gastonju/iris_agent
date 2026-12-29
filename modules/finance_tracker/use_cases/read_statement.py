@@ -74,6 +74,8 @@ class _Group:
     # Les périodes écrites autour du tableau.
     periods: list[tuple[date, date]] = field(default_factory=list)
     skipped: int = 0
+    # Faux si une page du relevé n'a pas pu être lue.
+    is_whole: bool = True
 
 
 def read_statement(
@@ -83,6 +85,7 @@ def read_statement(
     roles: Sequence[ColumnRole] | None = None,
     month_first: bool | None = None,
     is_card: bool | None = None,
+    unread_pages: tuple[int, ...] = (),
 ) -> BankStatement:
     """Lit un relevé.
 
@@ -95,6 +98,7 @@ def read_statement(
             dit l'inverse : sa réponse l'emporte.
         is_card: Vrai si elle a dit que les montants positifs sont des achats, faux si elle a dit
             que cet argent entre : sa réponse l'emporte.
+        unread_pages: Pages d'un PDF qui sont des images : `rows` n'a rien d'elles.
 
     Returns:
         Le relevé. Sans colonne s'il n'a pas de tableau, sans opération si ses colonnes n'ont pas
@@ -131,11 +135,18 @@ def read_statement(
         layout = replace(layout, is_card=is_card if is_kept else None)
     if is_card:
         read = [turn_around(*table) for table in read]
+    groups = _gather(read)
+    for group in groups.values():
+        group.is_whole = not unread_pages
     parts = tuple(
-        _part(key, group, today, are_fees_sure=roles is not None)
-        for key, group in _gather(read).items()
+        _part(key, group, today, are_fees_sure=roles is not None) for key, group in groups.items()
     )
-    return BankStatement(layout, _columns(main, found), parts, asks, asks_if_card, is_card)
+    if all(part.check is BalanceCheck.RIGHT for part in parts):
+        # Les soldes écrits le prouvent : aucune opération ne manque, l'image parle d'autre chose.
+        unread_pages = ()
+    return BankStatement(
+        layout, _columns(main, found), parts, asks, asks_if_card, is_card, unread_pages
+    )
 
 
 def _roles_of(table: Table) -> tuple[Roles, bool]:
@@ -260,17 +271,20 @@ def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> St
     lines = lines[::-1] if is_newest_first else lines
     days = [line.operation.day for line in lines if line.operation.day]
     opening, closing = _both_ends(group, days, is_newest_first)
-    arrival = verdict.closing
+    # Sans toutes les pages, le solde de la dernière ligne lue n'est peut-être pas le dernier.
+    arrival = verdict.closing if group.is_whole else None
     if arrival is None and closing is not None:
         arrival = closing.amount
     amounts = [_amount(line) for line in lines]
     whole = check_both_ends(amounts, opening.amount if opening else None, arrival)
-    if verdict.check is BalanceCheck.IMPOSSIBLE:
+    if verdict.check is BalanceCheck.IMPOSSIBLE or not group.is_whole:
         verdict = whole
     closing_day = max(days, default=None)
     if closing is not None and closing.day and closing.amount == verdict.closing:
         closing_day = closing.day
     first_day, last_day = _known_days(days, opening, closing, group.periods, today)
+    if not group.is_whole and verdict.check is not BalanceCheck.RIGHT:
+        first_day = last_day = None
     # Écrits à côté des opérations, les soldes ne disent rien de la première : on demande.
     proven = {LineDoubt.NO_SIGN} if whole.check is BalanceCheck.RIGHT else set()
     if verdict.check is BalanceCheck.RIGHT:

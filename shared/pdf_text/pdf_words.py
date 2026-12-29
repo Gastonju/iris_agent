@@ -6,12 +6,14 @@ Bloquant (environ une demi-seconde par page) : jamais sur le fil Qt.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from PySide6.QtPdf import QPdfDocument
 
+from shared.pdf_text.page_drawing import drawn_page
 from shared.pdf_text.pdf_file import PdfError, PdfProblem, load_pdf
 
 _LINE = re.compile(r"[^\r\n]+")
@@ -19,6 +21,12 @@ _WORD = re.compile(r"\S+")
 _HIDDEN = re.compile("[\x00-\x1f\ufffe\uffff]")
 # Le texte d'une page saute des signes que les positions comptent quand même.
 _MAX_SHIFT = 60
+# En dessous, la page est vide, ou c'est une image, peut-être numérotée.
+_FEWEST_SIGNS = 20
+# Part d'une page qui n'a pas la couleur du fond : un numéro ou un filet en couvrent moins.
+_SOMETHING_TO_SEE = 0.01
+# Pixels par point : assez pour voir s'il y a quelque chose, pas pour le lire.
+_SMALL = 0.5
 
 
 class TooManyPagesError(Exception):
@@ -107,3 +115,35 @@ def _place(
                 word = Word(clean, box.left(), box.top(), box.right(), box.bottom())
                 return word, shift, len(found.bounds())
     return None
+
+
+def pages_without_words(path: Path) -> tuple[int, ...]:
+    """Les pages où l'on voit quelque chose, mais dont aucun mot ne se lit : des images.
+
+    Args:
+        path: Le PDF.
+
+    Returns:
+        Leurs numéros, à partir de 1. Vide si le fichier ne s'ouvre pas.
+    """
+    document = QPdfDocument()
+    if load_pdf(document, path) is not QPdfDocument.Error.None_:
+        return ()
+    found = tuple(
+        page + 1
+        for page in range(document.pageCount())
+        if len("".join(document.getAllText(page).text().split())) < _FEWEST_SIGNS
+        and _shows_something(document, page)
+    )
+    document.close()
+    return found
+
+
+def _shows_something(document: QPdfDocument, page: int) -> bool:
+    image = drawn_page(document, page, _SMALL)
+    width, stride, pixels = image.width(), image.bytesPerLine(), bytes(image.constBits())
+    shades: Counter[int] = Counter()
+    for y in range(image.height()):
+        shades.update(pixels[y * stride : y * stride + width])
+    background = max(shades.values())
+    return shades.total() - background > _SOMETHING_TO_SEE * shades.total()

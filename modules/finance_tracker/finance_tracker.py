@@ -41,6 +41,7 @@ from modules.finance_tracker.use_cases.statement_cells import comparable
 from shared.app_settings import SettingsStore
 from shared.bookkeeping import BankLine, PartChoice, UnsortedMerchant
 from shared.module_status import ModuleStatus
+from shared.pdf_text.pdf_words import pages_without_words
 from shared.security.sealed_file import LockedFile
 from shared.table_cells import Cell
 from shared.table_file import FileProblem, TableFileError, read_table_file
@@ -71,6 +72,8 @@ class _Reading:
     """Un relevé en cours de vérification, et ce que la personne en a déjà dit."""
 
     rows: Sequence[Sequence[Cell]] = field(repr=False)
+    # Pages d'un PDF qui sont des images.
+    unread_pages: tuple[int, ...] = ()
     roles: tuple[ColumnRole, ...] | None = None
     month_first: bool | None = None
     is_card: bool | None = None
@@ -517,7 +520,7 @@ class FinanceTracker(QObject):
             return
         self._drop_file()
         today = self._today()
-        self._read(lambda: _Reading(read_table_file(path, today)))
+        self._read(lambda: _open_statement(path, today))
 
     def choose_columns(self, roles: Sequence[str]) -> None:
         """Relit le même relevé avec le rôle de chaque colonne choisi par la personne."""
@@ -718,7 +721,13 @@ class FinanceTracker(QObject):
         try:
             asked = prepare()
             read = read_statement(
-                asked.rows, today, layouts, asked.roles, asked.month_first, asked.is_card
+                asked.rows,
+                today,
+                layouts,
+                asked.roles,
+                asked.month_first,
+                asked.is_card,
+                asked.unread_pages,
             )
             found = (asked, read) if read.columns else FileProblem.NOTHING_FOUND
         except TableFileError as error:
@@ -738,6 +747,12 @@ class FinanceTracker(QObject):
         else:
             self._reading, self.statement = found
         self.changed.emit()
+
+
+def _open_statement(path: Path, today: date) -> _Reading:
+    rows = read_table_file(path, today)
+    is_pdf = path.suffix.lower() == ".pdf"
+    return _Reading(rows, pages_without_words(path) if is_pdf else ())
 
 
 def _in_thread(work: Callable[[], None]) -> None:

@@ -189,6 +189,8 @@ class BankStatement:
         asks_if_card: La moitié au moins des montants sont positifs, sans rien d'autre pour dire que
             cet argent entre : un livret, ou une carte dont les achats sont écrits ainsi.
         is_card: La réponse, donnée à l'instant ou la fois d'avant. `None` s'il faut la demander.
+        unread_pages: Pages du PDF qui sont des images : il y manque peut-être des opérations. Vide
+            aussi quand les soldes écrits prouvent que non.
         session: Connexion d'où viennent ces opérations, vide pour un fichier.
         read_at: Heure de cette lecture, en secondes depuis 1970, 0 s'il y manque un compte.
     """
@@ -199,6 +201,7 @@ class BankStatement:
     asks_day_order: bool = False
     asks_if_card: bool = False
     is_card: bool | None = None
+    unread_pages: tuple[int, ...] = ()
     session: str = field(default="", repr=False)
     read_at: int = 0
 

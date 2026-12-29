@@ -386,6 +386,21 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     # Relevé à vérifier : comprendre ses colonnes.
     "Rien n'est encore enregistré.": "Nothing is saved yet.",
+    "La page {pages} de ce fichier est une image : Iris ne l'a pas lue.": (
+        "Page {pages} of this file is a picture: Iris didn't read it."
+    ),
+    "Les pages {pages} de ce fichier sont des images : Iris ne les a pas lues.": (
+        "Pages {pages} of this file are pictures: Iris didn't read them."
+    ),
+    "S'il y a des opérations dessus, elles manquent ici.": (
+        "If there are transactions on it, they are missing here."
+    ),
+    "S'il y a des opérations sur ces pages, elles manquent ici.": (
+        "If there are transactions on these pages, they are missing here."
+    ),
+    "Dans ce cas, télécharge ton relevé en CSV ou en Excel, si ta banque le propose.": (
+        "In that case, download your statement as CSV or Excel, if your bank offers it."
+    ),
     "03/04, c'est le 3 avril ou le 4 mars ?": "Is 03/04 the 3rd of April or the 4th of March?",
     "Ton relevé ne le dit pas. Voici des dates qui y sont écrites : {dates}": (
         "Your statement doesn't say. Here are some dates written in it: {dates}"
