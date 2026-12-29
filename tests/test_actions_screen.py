@@ -2035,6 +2035,23 @@ def test_listening_redraws_only_its_own_corner(show: Show) -> None:
     assert _request(screen).toPlainText() == "Déjà tapé"
 
 
+def test_what_is_typed_cannot_be_sent_in_place_of_what_is_said(show: Show) -> None:
+    """Coloré, « Envoyer » prendrait le clic de « Terminer et envoyer »."""
+    voice = FakeVoice()
+    actions = FakeActions(voice=voice)
+    screen = show(actions)
+    _write(_request(screen), "Pour mon anniversaire")
+    for button, is_on in (("Parler", False), ("Annuler", True), ("Parler", False)):
+        _click(screen, button)
+        assert shown_button(screen, "Envoyer").isEnabled() is is_on
+    _write(_request(screen), "Pour mes vingt ans")
+    _click(screen, "Envoyer")
+    _click(screen, "Terminer et envoyer")
+    assert not shown_button(screen, "Envoyer").isEnabled() and actions.asked == []
+    voice.go(VoiceState.READY)
+    assert shown_button(screen, "Envoyer").isEnabled()
+
+
 _STOPPED = "Iris a arrêté d'écouter. Relis ta demande, puis envoie-la."
 
 

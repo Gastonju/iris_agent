@@ -424,6 +424,7 @@ class _RequestCard(Card):
                 self.start_writing()
             self._field.add(heard)
             self._say_under(self._to_read_again)
+        self._show_send()
 
     def _say_under(self, notice: QWidget) -> None:
         """Montre un avis sous le champ, et l'amène sous les yeux."""
@@ -485,9 +486,16 @@ class _RequestCard(Card):
         self._show_send()
 
     def _show_send(self) -> None:
-        """Allume « Envoyer » s'il y a de quoi : pendant l'écoute, c'est « Terminer » qui envoie."""
-        is_written = bool(self._field.toPlainText().strip())
-        self._send_button.setEnabled(is_written and not self._actions.is_thinking)
+        """Allume « Envoyer » s'il y a de quoi.
+
+        Jamais pendant l'écoute : coloré, il prendrait le clic de « Terminer et envoyer », et ce
+        qui vient d'être dit serait perdu.
+        """
+        is_written, voice = bool(self._field.toPlainText().strip()), self._actions.voice
+        is_busy = self._actions.is_thinking or (
+            voice is not None and voice.state in (VoiceState.LISTENING, VoiceState.WRITING)
+        )
+        self._send_button.setEnabled(is_written and not is_busy)
 
     def _build_below(self, answer: _Answer) -> QWidget:
         theme, box = self._theme, QWidget()
