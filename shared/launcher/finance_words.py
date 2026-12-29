@@ -194,8 +194,12 @@ BANK_PROBLEM_TEXTS = {
     "not_allowed": "Iris n'a pas ton accord pour passer par ce service.",
     "not_saved": "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.",
     "not_closed": (
-        "Iris ne lira plus cette banque, mais le service n'a pas confirmé la déconnexion. Tu peux "
-        "retirer ton accord sur le site de ta banque."
+        "Iris n'a pas pu finir la déconnexion : il réessaiera tout seul. Pour ne pas attendre, "
+        "retire aussi ton accord sur le site de ta banque."
+    ),
+    "no_key": (
+        "Iris n'a plus la clé qu'il faut pour déconnecter tes banques. Retire aussi ton accord sur "
+        "leur site."
     ),
     "unreadable": "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.",
 }

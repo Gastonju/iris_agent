@@ -115,6 +115,7 @@ class FakeFinance(QObject):
         self.known: dict[tuple[int, str], Sequence[str]] = {}
         self.last_saved = 0
         self.connection: FakeConnection | None = None
+        self.agreement: FakeConnection | None = None
         self.refuses = False
         self.asked: list[tuple[object, ...]] = []
 
@@ -402,7 +403,8 @@ class FakeConnection:
         self, finance: FakeFinance, *links: ConnectedBank, is_allowed: bool = True
     ) -> None:
         """Se branche sur le faux module, comme si ce PC avait une clé."""
-        finance.connection, self._finance = self, finance
+        finance.connection = finance.agreement = self
+        self._finance = finance
         self.links: Sequence[ConnectedBank] = links
         self.is_allowed = is_allowed
         self.step, self.country = "idle", ""

@@ -55,7 +55,12 @@ from shared.launcher.confirm_dialog import confirm
 from shared.launcher.email_coach_screen import build_email_coach_screen
 from shared.launcher.finance_controls import BankControls, FinanceControls
 from shared.launcher.finance_screen import FinanceScreen, build_due_card, finance_tile
-from shared.launcher.finance_words import BANK_AGREEMENT, BANK_TITLE, BANK_WITHDRAWAL
+from shared.launcher.finance_words import (
+    BANK_AGREEMENT,
+    BANK_PROBLEM_TEXTS,
+    BANK_TITLE,
+    BANK_WITHDRAWAL,
+)
 from shared.launcher.ideas_page import build_new_ideas_card, ideas_tile
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
@@ -118,6 +123,7 @@ from shared.launcher.widgets import (
     make_button,
     make_icon_badge,
     make_label,
+    make_paragraph,
     make_pill,
     make_status_pill,
     style_frame,
@@ -2496,9 +2502,11 @@ class HomeWindow(QMainWindow):
                     on_toggled=partial(self._on_module_toggled, self._portfolio),
                 )
             )
-        if self._finance is not None and self._finance.connection is not None:
-            connection = self._finance.connection
+        if self._finance is not None and self._finance.agreement is not None:
+            connection = self._finance.agreement
             is_on = connection.is_allowed
+            # Une fois l'accord retiré, il ne reste à dire qu'une déconnexion pas encore finie.
+            problem = None if is_on else connection.problem
             rows.append(
                 self._build_granted_consent_row(
                     theme,
@@ -2509,6 +2517,7 @@ class HomeWindow(QMainWindow):
                     meta=tr("Actif") if is_on else tr("Désactivé"),
                     checked=is_on,
                     on_toggled=partial(self._on_bank_consent_toggled, connection),
+                    warning=tr(BANK_PROBLEM_TEXTS[problem]) if problem else "",
                 )
             )
         return build_settings_section(theme, tr("Accordés"), rows)
@@ -2524,12 +2533,14 @@ class HomeWindow(QMainWindow):
         meta: str,
         checked: bool,
         on_toggled: Callable[[bool], None],
+        warning: str = "",
     ) -> QWidget:
         """Construit une ligne de consentement déjà accordé, révocable.
 
         Args:
             on_toggled: Appelé avec le nouvel état quand l'utilisateur
                 bascule l'interrupteur.
+            warning: Ce qui n'a pas marché, déjà traduit. Vide sinon.
         """
         row = QWidget()
         layout = QHBoxLayout(row)
@@ -2555,6 +2566,8 @@ class HomeWindow(QMainWindow):
         description_label.setWordWrap(True)
         text_block.addWidget(description_label)
         text_block.addWidget(make_label(meta, color=theme.slate_400, size=11))
+        if warning:
+            text_block.addWidget(make_paragraph(warning, theme.red, size=12))
         layout.addLayout(text_block, 1)
 
         control_block = QVBoxLayout()

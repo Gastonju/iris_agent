@@ -160,7 +160,7 @@ class BankConnection(QObject):
         # L'échange en cours : une réponse arrivée après « Annuler » est jetée.
         self._current: _Request | None = None
         # Vrai si l'accord a été retiré avant que le livre s'ouvre : ses banques sont à fermer.
-        self._is_leaving = False
+        self.is_leaving = False
         # À fermer aussi, mais pas encore écrites dans le livre, avec la fin de leur accord.
         self._unsaved: dict[str, date] = {}
         # La demande est partie, et le service n'a pas encore répondu.
@@ -174,7 +174,6 @@ class BankConnection(QObject):
         """Relit les banques connectées de temps en temps, tant que le module est allumé."""
         self._is_on = True
         self.close_left()
-        self._set_timer()
         if self.key is not None:
             QTimer.singleShot(_FIRST_LOOK_MS, self, self.refresh_due)
 
@@ -208,7 +207,7 @@ class BankConnection(QObject):
         if not allowed:
             self._leave()
             self._banks, self.problem = (), None
-            self._is_leaving = True
+            self.is_leaving = True
             self.close_left()
         self.changed.emit()
 
@@ -499,13 +498,7 @@ class BankConnection(QObject):
     @property
     def has_left(self) -> bool:
         """Vrai s'il reste une connexion à fermer."""
-        ledger = self._desk.ledger
-        return bool(
-            self._is_leaving
-            or self._unsaved
-            or ledger.to_close
-            or (ledger.links and not self.is_allowed)
-        )
+        return self.is_leaving or bool(self._unsaved or self._desk.ledger.to_close)
 
     def close_left(self) -> None:
         """Ferme les connexions dont la personne ne veut plus, dès que le livre est ouvert.
@@ -513,17 +506,23 @@ class BankConnection(QObject):
         Il les retient d'abord : si Iris se ferme avant la réponse du service, ce sera pour le
         lancement suivant.
         """
-        if self._desk.open_ledger():
+        was_asked, is_open = self.is_leaving or bool(self._unsaved), self._desk.open_ledger()
+        if is_open:
             self._note_leaving()
-        if self.key is None:
-            return
         left = {*(known.session for known in self._desk.ledger.to_close), *self._unsaved}
+        if self.key is None:
+            # Dit à qui vient de le demander, pas à chaque lancement.
+            if left and was_asked:
+                self.problem = BankProblem.NO_KEY
+                self.changed.emit()
+            return
         if sessions := left - self._closing:
             self._closing |= sessions
             self._run(lambda: self._close_apart(sessions))
-        elif self.problem is BankProblem.NOT_CLOSED and not (self._closing or self.has_left):
+        elif is_open and not left and self.problem in _OF_CLOSING:
             self.problem = None
             self.changed.emit()
+        self._set_timer()
 
     def note_locked(self) -> None:
         """Le livre ne s'ouvre pas : ce qui reste à fermer devra attendre."""
@@ -533,18 +532,15 @@ class BankConnection(QObject):
 
     def _note_leaving(self) -> None:
         """Écrit dans le livre les connexions à fermer, toutes si l'accord manque."""
-        leaving, was_asked = dict(self._unsaved), self._is_leaving or bool(self._unsaved)
-        if self._is_leaving or not self.is_allowed:
+        leaving = dict(self._unsaved)
+        if self.is_leaving or not self.is_allowed:
             leaving |= {link.session: link.until for link in self._desk.ledger.links}
-        self._is_leaving, self._unsaved = False, {}
-        if self.key is None:
-            # Dit à qui vient de le demander, pas à chaque lancement.
-            self.problem = BankProblem.NO_KEY if was_asked and leaving else self.problem
-        elif leaving:
-            self._forget(leaving)
-            if not self._desk.change_ledger(partial(follow_bank.leave, leaving=leaving)):
-                # La demande de fermeture part quand même.
-                self._unsaved = leaving
+        self.is_leaving = False
+        self._forget(leaving)
+        if not leaving or self._desk.change_ledger(partial(follow_bank.leave, leaving=leaving)):
+            leaving = {}
+        # Si le PC refuse, la demande de fermeture part quand même.
+        self._unsaved = leaving
 
     def _forget(self, sessions: Iterable[str]) -> None:
         for session in sessions:
@@ -574,15 +570,13 @@ class BankConnection(QObject):
 
     def _on_closed(self, asked: set[str], closed: set[str]) -> None:
         self._closing -= asked
-        for session in closed:
-            self._unsaved.pop(session, None)
         # Une fois l'accord fini, il n'y a plus rien à fermer.
         done = {*closed, *follow_bank.list_over(self._desk.ledger, self._now())}
-        if done:
-            self._desk.change_ledger(partial(follow_bank.remove_links, sessions=done))
+        if done and self._desk.change_ledger(partial(follow_bank.remove_links, sessions=done)):
+            self._unsaved = {key: day for key, day in self._unsaved.items() if key not in done}
         if self.has_left:
             self.problem = self.problem or BankProblem.NOT_CLOSED
-        elif self.problem is BankProblem.NOT_CLOSED:
+        elif self.problem in _OF_CLOSING:
             self.problem = None
         self._set_timer()
         self.changed.emit()

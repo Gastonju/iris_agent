@@ -419,10 +419,15 @@ FINANCE_TEXTS: dict[str, str] = {
     "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.": (
         "Your PC couldn't save. Try again in a moment."
     ),
-    "Iris ne lira plus cette banque, mais le service n'a pas confirmé la déconnexion. Tu peux "
-    "retirer ton accord sur le site de ta banque.": (
-        "Iris will no longer read this bank, but the service hasn't confirmed the disconnection. "
-        "You can withdraw your consent on your bank's website."
+    "Iris n'a pas pu finir la déconnexion : il réessaiera tout seul. Pour ne pas attendre, retire "
+    "aussi ton accord sur le site de ta banque.": (
+        "Iris couldn't finish disconnecting: it will try again by itself. If you'd rather not "
+        "wait, withdraw your consent on your bank's website too."
+    ),
+    "Iris n'a plus la clé qu'il faut pour déconnecter tes banques. Retire aussi ton accord sur "
+    "leur site.": (
+        "Iris no longer has the key it needs to disconnect your banks. Withdraw your consent on "
+        "their websites too."
     ),
     "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.": (
         "Iris didn't understand the answer. Try again later, or import a statement."

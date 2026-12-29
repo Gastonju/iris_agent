@@ -4,6 +4,8 @@
 IA niveau 2 de Focus Guard est active tant qu'elle n'a pas été refusée (voir
 `ENABLED_BY_DEFAULT`) ; il faut aussi la clé API dans le trousseau.
 
+Révoquer `bank_connection` déconnecte aussi les banques, mais plus tard : Iris s'en charge.
+
 Usage :
     python scripts/grant_consent.py cloud_activity_classification --grant
     python scripts/grant_consent.py cloud_activity_classification --revoke
@@ -42,6 +44,8 @@ def main() -> None:
     manager.set_consent(feature, granted=args.grant)
     state = "accordé" if args.grant else "révoqué"
     print(f"Consentement '{feature.value}' {state}.")
+    if feature is ConsentFeature.BANK_CONNECTION and args.revoke:
+        print("Iris déconnectera tes banques dès qu'il ouvrira tes comptes.")
 
 
 if __name__ == "__main__":

@@ -439,6 +439,11 @@ class FinanceControls(ModuleControls, Protocol):
         """La connexion directe, `None` si ce PC n'a pas de clé : rien ne s'en montre alors."""
         ...
 
+    @property
+    def agreement(self) -> BankControls | None:
+        """La même, pour l'accord seulement : tant qu'il est donné, il se retire, même sans clé."""
+        ...
+
     # ─── Ce qu'il sait ────────────────────────────────────────────────────────
 
     @property

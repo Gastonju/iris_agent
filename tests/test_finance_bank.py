@@ -8,7 +8,12 @@ from decimal import Decimal
 
 import pytest
 
-from modules.finance_tracker.entities.bank_link import BankLink, BankProblem, ShownLine
+from modules.finance_tracker.entities.bank_link import (
+    BankLink,
+    BankProblem,
+    BankToClose,
+    ShownLine,
+)
 from modules.finance_tracker.entities.bank_statement import (
     BankStatement,
     FoundOperation,
@@ -595,6 +600,7 @@ def test_renewing_an_agreement_continues_where_it_was() -> None:
     renewed = replace(_LINK, session="session-2", until=date(2027, 12, 1))
     book = follow_bank.add_link(replace(_followed(), links=(before,)), renewed)
     assert book.links == (replace(before, session="session-2", until=date(2027, 12, 1)),)
+    assert book.to_close == (BankToClose("session-1", _LINK.until),)
     other = replace(_LINK, session="session-3", bank="Épargne du Port")
     assert len(follow_bank.add_link(book, other).links) == 2
 
@@ -604,3 +610,17 @@ def test_disconnecting_keeps_the_accounts() -> None:
     book = _followed(operation(date(2026, 12, 21), "GARDEE", "-2"), refused=(refused,))
     left = follow_bank.remove_links(book, ["session-1"])
     assert left == replace(book, links=())
+
+
+def test_a_bank_left_is_kept_aside_until_it_is_closed() -> None:
+    other = replace(_LINK, session="session-2", bank="Épargne du Port")
+    book = replace(_followed(), links=(_LINK, other))
+    left = follow_bank.leave(book, {"session-1": _LINK.until})
+    assert left == replace(book, links=(other,), to_close=(BankToClose("session-1", _LINK.until),))
+    # Demandé deux fois, elle n'y est qu'une.
+    assert follow_bank.leave(left, {"session-1": _LINK.until}) == left
+    # Son accord finit le 27 juin 2027 : jusqu'au soir, elle peut encore être lue.
+    last = _NOW + 180 * 24 * _HOUR
+    assert follow_bank.list_over(left, last) == []
+    assert follow_bank.list_over(left, last + 24 * _HOUR) == ["session-1"]
+    assert follow_bank.remove_links(left, ["session-1"]) == replace(book, links=(other,))

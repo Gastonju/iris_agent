@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
@@ -13,15 +14,20 @@ import httpx
 import pytest
 from PySide6.QtCore import QCoreApplication
 
+from modules.finance_tracker.adapters.bank_key import BankKey
 from modules.finance_tracker.adapters.enable_banking import EnableBanking
 from modules.finance_tracker.bank_connection import BankAccess, BankConnection
 from modules.finance_tracker.entities.bank_link import BankProblem
 from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.finance_tracker import FinanceTracker
+from scripts import grant_consent
 from shared.bookkeeping import PartChoice
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.launcher.finance_words import BANK_PROBLEM_TEXTS, BANK_TITLE
+from shared.launcher.home_window import SCREEN_CONSENTS, HomeWindow
+from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
 from tests._fake_bank import (
     NOW,
@@ -37,6 +43,8 @@ from tests._fake_bank import (
 )
 from tests._finance import operation
 from tests._finance_desk import Desk, keep_new
+from tests._finance_screen import settle
+from tests._portfolio import shown_text
 
 pytestmark = pytest.mark.usefixtures("qt_app")
 
@@ -70,12 +78,17 @@ class _Site:
         self.bank, self.now, self.opened = FakeBank(), NOW, []  # type: ignore[var-annotated]
         self.bank.answers[_LINES] = {"transactions": _MONTH, "continuation_key": None}
         self.bank.answers[_BALANCES] = {"balances": [balance("CLBD", "2894.80", "2026-12-28")]}
-        self.consents = ConsentManager(SqliteConsentRepository(folder / "accords.db"))
+        self.kept_consents = SqliteConsentRepository(folder / "accords.db")
+        self.consents = ConsentManager(self.kept_consents)
         client = self.bank.client()
         access = BankAccess(
-            bank_key, self.consents, lambda: client, self.opened.append, lambda: self.now
+            self._key, self.consents, lambda: client, self.opened.append, lambda: self.now
         )
-        self.desk = Desk(folder, access)
+        self.desk, self.has_key = Desk(folder, access), True
+
+    def _key(self) -> BankKey | None:
+        """Dans le même trousseau que celle du livre : muet, il ne donne ni l'une ni l'autre."""
+        return bank_key() if self.has_key and self.desk.vault.is_answering else None
 
     def go(self) -> None:
         self.desk.later.go()
@@ -1125,11 +1138,18 @@ def test_an_agreement_given_again_too_soon_does_not_keep_the_old_banks(site: _Si
 
 @pytest.mark.parametrize("is_on", [True, False], ids=["allumé", "éteint"])
 def test_an_agreement_revoked_by_the_script_closes_the_banks_at_the_next_start(
-    site: _Site, is_on: bool
+    site: _Site,
+    is_on: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     finance, _ = site.connect()
     finance.set_enabled(is_on)
-    site.consents.set_consent(ConsentFeature.BANK_CONNECTION, granted=False)
+    monkeypatch.setattr(grant_consent, "SqliteConsentRepository", lambda: site.kept_consents)
+    monkeypatch.setattr(sys, "argv", ["grant_consent.py", "bank_connection", "--revoke"])
+    grant_consent.main()
+    assert "Iris déconnectera tes banques" in capsys.readouterr().out
+    assert site.bank.asked == []
     finance = site.desk.open()
     assert site.bank.names() == [_CLOSE_SESSION]
     assert (site.desk.file.load().links, len(finance.accounts)) == ((), int(is_on))
@@ -1188,6 +1208,74 @@ def test_a_bank_that_stays_open_is_closed_later_with_the_module_off(site: _Site)
     assert not finance._retry.isActive()
 
 
+def test_an_agreement_can_be_taken_back_without_the_key(site: _Site) -> None:
+    site.connect()
+    site.has_key = False
+    finance = site.desk.open()
+    agreement = finance.agreement
+    # Sans clé, rien ne se voit, sauf l'accord déjà donné.
+    assert finance.connection is None and agreement is not None
+    agreement.set_allowed(False)
+    site.go()
+    assert (site.bank.asked, agreement.problem) == ([], BankProblem.NO_KEY)
+    assert finance.agreement is agreement
+    assert site.desk.open().agreement is None
+    # La clé revenue, la banque se ferme, même si l'accord a été redonné entre-temps.
+    site.has_key = True
+    site.consents.set_consent(ConsentFeature.BANK_CONNECTION, granted=True)
+    _, connection = site.open()
+    assert (site.bank.names(), connection.links) == ([_CLOSE_SESSION], ())
+    assert connection.problem is None
+
+
+@pytest.mark.parametrize(
+    ("has_key", "problem"), [(True, "not_closed"), (False, "no_key")], ids=["panne", "sans clé"]
+)
+def test_the_consents_page_follows_the_disconnection_to_its_end(
+    site: _Site, has_key: bool, problem: str
+) -> None:
+    """La vraie page, module éteint : c'est là que la personne retire son accord."""
+    finance, _ = site.connect()
+    finance.set_enabled(False)
+    site.has_key = has_key
+    site.bank.answers[_CLOSE_SESSION] = refusal(500)
+    finance = site.desk.open()
+    window = HomeWindow(finance=finance)
+    window._navigate(SCREEN_CONSENTS)
+    finance.changed.connect(window.schedule_refresh)
+    settle()
+    switches = [found for found in window.findChildren(ToggleSwitch) if found.isVisibleTo(window)]
+    assert BANK_TITLE in shown_text(window) and switches[-1].isChecked()
+    switches[-1].toggled.emit(False)
+    site.go()
+    settle()
+    assert BANK_TITLE in shown_text(window) and BANK_PROBLEM_TEXTS[problem] in shown_text(window)
+    if has_key:
+        assert finance.agreement is not None
+        site.bank.answers[_CLOSE_SESSION] = {"message": "OK"}
+        finance.agreement.refresh_due()
+        site.go()
+        settle()
+        assert BANK_PROBLEM_TEXTS[problem] not in shown_text(window)
+        assert (site.bank.names(), finance.accounts) == ([_CLOSE_SESSION] * 2, ())
+
+
+def test_erasing_everything_without_the_key_still_closes_the_banks_later(site: _Site) -> None:
+    site.connect()
+    site.has_key = False
+    finance = site.desk.open()
+    assert finance.erase_all()
+    assert (finance.accounts, finance.ledger.links) == ((), ())
+    assert finance.agreement is not None and finance.agreement.problem == BankProblem.NO_KEY
+    # La clé revient pendant qu'Iris tourne : il la relit en rallumant le module.
+    site.has_key = True
+    finance.set_enabled(False)
+    finance.set_enabled(True)
+    site.go()
+    assert (site.bank.names(), finance.ledger) == ([_CLOSE_SESSION], Ledger())
+    assert finance.connection is not None and finance.connection.problem is None
+
+
 def test_quitting_right_after_disconnecting_loses_nothing(site: _Site) -> None:
     _, connection = site.connect()
     connection.disconnect_from(SESSION)
@@ -1208,6 +1296,17 @@ def test_a_bank_is_no_longer_closed_once_its_agreement_is_over(site: _Site) -> N
     assert (len(site.bank.asked), connection.problem) == (2, None)
     site.look(connection, times=3)
     assert len(site.bank.asked) == 2
+
+
+def test_a_bank_whose_agreement_seems_over_is_closed_all_the_same(site: _Site) -> None:
+    """Sans date donnée par la banque, la fin de l'accord n'est qu'une supposition."""
+    opened = {"session_id": SESSION, "accounts": [account()]}
+    site.bank.answers["POST /sessions"] = opened
+    _, connection = site.connect()
+    site.later(hours=48)
+    connection.disconnect_from(SESSION)
+    site.go()
+    assert site.bank.names() == [_CLOSE_SESSION]
 
 
 def test_switching_off_while_a_bank_is_closing_forgets_nothing(site: _Site) -> None:

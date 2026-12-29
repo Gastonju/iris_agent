@@ -658,10 +658,10 @@ class FinanceTracker(QObject):
     def agreement(self) -> BankConnection | None:
         """La même, pour l'accord seulement : tant qu'il est donné, il peut se retirer.
 
-        Même si la clé n'a pas été lue. Une fois retiré, tant qu'il reste une banque à fermer.
+        Même si la clé n'a pas été lue. Une fois retiré, tant qu'il y a quelque chose à en dire.
         """
         bank = self._bank
-        is_shown = bank.key is not None or bank.is_allowed or bank.has_left or bank.problem
+        is_shown = bank.key is not None or bank.is_allowed or bank.is_leaving or bank.problem
         return bank if is_shown else None
 
     @property

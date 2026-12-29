@@ -530,6 +530,32 @@ class TestConsents:
     def test_it_is_only_there_with_a_key(self) -> None:
         assert BANK_TITLE not in shown_text(self._page(two_months()))
 
+    def test_an_agreement_already_given_is_withdrawn_even_without_a_key(self) -> None:
+        finance = two_months()
+        FakeConnection(finance)
+        finance.connection = None
+        window = self._page(finance)
+        assert BANK_TITLE in shown_text(window)
+        _switches(window)[-1].toggled.emit(False)
+        assert finance.asked == [("set_allowed", False)]
+
+    @pytest.mark.parametrize("problem", ["not_closed", "no_key"])
+    def test_a_disconnection_left_to_finish_is_said_where_it_was_asked(self, problem: str) -> None:
+        finance = two_months()
+        connection = FakeConnection(finance)
+        window = self._page(finance)
+        finance.changed.connect(window.schedule_refresh)
+        # Ce qui a empêché de se connecter ne regarde pas l'accord.
+        connection.answer(problem="wrong_address")
+        settle()
+        assert BANK_PROBLEM_TEXTS["wrong_address"] not in shown_text(window)
+        connection.answer(problem=problem, is_allowed=False)
+        settle()
+        assert BANK_PROBLEM_TEXTS[problem] in shown_text(window)
+        connection.answer(problem=None)
+        settle()
+        assert BANK_PROBLEM_TEXTS[problem] not in shown_text(window)
+
     def test_it_is_given_and_withdrawn(self) -> None:
         finance = two_months()
         FakeConnection(finance, is_allowed=False)
