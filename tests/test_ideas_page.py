@@ -152,7 +152,11 @@ class TestIdeaCard:
     def test_the_bars_of_the_three_figures_stay_side_by_side(self, make: Make) -> None:
         """Seule la chute a une ligne de plus : elle ne doit pas décaler ses barres."""
         page = _page(make())
-        page.resize(1_180, 900)
+        for label in page.findChildren(QLabel):
+            # Sans police installée, un texte n'a aucune hauteur, et rien ne pourrait se décaler.
+            label.setMinimumHeight(20)
+        # Plus haute que son contenu, pour ne rien tasser.
+        page.resize(1_180, 4_000)
         page.grab()
         tops = [
             label.mapTo(page, QPoint()).y()
@@ -254,6 +258,7 @@ class TestWholeList:
         for changes in ({"ideas": ()}, old, stopped):
             said = shown_text(_page(make(**({"ideas": self._EIGHT, "bets": 1.6} | changes))))
             assert "sans marge en nette baisse" not in said and "l'équivalent de" not in said
+        assert make(received=False).bets is None
 
     def test_companies_that_move_together_are_not_as_many_bets(self, make: Make) -> None:
         # Sans argument précis contre elle, la neuvième est suivie, mais pas montrée.

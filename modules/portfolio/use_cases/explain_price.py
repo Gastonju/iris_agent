@@ -144,8 +144,8 @@ def share_growth(statement: Statement, history: StatementHistory) -> float | Non
 def next_report(history: StatementHistory, today: date, *, is_sure: bool = False) -> date | None:
     """Jour vers lequel les prochains comptes devraient sortir, d'après le délai habituel.
 
-    Un rapport annuel sort un mois plus tard, après sa fin, qu'un trimestriel : le délai qui compte
-    est celui des derniers comptes de même sorte.
+    Un rapport annuel met environ un mois de plus à sortir qu'un rapport trimestriel : le délai qui
+    compte est celui des derniers comptes de même sorte.
 
     Args:
         history: Relevés de la société.
