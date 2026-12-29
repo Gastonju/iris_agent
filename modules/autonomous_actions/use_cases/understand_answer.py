@@ -124,7 +124,7 @@ def read_answer(
     returned: dict[int, Action | None] = {}
     added: list[Action] = []
     for row in rows:
-        place, sent = _place(row.get("draft"), drafts), dict[str, object]()
+        place = _place(row.get("draft"), drafts)
         if place is None or place in returned:
             added.append(card := read(row))
         elif _type_of(row) == card_type(drafts[place]):
@@ -138,7 +138,7 @@ def read_answer(
                 # « Plutôt à 18 h » : la même chose à faire, qui a maintenant une heure.
                 row = {**draft_row(drafts[place], words), **_said(row)}
             added.append(card := read(row))
-        is_partial |= _loses_something(row, sent, card, today)
+        is_partial |= _loses_something(_said(row), card, today)
     # Rendu et annulé à la fois : dans le doute, il reste.
     kept = tuple(
         returned.get(place, None if place in dropped else draft)
@@ -173,18 +173,14 @@ def _is_noted_by_itself(card: Action, bookings: Iterable[Booking]) -> bool:
     )
 
 
-def _loses_something(
-    row: Mapping[str, Any], sent: Mapping[str, object], card: Action, today: date
-) -> bool:
+def _loses_something(said: Mapping[str, Any], card: Action, today: date) -> bool:
     """L'IA a écrit quelque chose qui ne se lit pas, et que la fiche ne redemandera pas.
 
     Args:
-        row: Ce que l'IA a écrit.
-        sent: Ce qu'elle avait reçu de cette fiche. Le recopier n'est pas une erreur.
+        said: Ce que l'IA a écrit (voir `_said`).
         card: Ce qu'Iris en a fait.
         today: Le jour de la demande.
     """
-    said = {name: value for name, value in _said(row).items() if value != sent.get(name)}
     minutes = said.get("minutes")
     if isinstance(card, NewEvent) and type(minutes) is int and minutes > _DAY_MIN:
         # « Du 9 au 16 » : l'évènement n'occupe que le premier jour.

@@ -885,11 +885,14 @@ def test_a_page_keeps_its_capital_letters() -> None:
 
 @pytest.mark.parametrize(
     ("what", "wish"),
-    [("en terrasse, chaise haute", "en terrasse, chaise haute"), ("Une table", ""), ("resto", "")],
+    [
+        ("en terrasse, chaise haute", "en terrasse, chaise haute"),
+        *(("Une table", ""), ("resto", ""), ("chez ada", "")),
+    ],
 )
 def test_a_table_can_have_a_wish(what: str, wish: str) -> None:
     """Le nom du restaurant est dans `place`, et « une table » n'est pas un souhait."""
-    assert _only(_card("table", what=what)).what == wish
+    assert _only(_card("table", what=what, place="Chez Ada")).what == wish
 
 
 @pytest.mark.parametrize(
@@ -922,6 +925,14 @@ def test_a_thing_to_do_at_a_given_hour_is_an_appointment() -> None:
     assert _corrected({**_echo(1, noted), "time": "15:30"}, noted).title == "Maths (15:30)"
 
 
+def test_a_thing_to_do_that_gets_an_hour_keeps_the_rest() -> None:
+    """« Plutôt à 18 h » : l'IA n'écrit parfois que l'heure."""
+    call = NewTask("Appeler le plombier", due=date(2026, 12, 30))
+    later = _read(FakeAi(_card("event", draft=1, time="18:00")), "plutôt à 18 h", [call])
+    timed = NewEvent("Appeler le plombier", day=date(2026, 12, 30), time=time(18))
+    assert later == Reading((None,), (timed,))
+
+
 @pytest.mark.parametrize(
     ("event", "is_kept"),
     [
@@ -943,6 +954,13 @@ def test_a_booking_is_not_noted_twice(event: dict[str, Any], is_kept: bool) -> N
         assert [type(action) for action in added].count(NewEvent) == is_kept
         assert [type(action) for action in added].count(Booking) == 1
     assert bool(_read(FakeAi(noted), "mets-le dans mon agenda", [TABLE]).added) is is_kept
+
+
+def test_a_whole_day_is_not_a_booking_that_lacks_its_hour() -> None:
+    """« L'anniversaire d'Ada », et une table chez Ada dont l'heure manque encore."""
+    table = _card("table", place="Ada", day="2027-01-01")
+    birthday = _card("event", what="Anniversaire d'Ada", day="2027-01-01")
+    assert len(_read(FakeAi(table, birthday)).added) == 2
 
 
 def test_a_film_is_not_noted_twice() -> None:
@@ -993,11 +1011,23 @@ def test_iris_says_nothing_when_everything_was_read(card: dict[str, Any]) -> Non
 
 
 def test_a_correction_iris_cannot_read_is_said() -> None:
-    """Le brouillon, lui, revient parfois avec ce que la personne y a laissé de travers."""
+    """Le rendez-vous de 9 h durerait toute la journée."""
     evening = _read(FakeAi({**_echo(1, DENTIST), "time": "soir"}), "plutôt le soir", [DENTIST])
     assert evening == Reading((replace(DENTIST, time=None),), is_partial=True)
-    old = NewTask("Lire", due=date(2020, 1, 1))
-    assert _read(FakeAi(_echo(1, old)), "merci", [old]) == Reading((old,))
+
+
+@pytest.mark.parametrize(
+    "left",
+    [
+        NewTask("Lire", due=date(2020, 1, 1)),
+        replace(DENTIST, day=date(2020, 1, 1)),
+        replace(TABLE, day=date(2020, 1, 1), people=60),
+        replace(TABLE, people=0),
+    ],
+)
+def test_what_the_person_left_wrong_is_not_a_misreading(left: Action) -> None:
+    """L'IA recopie la fiche, qui redemande déjà ce qui ne va pas."""
+    assert _read(FakeAi(_echo(1, left)), "merci", [left]) == Reading((left,))
 
 
 @pytest.mark.parametrize("broken", [None, "abc", 3, [], {}, _card("voyage"), {"type": ["table"]}])

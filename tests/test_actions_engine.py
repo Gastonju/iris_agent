@@ -213,7 +213,12 @@ def test_iris_says_when_something_may_be_missing(make_bench: MakeBench, answer: 
     bench.ask()
     assert bench.actions.is_partly_read and not bench.actions.is_not_understood
     assert heard == [PARTLY_READ]
-    bench.ask()
+    # Dès la demande suivante : si elle échoue, l'écran ne parle que d'elle.
+    bench.ai.hold()
+    bench.actions.ask("la suivante")
+    assert not bench.actions.is_partly_read
+    bench.ai.may_answer.set()
+    let_ai_finish()
     assert not bench.actions.is_partly_read
 
 
@@ -758,6 +763,12 @@ NEW = Message("Thomas", "Salut")
             replace(NEW, recipient="Thomas Petit"),
             (THOMAS, Contact("Thomas Petit", "+33600000000")),
             replace(NEW, recipient="Thomas Petit", phone="+33600000000", way=Way.WHATSAPP),
+        ),
+        # « Thomas », dans le carnet, peut en être un autre.
+        (
+            replace(NEW, recipient="Thomas Petit"),
+            (Contact("Thomas", "+33600000000"),),
+            replace(NEW, recipient="Thomas Petit"),
         ),
         # Ni un nom de famille seul, ni un morceau de prénom, ni personne.
         (replace(NEW, recipient="Durand"), (THOMAS,), replace(NEW, recipient="Durand")),
