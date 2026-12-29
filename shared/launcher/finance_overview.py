@@ -338,8 +338,8 @@ class OverviewPage(FinancePage):
         undo.clicked.connect(self._undo)
         note = counted(
             count,
-            "Tu peux la retirer tant qu'Iris reste ouvert.",
-            "Tu peux les retirer tant qu'Iris reste ouvert.",
+            "Tu peux encore la retirer.",
+            "Tu peux encore les retirer.",
         )
         card, _layout = make_chart_card(self._theme, title, note=note, action=undo)
         return card

@@ -155,12 +155,8 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "{n} opération ajoutée": "{n} transaction added",
     "{n} opérations ajoutées": "{n} transactions added",
-    "Tu peux la retirer tant qu'Iris reste ouvert.": (
-        "You can remove it as long as Iris stays open."
-    ),
-    "Tu peux les retirer tant qu'Iris reste ouvert.": (
-        "You can remove them as long as Iris stays open."
-    ),
+    "Tu peux encore la retirer.": "You can still remove it.",
+    "Tu peux encore les retirer.": "You can still remove them.",
     "Retirer ces opérations ?": "Remove these transactions?",
     "Iris retirera tout ce que ton dernier relevé a ajouté. Ce que tu avais avant ne change pas.": (
         "Iris will remove everything your last statement added. What you had before doesn't change."
@@ -307,8 +303,8 @@ FINANCE_TEXTS: dict[str, str] = {
         "If you moved money between this account and another one, the other half of the transfer "
         "may then count as spending or as money received."
     ),
-    "Il ne le lira plus dans ta banque, sauf si tu choisis « Renouveler ».": (
-        "It won't read it from your bank any more, unless you choose “Renew”."
+    "Il ne le lira plus dans ta banque, sauf si tu connectes à nouveau cette banque.": (
+        "It won't read it from your bank any more, unless you connect this bank again."
     ),
     "Rien ne change dans ta banque.": "Nothing changes at your bank.",
     "Tout effacer": "Erase everything",
@@ -520,13 +516,13 @@ FINANCE_TEXTS: dict[str, str] = {
         "Your statement doesn't say. Here are some dates written in it: {dates}"
     ),
     "Le 3 avril": "3 April",
-    "Ces montants positifs : de l'argent reçu, ou des achats ?": (
-        "These positive amounts: money received, or purchases?"
+    "Les montants positifs de ce relevé : de l'argent reçu, ou des achats ?": (
+        "The positive amounts on this statement: money received, or purchases?"
     ),
-    "Sur certains relevés de carte, un achat est écrit sans signe moins. Voici des montants "
-    "positifs du tien : {lines}": (
-        "On some card statements, a purchase is written without a minus sign. Here are some "
-        "positive amounts from yours: {lines}"
+    "Sur certains relevés de carte, un achat est écrit sans signe moins. Voici des lignes du tien "
+    ": {lines}": (
+        "On some card statements, a purchase is written without a minus sign. Here are some lines "
+        "from yours: {lines}"
     ),
     "De l'argent reçu": "Money received",
     "Des achats": "Purchases",
@@ -755,6 +751,10 @@ FINANCE_TEXTS: dict[str, str] = {
     "Aucune opération à enregistrer.": "No transaction to save.",
     "Tu as déjà tout ce relevé : rien à ajouter.": (
         "You already have this whole statement: nothing to add."
+    ),
+    "Rien de nouveau dans ce relevé.": "Nothing new in this statement.",
+    "Iris retient les lignes que tu ne gardes pas, pour ne plus te les proposer.": (
+        "Iris remembers the lines you don't keep, so that it doesn't offer them again."
     ),
     "Enregistrer {n} opération": "Save {n} transaction",
     "Enregistrer {n} opérations": "Save {n} transactions",

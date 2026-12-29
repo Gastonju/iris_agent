@@ -545,6 +545,18 @@ def test_a_small_file_that_unfolds_into_millions_of_cells_is_refused(
     assert caught.value.problem is problem
 
 
+def test_parts_that_never_close_are_counted_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chacune reste en mémoire : attendre la fin du fichier la remplirait."""
+    monkeypatch.setattr(table_file, "_MOST_PARTS_OF_A_ROW", 10)
+    with pytest.raises(TableFileError) as caught:
+        read_table_file(_workbook(tmp_path / "piege.xlsx", "<row>" + "<c>" * 20))
+    assert caught.value.problem is FileProblem.UNREADABLE
+    # Refusé avant la fin, et non parce que la fin manque.
+    assert type(caught.value.__cause__) is ValueError
+
+
 def test_a_size_that_lies_does_not_fill_the_memory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -688,6 +700,10 @@ def test_a_file_too_long_to_be_read_in_full_is_refused(
         ("programme.exe", b"MZ", FileProblem.UNSUPPORTED),
         ("releve.xlsx", b"pas un classeur", FileProblem.UNREADABLE),
         ("releve.pdf", b"pas un pdf", FileProblem.UNREADABLE),
+        # Une page web, sous le nom d'un vieux classeur : un tableur la réenregistre.
+        ("page.xls", b"\r\n <html><td>24/12/2026</td></html>", FileProblem.UNSUPPORTED),
+        ("page.xls", "\ufeff<?xml version='1.0'?>".encode(), FileProblem.UNSUPPORTED),
+        ("page.xls", "\ufeff<table>".encode("utf-16-le"), FileProblem.UNSUPPORTED),
     ],
 )
 def test_other_files_say_why(
@@ -717,14 +733,25 @@ def test_the_name_of_an_old_workbook_hides_other_files(tmp_path: Path) -> None:
         ("cp1252", "cp1252", "Libellé;Débit"),
         # Un Mac ou Linux ne dit rien du pays.
         ("utf-8", "cp1252", "Libellé;Débit"),
+        ("US-ASCII", "cp1252", "Libellé;Débit"),
+        ("ANSI_X3.4-1968", "cp1252", "Libellé;Débit"),
     ],
 )
-def test_the_accents_of_a_file_are_those_of_the_country(
+def test_the_accents_of_a_bank_are_those_of_the_country(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, usual: str, encoding: str, text: str
 ) -> None:
     monkeypatch.setattr(table_file.locale, "getencoding", lambda: usual)
     (tmp_path / "releve.csv").write_bytes(f"{text}\n1;2\n".encode(encoding))
-    assert read_table_file(tmp_path / "releve.csv")[0] == text.split(";")
+    assert read_table_file(tmp_path / "releve.csv", _TODAY)[0] == text.split(";")
+
+
+@pytest.mark.parametrize("usual", ["cp1250", "cp1253", "cp932"])
+def test_a_broker_is_often_from_another_country(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, usual: str
+) -> None:
+    monkeypatch.setattr(table_file.locale, "getencoding", lambda: usual)
+    (tmp_path / "releve.csv").write_bytes("Libellé;Quantité\n1;2\n".encode("cp1252"))
+    assert read_table_file(tmp_path / "releve.csv")[0] == ["Libellé", "Quantité"]
 
 
 def test_a_missing_or_huge_file_says_why(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

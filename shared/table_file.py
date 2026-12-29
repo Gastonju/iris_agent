@@ -7,6 +7,7 @@ fichier trop long est refusé en entier : sans ses dernières lignes, des opéra
 
 from __future__ import annotations
 
+import codecs
 import csv
 import io
 import locale
@@ -40,6 +41,8 @@ _DELIMITERS = (";", "\t", ",", "|")
 _ROWS_SEEN = 300
 _LONGEST_DAY = 40
 _OTHER_CELLS = re.compile(r"[;\t|]")
+# Les accents d'Europe de l'Ouest et d'Amérique, sur un PC.
+_WESTERN = "cp1252"
 
 
 def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
@@ -49,7 +52,8 @@ def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
         path: Fichier choisi par la personne.
         today: Pour un relevé de compte, la date du jour : les colonnes d'un PDF sont retrouvées, et
             ses dates sans année reçoivent la leur ; le nom de chaque feuille d'un classeur est
-            écrit au-dessus d'elle. Sans elle, une ligne d'un PDF est un seul texte.
+            écrit au-dessus d'elle ; les accents d'un vieux CSV sont ceux du pays de ce PC.
+            Sans elle, une ligne d'un PDF est un seul texte.
 
     Raises:
         TableFileError: Il est trop gros, trop long, protégé, abîmé ou d'une autre sorte.
@@ -69,15 +73,19 @@ def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
             raise TableFileError(FileProblem.PROTECTED if is_locked else FileProblem.UNSUPPORTED)
         if suffix == ".xlsx" or data.startswith(_WORKBOOK):
             return _read_workbook(path, with_names=today is not None)
-        return _read_text(data)
+        text = _decode(data, is_from_here=today is not None)
+        if suffix == ".xls" and text.lstrip().startswith("<"):
+            # Une page web, sous le nom d'un vieux classeur : seul un tableur sait l'ouvrir.
+            raise TableFileError(FileProblem.UNSUPPORTED)
+        return _read_text(text)
     except OSError as error:
         raise TableFileError(FileProblem.UNREADABLE) from error
 
 
-def _read_text(data: bytes) -> list[list[Cell]]:
+def _read_text(text: str) -> list[list[Cell]]:
     """Lit un CSV, quel que soit son séparateur."""
     # Un saut de page sépare deux lignes, lui aussi.
-    text = _decode(data).replace("\f", "\n")
+    text = text.replace("\f", "\n")
     tables = [_split(text, delimiter) for delimiter in _DELIMITERS]
     return [list(row) for row in max(tables, key=_likeness)]
 
@@ -130,20 +138,22 @@ def _is_a_day(cell: str) -> bool:
     return is_alone and Habits().day(cell) is not None
 
 
-def _decode(data: bytes) -> str:
+def _decode(data: bytes, is_from_here: bool) -> str:
+    """Le texte d'un fichier. Une banque est de ce pays, un courtier souvent non."""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16", errors="replace")
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return data.decode(_encoding_of_this_country(), errors="replace")
+        encoding = _encoding_of_this_country() if is_from_here else _WESTERN
+        return data.decode(encoding, errors="replace")
 
 
 def _encoding_of_this_country() -> str:
     """Comment les PC de ce pays écrivaient leurs accents : une banque d'ici fait pareil."""
-    usual = locale.getencoding().lower()
+    usual = codecs.lookup(locale.getencoding()).name
     # Celui d'un Mac ou de Linux ne dit rien du pays.
-    return "cp1252" if usual.replace("-", "") in ("utf8", "cp65001", "ascii") else usual
+    return _WESTERN if usual in ("utf-8", "ascii") else usual
 
 
 def _read_pdf(path: Path, today: date | None) -> list[list[Cell]]:

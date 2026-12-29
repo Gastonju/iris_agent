@@ -412,6 +412,21 @@ def test_the_sign_the_day_and_the_label(api: EnableBanking, server: FakeBank) ->
     assert euros.operations[5].reference == "r-1"
 
 
+def test_an_empty_day_does_not_make_the_account_known_for_ever(
+    api: EnableBanking, server: FakeBank
+) -> None:
+    """Sinon, un mois à moitié lu passerait pour complet."""
+    server.answers[LINES] = {
+        "transactions": [
+            booked("2026-12-10", "CAFE", "-2.50"),
+            booked("0001-01-01", "SANS JOUR", "-9"),
+        ]
+    }
+    part = _only(api.read(ACCOUNT, None))
+    assert part.first_day == date(2026, 12, 10)
+    assert [line.day for line in part.operations] == [date(2026, 12, 10), None]
+
+
 def test_an_amount_without_a_currency_is_never_sure(api: EnableBanking, server: FakeBank) -> None:
     unknown = {"transaction_amount": {"currency": "XXX", "amount": "9"}}
     odd = booked("2026-12-02", "INCONNUE", "-9") | unknown
@@ -460,6 +475,8 @@ def test_a_day_keeps_the_order_of_the_bank(api: EnableBanking, server: FakeBank)
         ),
         ([balance("OTHR", "-42", None)], (Decimal("-42"), date(2026, 12, 29))),
         ([balance("CLBD", "douze", "2026-12-27")], (None, None)),
+        # Un jour à venir : aucun relevé ne serait jamais plus récent.
+        ([balance("CLBD", "100", "9999-12-31")], (Decimal("100"), date(2026, 12, 29))),
     ],
 )
 def test_the_balance_is_the_one_of_the_books(

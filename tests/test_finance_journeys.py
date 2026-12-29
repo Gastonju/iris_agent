@@ -152,7 +152,7 @@ def test_an_erased_transaction_does_not_come_back(person: Person) -> None:
     person.imports("releve.csv", FIRST_FILE.encode())
     assert "2 opérations déjà enregistrées" in person.sees
     assert "Tu as déjà écarté cette opération." in person.sees
-    assert "Tu as déjà tout ce relevé : rien à ajouter." in person.sees
+    assert "Rien de nouveau dans ce relevé." in person.sees
 
 
 @pytest.mark.parametrize("budgets", [{}, {"Transport": "80"}])
@@ -255,9 +255,7 @@ def test_the_module_forgets_when_it_pauses_and_finds_everything_again(person: Pe
     person.desk.later.go()
     settle()
     # Seul le relevé de tout à l'heure ne peut plus être retiré.
-    assert person.sees == before.replace(
-        "3 opérations ajoutées\nTu peux les retirer tant qu'Iris reste ouvert.\n", ""
-    )
+    assert person.sees == before.replace("3 opérations ajoutées\nTu peux encore les retirer.\n", "")
 
 
 @pytest.mark.parametrize("cause", ["coffre muet", "fichier abîmé", "Iris plus récent"])

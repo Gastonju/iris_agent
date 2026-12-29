@@ -33,6 +33,7 @@ _FEWEST_SIGNS = 20
 _SOMETHING_TO_SEE = 0.01
 # Pixels par point : assez pour voir s'il y a quelque chose, pas pour le lire.
 _SMALL = 0.5
+_LONGEST_SIDE = 1_000
 
 # Gauche, haut, droite et bas, en points.
 _Box = tuple[float, float, float, float]
@@ -82,9 +83,12 @@ def read_words(path: Path, max_pages: int) -> list[list[Word]]:
         raise PdfError(PdfProblem.UNREADABLE)
     if document.pageCount() > max_pages:
         raise TooManyPagesError
-    texts = [_text(document, page) for page in range(document.pageCount())]
-    if any(len(text) > _LONGEST_PAGE for text in texts):
-        raise TooManyPagesError
+    texts = []
+    for page in range(document.pageCount()):
+        texts.append(_text(document, page))
+        # Dès la première : soixante pages pareilles prendraient des minutes.
+        if len(texts[-1]) > _LONGEST_PAGE:
+            raise TooManyPagesError
     pages = [_words(text, _places(document, page, text)) for page, text in enumerate(texts)]
     document.close()
     if not any(pages):
@@ -115,7 +119,10 @@ def pages_without_words(path: Path) -> tuple[int, ...]:
 
 
 def _shows_something(document: QPdfDocument, page: int) -> bool:
-    image = drawn_page(document, page, _SMALL)
+    size = document.pagePointSize(page)
+    # Une page peut se dire large de plusieurs kilomètres : son image remplirait la mémoire.
+    scale = min(_SMALL, _LONGEST_SIDE / max(size.width(), size.height(), 1))
+    image = drawn_page(document, page, scale)
     width, stride, pixels = image.width(), image.bytesPerLine(), bytes(image.constBits())
     shades: Counter[int] = Counter()
     for y in range(image.height()):

@@ -413,6 +413,11 @@ class PartDraft:
         return self.saved + len(self.refused) == len(self.part.operations)
 
     @property
+    def leaves_lines_out(self) -> bool:
+        """Vrai si une de ses lignes nouvelles ne sera pas gardée : le module la retiendra."""
+        return not self.kept().keys() >= {*self.sure, *self.to_check}
+
+    @property
     def is_only_a_balance(self) -> bool:
         """Vrai si seul son solde est à garder : celui d'un livret où rien n'a bougé, ou un solde
         plus récent que celui d'Iris."""

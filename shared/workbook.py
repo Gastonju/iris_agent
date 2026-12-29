@@ -168,11 +168,14 @@ class _Workbook:
         parts = count = 0
         # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
         content = io.StringIO(self._safe_xml(name))
-        for _, element in ElementTree.iterparse(content):  # noqa: S314  # nosec B314
-            parts += 1
-            if parts > self._limits.parts_of_a_row:
-                raise ValueError("une seule ligne trop longue")
-            if element.tag == tag:
+        steps = ElementTree.iterparse(content, ("start", "end"))  # noqa: S314  # nosec B314
+        for step, element in steps:
+            if step == "start":
+                # Comptés dès l'ouverture : certains ne se ferment jamais.
+                parts += 1
+                if parts > self._limits.parts_of_a_row:
+                    raise ValueError("une seule ligne trop longue")
+            elif element.tag == tag:
                 count += 1
                 if count > self._limits.cells:
                     raise TableFileError(FileProblem.TOO_LONG)

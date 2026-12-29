@@ -7,10 +7,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from PySide6.QtGui import QImage
+from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import QApplication
 
 from modules.finance_tracker.entities.bank_statement import BalanceCheck, BankStatement
 from modules.finance_tracker.use_cases.read_statement import read_statement
+from shared.pdf_text import pdf_words
+from shared.pdf_text.page_drawing import drawn_page
 from shared.pdf_text.pdf_words import pages_without_words
 from shared.table_file import read_table_file
 from tests._finance import TODAY
@@ -64,6 +68,24 @@ def test_an_empty_page_is_not_a_picture(tmp_path: Path) -> None:
 def test_a_numbered_picture_is_still_a_picture(tmp_path: Path) -> None:
     numbered = write_pdf(tmp_path / "releve.pdf", _FIRST_PAGE, _PICTURE + "\n" + sentence("2/2", 9))
     assert pages_without_words(numbered) == (2,)
+
+
+def test_a_page_said_to_be_huge_is_drawn_small(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """À sa taille, l'image d'une page de plusieurs kilomètres remplirait la mémoire."""
+    path = write_pdf(tmp_path / "releve.pdf", _PICTURE)
+    path.write_bytes(path.read_bytes().replace(b"[0 0 595 842]", b"[0 0 99999 9]"))
+    widths = []
+
+    def drawn(document: QPdfDocument, page: int, scale: float) -> QImage:
+        image = drawn_page(document, page, scale)
+        widths.append(image.width())
+        return image
+
+    monkeypatch.setattr(pdf_words, "drawn_page", drawn)
+    pages_without_words(path)
+    assert widths == [1_000]
 
 
 def test_a_file_that_does_not_open_has_no_picture(tmp_path: Path) -> None:

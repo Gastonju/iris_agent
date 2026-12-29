@@ -118,7 +118,10 @@ class AccountsPage(FinancePage):
             )
         if account.bank_id and self._has_banks():
             effects.append(
-                tr("Il ne le lira plus dans ta banque, sauf si tu choisis « Renouveler ».")
+                tr(
+                    "Il ne le lira plus dans ta banque, sauf si tu connectes à nouveau cette "
+                    "banque."
+                )
             )
         effects.append(tr("Rien ne change dans ta banque."))
         title, question = tr("Effacer ce compte ?"), " ".join(effects)

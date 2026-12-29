@@ -450,13 +450,21 @@ def test_a_dense_page_asks_no_more_questions_than_a_light_one(
     assert asked[0] == asked[1]
 
 
-def test_a_page_too_dense_is_refused_whole(tmp_path: Path) -> None:
-    path = write_pdf(tmp_path / "releve.pdf", _dense_page(500))
+def test_a_page_too_dense_is_refused_whole_and_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = []
+    whole = QPdfDocument.getAllText
+    monkeypatch.setattr(
+        QPdfDocument, "getAllText", lambda pdf, page: read.append(page) or whole(pdf, page)
+    )
+    path = write_pdf(tmp_path / "releve.pdf", *[_dense_page(500)] * 3)
 
     with pytest.raises(TableFileError) as error:
         read_table_file(path, TODAY)
 
     assert error.value.problem is FileProblem.TOO_LONG
+    assert read == [0]
 
 
 def test_the_window_works_while_a_statement_is_read(tmp_path: Path) -> None:

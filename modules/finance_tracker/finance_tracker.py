@@ -37,6 +37,7 @@ from modules.finance_tracker.entities.report import (
 )
 from modules.finance_tracker.use_cases import edit_ledger, save_statement
 from modules.finance_tracker.use_cases.classify import classify, list_unsorted
+from modules.finance_tracker.use_cases.column_contents import MONEY
 from modules.finance_tracker.use_cases.find_dues import find_silent_accounts, find_upcoming
 from modules.finance_tracker.use_cases.follow_bank import add_answer
 from modules.finance_tracker.use_cases.name_merchant import merchant_of, read_label
@@ -566,9 +567,13 @@ class FinanceTracker(QObject):
 
     def choose_columns(self, roles: Sequence[str]) -> None:
         """Relit le même relevé avec le rôle de chaque colonne choisi par la personne."""
-        if self._reading is None:
+        if self._reading is None or self.statement is None:
             return
-        asked = replace(self._reading, roles=tuple(ColumnRole(role) for role in roles))
+        chosen = tuple(ColumnRole(role) for role in roles)
+        asked = replace(self._reading, roles=chosen)
+        if _sums_of(chosen) != _sums_of(self.statement.layout.roles):
+            # Ce qu'elle a dit des montants positifs parlait d'une autre colonne.
+            asked = replace(asked, is_card=None)
         self._read(lambda: asked)
 
     def choose_day_order(self, month_first: bool) -> None:
@@ -818,6 +823,11 @@ class FinanceTracker(QObject):
             # Ce qui a été comparé pendant la lecture parlait de la précédente.
             self._ticket = object()
         self.changed.emit()
+
+
+def _sums_of(roles: Sequence[ColumnRole]) -> list[ColumnRole | None]:
+    """Les colonnes qui disent combien, et dans quel sens."""
+    return [role if role in (*MONEY, ColumnRole.SIDE) else None for role in roles]
 
 
 def _open_statement(path: Path, today: date) -> _Reading:

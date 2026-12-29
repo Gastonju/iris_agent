@@ -393,6 +393,25 @@ def test_the_person_says_if_positive_amounts_are_purchases(desk: Desk) -> None:
     assert finance.statement.is_waiting
 
 
+def test_an_answer_about_one_column_does_not_turn_another_around(desk: Desk) -> None:
+    finance = desk.open()
+    desk.give(
+        finance,
+        "Date;Libellé;Montant;Autre\n03/12/2026;Librairie;45,90;-600,00\n"
+        "10/12/2026;Versement;-300,00;1500,00\n11/12/2026;Café;4,10;-2,50\n",
+    )
+    assert finance.statement is not None and finance.statement.is_waiting
+    finance.choose_if_card(True)
+    desk.later.go()
+    assert finance.statement.parts[0].operations[0].amount == _D("-45.90")
+    # La bonne colonne était l'autre : son loyer reste une dépense, et sa paie une rentrée.
+    finance.choose_columns(["day", "label", "ignored", "amount"])
+    desk.later.go()
+    (part,) = finance.statement.parts
+    assert [line.amount for line in part.operations] == [_D("-600.00"), _D("1500.00"), _D("-2.50")]
+    assert finance.statement.is_card is None
+
+
 # ─── Ce que l'écran montre ────────────────────────────────────────────────────
 
 _BREAD = operation(date(2026, 12, 3), "CARTE 02/12 BOULANGERIE DU PORT", "-4.10", key="bread")

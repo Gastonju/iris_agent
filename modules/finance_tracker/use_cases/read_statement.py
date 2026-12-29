@@ -41,6 +41,7 @@ from modules.finance_tracker.use_cases.find_columns import (
 from modules.finance_tracker.use_cases.find_day_order import find_day_order
 from modules.finance_tracker.use_cases.find_purchase_sign import (
     ask_if_card,
+    may_be_purchases,
     owed_balance,
     seem_purchases,
     turn_around,
@@ -148,11 +149,17 @@ def read_statement(
         _part_or_debt(key, group, today, are_fees_sure=roles is not None)
         for key, group in groups.items()
     )
-    if all(part.check is BalanceCheck.RIGHT for part in parts):
-        # Les soldes écrits le prouvent : aucune opération ne manque, l'image parle d'autre chose.
-        unread_pages = ()
+    is_proven = all(part.check is BalanceCheck.RIGHT for part in parts)
     return BankStatement(
-        layout, _columns(main, found), parts, asks, asks_if_card, is_card, unread_pages
+        layout,
+        _columns(main, found),
+        parts,
+        asks_day_order=asks,
+        asks_if_card=asks_if_card,
+        is_card=is_card,
+        may_be_card=not (asks_if_card or is_proven) and may_be_purchases(lines),
+        # Des soldes justes le prouvent : aucune opération ne manque, l'image parle d'autre chose.
+        unread_pages=() if is_proven else unread_pages,
     )
 
 

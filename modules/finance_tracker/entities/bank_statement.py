@@ -211,8 +211,11 @@ class BankStatement:
             personne les choisit alors elle-même.
         asks_day_order: Rien dans ce relevé ne dit si « 03/04 » est le 3 avril ou le 4 mars.
         asks_if_card: La moitié au moins des montants sont positifs, sans rien d'autre pour dire que
-            cet argent entre : un livret, ou une carte dont les achats sont écrits ainsi.
+            cet argent entre : un livret, ou une carte dont les achats sont écrits ainsi. Ou bien
+            cette carte remercie d'un paiement écrit en négatif.
         is_card: La réponse, donnée à l'instant ou la fois d'avant. `None` s'il faut la demander.
+        may_be_card: La question ne se pose pas, mais aucun solde ne prouve le sens des montants :
+            la personne peut y répondre d'elle-même.
         unread_pages: Pages du PDF qui sont des images : il y manque peut-être des opérations. Vide
             aussi quand les soldes écrits prouvent que non.
         session: Connexion d'où viennent ces opérations, vide pour un fichier.
@@ -225,6 +228,7 @@ class BankStatement:
     asks_day_order: bool = False
     asks_if_card: bool = False
     is_card: bool | None = None
+    may_be_card: bool = False
     unread_pages: tuple[int, ...] = ()
     session: str = field(default="", repr=False)
     read_at: int = 0

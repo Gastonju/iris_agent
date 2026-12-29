@@ -5,6 +5,9 @@ comme les autres, ils feraient de chaque achat une rentrée d'argent. Rien ne le
 livret où l'argent entre plus souvent qu'il ne sort : la personne le dit, une fois.
 
 Le solde d'une carte est souvent ce que la personne doit : il monte à chaque achat.
+
+La question ne se pose que si le relevé en donne une raison. Sinon, la personne peut quand même
+dire qu'Iris a pris des achats pour de l'argent reçu.
 """
 
 from __future__ import annotations
@@ -14,6 +17,8 @@ from dataclasses import replace
 from itertools import chain
 
 from modules.finance_tracker.entities.bank_statement import LineDoubt
+from modules.finance_tracker.use_cases.category_rules import thanks_for_a_payment
+from modules.finance_tracker.use_cases.name_merchant import read_label
 from modules.finance_tracker.use_cases.read_lines import Line, Lines
 from modules.finance_tracker.use_cases.read_surroundings import Surroundings, WrittenBalance
 
@@ -22,7 +27,9 @@ _MAYBE_NOT_AN_OPERATION = {LineDoubt.NO_DAY, LineDoubt.BALANCE, LineDoubt.TOO_WI
 
 
 def seem_purchases(tables: Sequence[Lines], besides: Set[LineDoubt] = frozenset()) -> bool:
-    """Vrai si la moitié au moins des montants sont positifs, sans que rien ne dise qu'ils entrent.
+    """Vrai si les montants positifs sont peut-être des achats, sans que rien ne dise le contraire.
+
+    Ils sont la moitié au moins, ou la carte remercie d'un paiement écrit en négatif.
 
     Args:
         tables: Les tableaux du relevé.
@@ -31,6 +38,14 @@ def seem_purchases(tables: Sequence[Lines], besides: Set[LineDoubt] = frozenset(
     """
     lines = [table.lines for table in tables if not table.says_what_comes_in]
     operations = [line.operation for line in chain.from_iterable(lines) if line.operation.amount]
+    paid = [
+        operation.amount or 0
+        for operation in operations
+        if thanks_for_a_payment(read_label(operation.label))
+    ]
+    # Les deux signes : la carte a repris un paiement refusé.
+    if paid and max(paid) < 0:
+        return True
     are_positive = [
         (operation.amount or 0) > 0
         for operation in operations
@@ -45,6 +60,8 @@ def ask_if_card(
 ) -> tuple[bool, bool | None]:
     """Dit s'il faut demander à la personne si un montant positif est un achat.
 
+    Rien ne l'empêche de le dire d'elle-même (voir `may_be_purchases`) : sa réponse est suivie.
+
     Args:
         tables: Les tableaux du relevé, où les soldes ont déjà dit ce qu'ils savent.
         known: Ce qu'elle a répondu la fois d'avant, `None` si elle ne l'a jamais dit. Deux banques
@@ -56,10 +73,22 @@ def ask_if_card(
     """
     if all(table.says_what_comes_in for table in tables):
         return False, None
+    if answer is not None:
+        return True, answer
     # Une ligne dont rien ne dit le sens pose déjà la question.
     if not known and not seem_purchases(tables, besides={LineDoubt.NO_SIGN}):
         return False, None
-    return True, known if answer is None and seem_purchases(tables) else answer
+    return True, known if seem_purchases(tables) else None
+
+
+def may_be_purchases(tables: Sequence[Lines]) -> bool:
+    """Vrai si la personne peut dire que les montants positifs sont des achats, même sans question.
+
+    Args:
+        tables: Les tableaux du relevé.
+    """
+    unsaid = [line for table in tables if not table.says_what_comes_in for line in table.lines]
+    return bool(unsaid) and not any(map(_asks_sign, unsaid))
 
 
 def turn_around(around: Surroundings, lines: Lines) -> tuple[Surroundings, Lines]:

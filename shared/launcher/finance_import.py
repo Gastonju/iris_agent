@@ -89,6 +89,9 @@ CARD_FIRST = "Réponds d'abord à la question sur les montants positifs."
 _LINES_SHOWN = 3
 NOTHING_KEPT = "Aucune opération à enregistrer."
 ALREADY_SAVED = "Tu as déjà tout ce relevé : rien à ajouter."
+# Des lignes écartées la fois d'avant y manquent.
+NOTHING_NEW = "Rien de nouveau dans ce relevé."
+OTHERS_REMEMBERED = "Iris retient les lignes que tu ne gardes pas, pour ne plus te les proposer."
 ANSWERS_FIRST = "Réponds pour les lignes à vérifier : Iris pourra alors dire si le compte est bon."
 
 
@@ -307,7 +310,8 @@ class StatementReview(QWidget):
 
     def _card_question(self) -> QWidget:
         """« 25,00 » : de l'argent reçu, ou un achat payé par carte ?"""
-        is_card = self._statement.is_card
+        # Sans que la question se pose, Iris l'a pris pour de l'argent reçu.
+        is_card = self._statement.is_card if self._statement.asks_if_card else False
         answers = _chips(
             self._theme,
             {tr("De l'argent reçu"): False, tr("Des achats"): True},
@@ -317,19 +321,24 @@ class StatementReview(QWidget):
         if is_card is not None:
             title = tr("Montants positifs de ce relevé")
             return make_titled(self._theme, title, line_up(*answers))
-        positive = [
-            f"{label_text(operation.label)} ({amount_text(operation.amount, part.currency or '')})"
+        amounts = [
+            (operation.label, operation.amount, part.currency or "")
             for part in self._statement.parts
             for operation in part.operations
-            if operation.amount is not None and operation.amount > 0
+            if operation.amount
+        ]
+        # Une carte payée sans achat ce mois-là n'a aucun montant positif.
+        first = sorted(amounts, key=lambda line: line[1] < 0)[:_LINES_SHOWN]
+        lines = [
+            f"{label_text(label)} ({amount_text(amount, currency)})"
+            for label, amount, currency in first
         ]
         text = tr(
-            "Sur certains relevés de carte, un achat est écrit sans signe moins. Voici des "
-            "montants positifs du tien : {lines}"
+            "Sur certains relevés de carte, un achat est écrit sans signe moins. Voici des lignes "
+            "du tien : {lines}"
         )
-        title = tr("Ces montants positifs : de l'argent reçu, ou des achats ?")
-        lines = ", ".join(positive[:_LINES_SHOWN])
-        return self._question(title, text.format(lines=lines), *answers)
+        title = tr("Les montants positifs de ce relevé : de l'argent reçu, ou des achats ?")
+        return self._question(title, text.format(lines=", ".join(lines)), *answers)
 
     def _columns(self) -> QWidget:
         """Chaque colonne, ses exemples, et son rôle à choisir."""
@@ -339,6 +348,8 @@ class StatementReview(QWidget):
             "nouveau, sans rien enregistrer."
         )
         card, layout = make_chart_card(theme, tr("À quoi sert chaque colonne ?"), note=note)
+        if self._statement.may_be_card:
+            layout.addWidget(self._card_question())
         roles = {code: tr(label) for code, label in ROLE_LABELS.items()}
         columns = self._statement.columns
         # D'abord celles qui servent, puis celles où quelque chose est écrit.
@@ -422,9 +433,12 @@ class StatementReview(QWidget):
                 "{n} lignes illisibles ne seront pas enregistrées.",
             )
             layout.addWidget(make_paragraph(text, theme.slate_600))
+        is_said = waiting and self._is_from_bank
+        if not is_said and any(draft.leaves_lines_out for draft in drafts):
+            layout.addWidget(make_paragraph(tr(OTHERS_REMEMBERED), theme.slate_600))
         if problem := self._why_not(count):
             layout.addWidget(make_paragraph(problem, theme.slate_900, bold=True))
-        if problem == tr(ALREADY_SAVED):
+        if problem in (tr(ALREADY_SAVED), tr(NOTHING_NEW)):
             close = _forget_button(theme, self._finance, tr("Fermer"))
             layout.addWidget(line_up(close))
             return card
@@ -469,10 +483,12 @@ class StatementReview(QWidget):
         # Ne rien garder de ce que donne sa banque est aussi une réponse.
         if count or self._is_from_bank or self._has_a_balance():
             return ""
-        is_saved = any(draft.part.operations for draft in self._drafts) and all(
+        is_known = any(draft.part.operations for draft in self._drafts) and all(
             draft.has_nothing_new for draft in self._drafts
         )
-        return tr(ALREADY_SAVED if is_saved else NOTHING_KEPT)
+        if not is_known:
+            return tr(NOTHING_KEPT)
+        return tr(NOTHING_NEW if any(draft.refused for draft in self._drafts) else ALREADY_SAVED)
 
     def _shared_account(self) -> str:
         """Compte d'Iris choisi pour deux comptes de la banque, vide s'il n'y en a pas.

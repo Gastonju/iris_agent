@@ -404,6 +404,11 @@ class BankStatementItem(Protocol):
         ...
 
     @property
+    def may_be_card(self) -> bool:
+        """La question ne se pose pas, mais rien ne prouve qu'un montant positif soit reçu."""
+        ...
+
+    @property
     def unread_pages(self) -> Sequence[int]:
         """Pages du PDF qui sont des images : il y manque peut-être des opérations."""
         ...

@@ -873,8 +873,9 @@ class TestReading:
     def test_positive_amounts_are_explained_before_saving(self, answer: str, is_card: bool) -> None:
         screen = _review(statement(THREE, asks_if_card=True))
         said = shown_text(screen)
-        assert "Ces montants positifs : de l'argent reçu, ou des achats ?" in said
-        assert "REMBOURSEMENT (42,10 €)" in said and "BOULANGERIE (" not in said
+        assert "Les montants positifs de ce relevé : de l'argent reçu, ou des achats ?" in said
+        # Un montant positif aide à répondre : il vient d'abord.
+        assert said.index("REMBOURSEMENT (42,10 €)") < said.index("BOULANGERIE (")
         assert finance_import.CARD_FIRST in said and not _save_button(screen).isEnabled()
         _press(screen, answer)
         assert _asked(screen) == [("choose_if_card", is_card)]
@@ -887,6 +888,19 @@ class TestReading:
         assert _save_button(screen).isEnabled()
         _press(screen, "Des achats")
         assert _asked(screen) == [("choose_if_card", True)]
+
+    def test_the_person_can_say_purchases_without_being_asked(self) -> None:
+        screen = _review(statement(THREE, may_be_card=True))
+        assert "Des achats" not in button_texts(screen)
+        _press(screen, "Iris a mal lu ?")
+        assert shown_button(screen, "De l'argent reçu").isChecked()
+        _press(screen, "Des achats")
+        assert _asked(screen) == [("choose_if_card", True)]
+
+    def test_nothing_is_offered_when_the_signs_are_proven(self) -> None:
+        screen = _review(statement(THREE))
+        _press(screen, "Iris a mal lu ?")
+        assert "Des achats" not in button_texts(screen)
 
     @pytest.mark.parametrize(
         ("pages", "title"),
@@ -1056,8 +1070,12 @@ class TestSaving:
         _press(screen, "Enregistrer le solde")
         assert finance.asked == [("save_statement", (PartChoice("savings", "Livret", "EUR", {}),))]
 
-    @pytest.mark.parametrize("known", ["saved", "refused"])
-    def test_a_statement_already_saved_has_nothing_to_add(self, known: str) -> None:
+    @pytest.mark.parametrize(
+        ("known", "told"),
+        # Une ligne écartée manque toujours : Iris n'a pas « tout » ce relevé.
+        [("saved", finance_import.ALREADY_SAVED), ("refused", finance_import.NOTHING_NEW)],
+    )
+    def test_a_statement_already_saved_has_nothing_to_add(self, known: str, told: str) -> None:
         finance = two_months()
         finance.usual[0] = "main"
         finance.known[0, "main"] = ("saved", known, "saved")
@@ -1065,7 +1083,16 @@ class TestSaving:
         screen = open_screen(finance, "Budget")
         finance.show_statement(statement(read))
         said = shown_text(screen)
-        assert finance_import.ALREADY_SAVED in said and finance_import.NOTHING_KEPT not in said
+        texts = {
+            text
+            for text in (
+                finance_import.ALREADY_SAVED,
+                finance_import.NOTHING_NEW,
+                finance_import.NOTHING_KEPT,
+            )
+            if text in said
+        }
+        assert texts == {told} and finance_import.OTHERS_REMEMBERED not in said
         # Rien à enregistrer, donc rien à annuler ni à corriger.
         shown = button_texts(screen)
         assert not {"Annuler", "Enregistrer 0 opérations", "Iris a mal lu ?"} & set(shown)
@@ -1073,13 +1100,22 @@ class TestSaving:
         assert finance.asked == [("forget_file",)]
         assert "Budget de chaque mois" in shown_text(screen)
 
+    def test_a_line_left_out_is_said_to_be_remembered(self) -> None:
+        """Rouvrir ce relevé pour répondre plus tard ne la proposerait plus."""
+        screen = _review(statement(THREE))
+        assert finance_import.OTHERS_REMEMBERED not in shown_text(screen)
+        _tick(screen, "CINEMA")
+        assert finance_import.OTHERS_REMEMBERED in shown_text(screen)
+        _tick(screen, "CINEMA")
+        assert finance_import.OTHERS_REMEMBERED not in shown_text(screen)
+
     def test_a_line_left_out_before_can_still_be_added(self) -> None:
         finance = two_months()
         finance.usual[0] = "main"
         finance.known[0, "main"] = ("saved", "refused", "saved")
         screen = _review(statement(THREE), finance)
         _tick(screen, "CINEMA")
-        assert finance_import.ALREADY_SAVED not in shown_text(screen)
+        assert finance_import.NOTHING_NEW not in shown_text(screen)
         assert _saved(screen)[0].kept == {1: Decimal("-9.00")}
 
     @pytest.mark.parametrize(

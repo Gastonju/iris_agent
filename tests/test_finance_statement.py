@@ -817,6 +817,76 @@ def test_another_account_with_the_titles_of_a_card_is_asked_again() -> None:
     assert _read(_CARD, layouts=(answered.layout,)).is_waiting
 
 
+@pytest.mark.parametrize(
+    ("lines", "purchases"),
+    [
+        (
+            "03/12/2026;REWE;23,40\n08/12/2026;ZAHLUNG ERHALTEN BESTEN DANK;-100,00\n"
+            "18/12/2026;ZAHLUNG ERHALTEN BESTEN DANK;-60,00",
+            ["-23.40", "100.00", "60.00"],
+        ),
+        (
+            "05/12/2026;LIBRAIRIE;45,90\n09/12/2026;AVOIR DISQUES;-20,00\n"
+            "10/12/2026;PRELEVEMENT AUTOMATIQUE ENREGISTRE-MERCI;-300,00",
+            ["-45.90", "20.00", "300.00"],
+        ),
+        ("10/12/2026;PAYMENT RECEIVED - THANK YOU;-300,00", ["300.00"]),
+    ],
+    ids=["deux paiements", "un avoir", "aucun achat"],
+)
+def test_a_card_that_thanks_for_a_payment_is_asked_too(lines: str, purchases: list[str]) -> None:
+    """Un mois où elle a surtout été payée : la plupart de ses montants sont négatifs."""
+    text = f"Date;Description;Montant\n{lines}"
+    assert _read(text).is_waiting
+    assert _amounts(_read(text, is_card=True).parts[0]) == purchases
+
+
+def test_a_payment_the_card_took_back_proves_nothing() -> None:
+    """Ici les achats sortent déjà : le retourner en ferait des rentrées d'argent."""
+    statement = _read("""
+        Date;Description;Montant
+        03/12/2026;LIBRAIRIE;-45,90
+        10/12/2026;PRELEVEMENT MERCI;300,00
+        12/12/2026;PRELEVEMENT MERCI;-300,00
+        13/12/2026;EPICERIE;-12,00
+    """)
+    assert not statement.asks_if_card
+
+
+@pytest.mark.parametrize("title", ["Montant", "Débit"])
+def test_the_person_says_it_is_a_card_even_when_nothing_shows_it(title: str) -> None:
+    text = f"""
+        Date;Description;{title}
+        03/12/2026;LIBRAIRIE;45,90
+        05/12/2026;AVOIR DISQUES;-20,00
+        09/12/2026;AVOIR EPICERIE;-8,00
+    """
+    read = _read(text)
+    assert (read.asks_if_card, read.may_be_card, read.is_waiting) == (False, True, False)
+    assert _amounts(read.parts[0]) == ["45.90", "-20.00", "-8.00"]
+    answered = _read(text, is_card=True)
+    assert (answered.asks_if_card, answered.may_be_card, answered.is_card) == (True, False, True)
+    assert _amounts(answered.parts[0]) == ["-45.90", "20.00", "8.00"]
+    # Un compte ordinaire de la même banque aurait les mêmes colonnes : elle est redemandée.
+    assert _read(text, layouts=(answered.layout,)).is_waiting
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Date;Libellé;Montant;Solde\n03/12/2026;CAFE;-4,10;95,90\n04/12/2026;AVOIR;5,00;100,90",
+        "Date;Libellé;Montant\n03/12/2026;SALAIRE;+100,00\n04/12/2026;CAFE;-4,10",
+        "Date;Libellé;Débit;Crédit\n03/12/2026;SALAIRE;;100,00\n04/12/2026;CAFE;4,10;",
+        "Date;Libellé;Débit\n03/12/2026;LOYER;-600,00\n04/12/2026;CAFE;-4,10",
+        "Date;Libellé;Montant\n03/12/2026;LIBRAIRIE;45,90\n05/12/2026;EPICERIE;82,13",
+    ],
+    ids=["des soldes justes", "un signe plus", "deux colonnes", "que des débits", "sans signe"],
+)
+def test_a_statement_that_proves_its_signs_never_offers_to_turn_them(text: str) -> None:
+    """Le dernier pose déjà la question ligne par ligne."""
+    assert not _read(text).may_be_card
+
+
 def test_a_card_without_any_sign_is_not_asked_line_by_line_twice() -> None:
     text = "Date;Description;Montant\n03/12/2026;LIBRAIRIE;45,90\n05/12/2026;EPICERIE;82,13"
     first = _read(text)

@@ -627,7 +627,7 @@ class TestSpending:
         finance.last_saved = 3
         screen = open_screen(finance)
         said = shown_text(screen)
-        assert "3 opérations ajoutées\nTu peux les retirer tant qu'Iris reste ouvert." in said
+        assert "3 opérations ajoutées\nTu peux encore les retirer." in said
         _press(named(screen, QPushButton, "Retirer : 3 opérations ajoutées"))
         assert questions.titles == ["Retirer ces opérations ?"] and finance.asked == []
         questions.answer = True
@@ -1483,11 +1483,11 @@ class TestAccounts:
         FakeConnection(finance, connected())
         _press(named(open_screen(finance, "Comptes"), QPushButton, "Effacer : Compte courant"))
         assert ("l'autre moitié du virement" in questions.texts[0]) is not is_alone
-        assert ("« Renouveler »" in questions.texts[0]) is is_linked
-        # Sans banque connectée, il n'y a rien à renouveler.
+        assert ("si tu connectes à nouveau" in questions.texts[0]) is is_linked
+        # Sans banque connectée, Iris n'y lit déjà plus rien.
         finance.connection = None
         _press(named(open_screen(finance, "Comptes"), QPushButton, "Effacer : Compte courant"))
-        assert "Renouveler" not in questions.texts[1]
+        assert "si tu connectes à nouveau" not in questions.texts[1]
 
     def test_erasing_everything_asks_first(self, questions: Questions) -> None:
         finance = two_months()

@@ -470,15 +470,27 @@ class _Reader:
 
     def _says_what_comes_in(self) -> bool:
         signed = self._columns[ColumnRole.AMOUNT]
-        if self._columns[ColumnRole.SIDE] or not signed:
+        if self._columns[ColumnRole.SIDE]:
+            return True
+        if not signed:
             # Sans intitulé, le débit et le crédit viennent des soldes : ceux d'une carte montent
             # quand la personne dépense.
-            return bool(self._columns[ColumnRole.SIDE]) or self._titled > 0
+            return self._titled > 0 and not self._has_unsure_debits()
         return any(
             day and has_written_sign(_cell(row, at))
             for at in signed
             for day, row in zip(self._day_of, self._rows, strict=True)
         )
+
+    def _has_unsure_debits(self) -> bool:
+        """Vrai si toutes les sommes sont au débit, surtout négatives, mais pas toutes.
+
+        Rien ne dit alors si une positive est un débit annulé, ou le seul achat d'une carte.
+        """
+        debits = self._columns[ColumnRole.DEBIT]
+        if self._columns[ColumnRole.CREDIT] or len(debits) != 1 or not self._has_signs[debits[0]]:
+            return False
+        return any((amount or _ZERO) > 0 for amount in self._sums[debits[0]])
 
     def _side_at(self, at: int) -> int | None:
         return next(map(read_side, self._cells(self._rows[at], ColumnRole.SIDE)), None)

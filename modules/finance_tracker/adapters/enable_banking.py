@@ -51,6 +51,8 @@ _LONGEST_ACCESS = timedelta(days=180)
 _MARGIN = timedelta(hours=1)
 # Une opération est parfois datée du prochain jour ouvré.
 _LATE = timedelta(days=5)
+# Des banques écrivent une date vide « 0001-01-01 » : le compte passerait pour connu depuis.
+_FIRST_DAY = date(1970, 1, 1)
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{8,100}")
 _AMOUNT = re.compile(r"-?\d{1,12}(?:\.\d{1,6})?")
@@ -431,9 +433,10 @@ def _identifier(value: object) -> str:
 
 def _day(value: object) -> date | None:
     try:
-        return date.fromisoformat(value[:10]) if isinstance(value, str) else None
+        day = date.fromisoformat(value[:10]) if isinstance(value, str) else None
     except ValueError:
         return None
+    return day if day and day >= _FIRST_DAY else None
 
 
 def _account(item: Mapping[str, Any]) -> BankAccount | None:
@@ -593,9 +596,9 @@ def _in_order(lines: list[FoundOperation]) -> tuple[FoundOperation, ...]:
 def _closing(
     balances: Iterable[tuple[Decimal | None, Mapping[str, Any]]], today: date
 ) -> tuple[Decimal | None, date | None]:
-    """Le solde comptable le plus récent, et son jour."""
+    """Le solde comptable le plus récent, et son jour, jamais à venir."""
     known = [
-        (balance.get("balance_type"), _balance_day(balance) or today, number)
+        (balance.get("balance_type"), min(_balance_day(balance) or today, today), number)
         for number, balance in balances
         if number is not None
     ]

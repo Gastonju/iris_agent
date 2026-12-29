@@ -615,6 +615,8 @@ _RULES = Phrases(
 )
 # Vrai pour l'argent reçu par la carte, faux pour celui qui sort du compte.
 _CARD_PAYMENTS = Phrases(((False, _CARD_BILLS), (True, _CARD_PAID[Category.INTERNAL])))
+# Le compte d'où part ce paiement, lui, ne remercie personne.
+_THANKS = frozenset("bedankt dank danke dankend gracias grazie merci thank thanks".split())
 
 
 def recognise(label: Label, amount: Decimal) -> Category | None:
@@ -629,7 +631,7 @@ def recognise(label: Label, amount: Decimal) -> Category | None:
     """
     said: defaultdict[int, set[Category]] = defaultdict(set)
     for start, _, meanings in _RULES.find(label.words):
-        is_opening = not start or label.places[:1] == (start,)
+        is_opening = _opens(label, start)
         for floor, when, category in meanings:
             if _counts(when, label.means, amount, is_opening):
                 said[floor].add(category)
@@ -649,6 +651,23 @@ def pays_a_card(label: Label, amount: Decimal) -> bool:
     found = _CARD_PAYMENTS.find(label.words)
     is_told = any((amount > 0) in meanings for _start, _end, meanings in found)
     return is_told and Means.PURCHASE not in label.means
+
+
+def thanks_for_a_payment(label: Label) -> bool:
+    """Vrai si ces mots sont ceux d'une carte de crédit, qui remercie d'avoir été payée.
+
+    Args:
+        label: Le libellé, lu.
+    """
+    return any(
+        True in meanings and _opens(label, start) and not _THANKS.isdisjoint(label.words[start:end])
+        for start, end, meanings in _CARD_PAYMENTS.find(label.words)
+    )
+
+
+def _opens(label: Label, start: int) -> bool:
+    """Vrai si ces mots commencent le libellé, ou le nom qu'il contient."""
+    return not start or label.places[:1] == (start,)
 
 
 def _counts(when: _When, means: frozenset[Means], amount: Decimal, is_opening: bool) -> bool:
