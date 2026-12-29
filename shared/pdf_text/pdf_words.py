@@ -1,24 +1,34 @@
 """Les mots d'un PDF et leur place sur la page.
 
-Bloquant (environ une demi-seconde par page) : jamais sur le fil Qt.
+Bloquant (environ un tiers de seconde par page) : jamais sur le fil Qt.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+import time
+from collections import defaultdict
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from PySide6.QtPdf import QPdfDocument
+from PySide6.QtPdf import QPdfDocument, QPdfSearchModel
 
 from shared.pdf_text.pdf_file import PdfError, PdfProblem, load_pdf
 
-_LINE = re.compile(r"[^\r\n]+")
-_WORD = re.compile(r"\S+")
-_HIDDEN = re.compile("[\x00-\x1f\ufffe\uffff]")
-# Le texte d'une page saute des signes que les positions comptent quand même.
-_MAX_SHIFT = 60
+# Un signe invisible remplace le tiret d'un mot coupé en bout de ligne : sans lui, « SUPER- » serait
+# collé à la date de la ligne d'en dessous.
+_WORD = re.compile("[^\\s\x00-\x1f\ufffe\uffff]+")
+# En signes : environ 350 opérations sur une seule page, qui se lisent en quatre secondes. Une page
+# dessinée exprès pour occuper Iris en aurait des millions.
+_LONGEST_PAGE = 15_000
+# En hauteurs de ligne : entre deux lettres d'un même mot, le vide est plus petit.
+_LETTER_GAP = 0.35
+# Qt garde le verrou de Python pendant qu'il cherche : sans pause, la fenêtre d'Iris se figerait.
+_PAUSE = 0.001
+
+# Gauche, haut, droite et bas, en points.
+_Box = tuple[float, float, float, float]
 
 
 class TooManyPagesError(Exception):
@@ -55,7 +65,7 @@ def read_words(path: Path, max_pages: int) -> list[list[Word]]:
 
     Raises:
         PdfError: Fichier absent, abîmé, protégé, ou fait d'images : leurs mots n'ont pas de place.
-        TooManyPagesError: Il a plus de `max_pages` pages.
+        TooManyPagesError: Il a plus de `max_pages` pages, ou une page démesurée.
     """
     document = QPdfDocument()
     error = load_pdf(document, path)
@@ -65,45 +75,80 @@ def read_words(path: Path, max_pages: int) -> list[list[Word]]:
         raise PdfError(PdfProblem.UNREADABLE)
     if document.pageCount() > max_pages:
         raise TooManyPagesError
-    pages = [
-        [word for word in _words(document, page) if word.text]
-        for page in range(document.pageCount())
-    ]
+    texts = [_text(document, page) for page in range(document.pageCount())]
+    if any(len(text) > _LONGEST_PAGE for text in texts):
+        raise TooManyPagesError
+    pages = [_words(text, _places(document, page, text)) for page, text in enumerate(texts)]
     document.close()
     if not any(pages):
         raise PdfError(PdfProblem.SCANNED)
     return pages
 
 
-def _words(document: QPdfDocument, page: int) -> Iterator[Word]:
-    text, shift = document.getAllText(page).text(), 0
-    for line in _LINE.finditer(text):
-        found = _place(document, page, line[0], line.start(), shift)
-        if found is None:
-            continue
-        whole, shift, pieces = found
-        # Une phrase d'un seul tenant : inutile de chercher la place de chaque mot.
-        if pieces == 1:
-            yield whole
-            continue
-        for word in _WORD.finditer(line[0]):
-            placed = _place(document, page, word[0], line.start() + word.start(), shift)
-            if placed is not None:
-                yield placed[0]
+def _text(document: QPdfDocument, page: int) -> str:
+    text = document.getAllText(page).text()
+    time.sleep(_PAUSE)
+    return text
 
 
-def _place(
-    document: QPdfDocument, page: int, text: str, start: int, near: int
-) -> tuple[Word, int, int] | None:
-    """Place d'un passage, l'écart entre le texte et les positions, et en combien de morceaux."""
-    for distance in range(_MAX_SHIFT):
-        for shift in dict.fromkeys((near + distance, near - distance)):
-            if start + shift < 0:
-                continue
-            found = document.getSelectionAtIndex(page, start + shift, len(text))
-            if found.text() == text:
-                box = found.boundingRectangle()
-                clean = " ".join(_HIDDEN.sub(" ", text).split())
-                word = Word(clean, box.left(), box.top(), box.right(), box.bottom())
-                return word, shift, len(found.bounds())
-    return None
+def _places(document: QPdfDocument, page: int, text: str) -> dict[int, _Box]:
+    """Place de chaque signe de la page, d'après son rang dans le texte.
+
+    Qt relit la page entière à chaque question. Avec une question par mot, une page quatre fois plus
+    dense prendrait seize fois plus de temps : il y en a une par sorte de signe, soixante environ.
+    """
+    ranks: defaultdict[str, list[int]] = defaultdict(list)
+    for rank, sign in enumerate(text):
+        if not sign.isspace():
+            # La recherche ne distingue pas les majuscules. « İ » en minuscule compte deux signes.
+            small = sign.lower()
+            ranks[small if len(small) == 1 else sign].append(rank)
+    search = QPdfSearchModel()
+    search.setDocument(document)
+    places: dict[int, _Box] = {}
+    for sign, own in ranks.items():
+        search.setSearchString(sign)
+        found = [link.rectangles() for link in search.resultsOnPage(page)]
+        time.sleep(_PAUSE)
+        if len(found) != len(own):
+            continue
+        for rank, boxes in zip(own, found, strict=True):
+            if boxes:
+                box = boxes[0]
+                places[rank] = (box.left(), box.top(), box.right(), box.bottom())
+    return places
+
+
+def _words(text: str, places: Mapping[int, _Box]) -> list[Word]:
+    found = list(_WORD.finditer(text))
+    # Des PDF dessinent leurs lettres une par une : Qt en fait alors, parfois, autant de mots.
+    is_spelled = 2 * sum(len(one[0]) == 1 for one in found) > len(found)
+    words: list[Word] = []
+    for one in found:
+        boxes = [places[rank] for rank in range(*one.span()) if rank in places]
+        if boxes:
+            lefts, tops, rights, bottoms = zip(*boxes, strict=True)
+            word = Word(one[0], min(lefts), min(tops), max(rights), max(bottoms))
+            if is_spelled and words and _touch(words[-1], word):
+                word = _joined(words.pop(), word)
+            words.append(word)
+        elif words:
+            # Aucun de ses signes n'a de place : il reste avec le mot d'avant.
+            words[-1] = replace(words[-1], text=f"{words[-1].text} {one[0]}")
+    return words
+
+
+def _touch(word: Word, following: Word) -> bool:
+    height = max(word.height, following.height)
+    is_same_line = word.top < following.bottom and following.top < word.bottom
+    return is_same_line and -height < following.left - word.right < _LETTER_GAP * height
+
+
+def _joined(word: Word, following: Word) -> Word:
+    return Word(
+        word.text + following.text,
+        word.left,
+        min(word.top, following.top),
+        max(word.right, following.right),
+        max(word.bottom, following.bottom),
+    )

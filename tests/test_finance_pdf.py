@@ -19,12 +19,28 @@ from modules.finance_tracker.entities.bank_statement import (
 from modules.finance_tracker.use_cases.read_statement import read_statement
 from shared.table_file import read_table_file
 from tests._finance import TODAY
-from tests._pdf_files import table_row, write_pdf
+from tests._pdf_files import signs, table_row, write_pdf
 
 _PERIOD = "Releve du 01/12/2026 au 31/12/2026"
 _TITLES = ((40, "Date"), (130, "Libelle"), (-420, "Debit"), (-520, "Credit"))
 # Le bord droit des deux colonnes d'argent, sous leurs intitulés.
 _DEBIT, _CREDIT = -420, -520
+
+
+# Largeur de quelques lettres en Helvetica, pour une lettre d'un point de haut.
+_WIDTHS = {**dict.fromkeys("ABEPSVXY", 0.667), **dict.fromkeys("CDHNRU", 0.722), "T": 0.611}
+_WIDTHS |= {**dict.fromkeys("0123456789", 0.556), **dict.fromkeys(",/ ", 0.278), "I": 0.278}
+_WIDTHS |= {"F": 0.611, "G": 0.778, "J": 0.5, "L": 0.556, "M": 0.833, "O": 0.778}
+
+
+def _spelled_row(y: float, *cells: tuple[float, str]) -> str:
+    """Une ligne dont chaque lettre est dessinée à part, à partir du bord gauche de sa cellule."""
+    placed = []
+    for x, text in cells:
+        for sign in text:
+            placed.append((sign, round(x, 1), y))
+            x += _WIDTHS[sign] * 9
+    return signs(*placed, size=9)
 
 
 def _read(tmp_path: Path, *rows: str) -> BankStatement:
@@ -455,6 +471,51 @@ def test_a_label_that_starts_below_the_days(tmp_path: Path, label: str) -> None:
     assert _days(operations) == ["2026-12-03", "None", "2026-12-24"]
     assert _labels(operations) == ["SALAIRE", label, "BOULANGERIE"]
     assert _amounts(operations) == _sums("1850 -650 -4.10")
+
+
+def test_a_label_cut_at_the_end_of_its_line(tmp_path: Path) -> None:
+    operations = _operations(
+        tmp_path,
+        table_row(740, (40, "Date"), (-200, "Montant"), (240, "Libelle")),
+        table_row(720, (40, "03/12/2026"), (-200, "-650,00"), (240, "ABONNEMENT SUPER-")),
+        table_row(700, (40, "14/12/2026"), (-200, "-4,10"), (240, "CAFE")),
+        table_row(680, (40, "24/12/2026"), (-200, "-2,50"), (240, "PAIN")),
+    )
+
+    assert _days(operations) == ["2026-12-03", "2026-12-14", "2026-12-24"]
+    assert _labels(operations) == ["ABONNEMENT SUPER", "CAFE", "PAIN"]
+    assert _amounts(operations) == _sums("-650 -4.10 -2.50")
+
+
+# ─── Des façons de dessiner un relevé ─────────────────────────────────────────
+
+
+def test_letters_drawn_one_by_one(tmp_path: Path) -> None:
+    operations = _operations(
+        tmp_path,
+        _spelled_row(740, (40, "DATE"), (130, "LIBELLE"), (400, "DEBIT"), (490, "CREDIT")),
+        _spelled_row(728, (40, "03/12/2026"), (130, "VIR SALAIRE"), (490, "1 850,00")),
+        _spelled_row(716, (40, "14/12/2026"), (130, "LOYER"), (400, "650,00")),
+        _spelled_row(704, (40, "24/12/2026"), (130, "CAFE DU PORT"), (400, "4,10")),
+    )
+
+    assert _days(operations) == ["2026-12-03", "2026-12-14", "2026-12-24"]
+    assert _labels(operations) == ["VIR SALAIRE", "LOYER", "CAFE DU PORT"]
+    assert _amounts(operations) == _sums("1850 -650 -4.10")
+
+
+def test_a_sum_written_a_little_lower_than_its_label(tmp_path: Path) -> None:
+    operations = _operations(
+        tmp_path,
+        table_row(740, *_TITLES),
+        table_row(720, (40, "03/12/2026"), (130, "SOCIÉTÉ"), (-490, "1")),
+        table_row(717.5, (_CREDIT, "850,00")),
+        table_row(700, (40, "14/12/2026"), (130, "LOYER"), (_DEBIT, "650,00")),
+        table_row(680, (40, "24/12/2026"), (130, "MUTUELLE"), (_CREDIT, "23,45")),
+    )
+
+    assert _labels(operations) == ["SOCIÉTÉ", "LOYER", "MUTUELLE"]
+    assert _amounts(operations) == _sums("1850 -650 23.45")
 
 
 # ─── Un détail chiffré n'est pas une opération de plus ────────────────────────

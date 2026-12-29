@@ -201,8 +201,8 @@ def read_pdf_table(path: Path, today: date, max_pages: int) -> list[list[str]]:
     """Lit un relevé en PDF comme un fichier CSV : une ligne par opération, une cellule par colonne.
 
     Une date sans année reçoit la sienne, et un montant suivi de son signe le porte devant. Si le
-    relevé contient plusieurs comptes, une première colonne les nomme. Bloquant (jusqu'à une seconde
-    par page) : jamais sur le fil Qt.
+    relevé contient plusieurs comptes, une première colonne les nomme. Bloquant, comme
+    `read_words` : jamais sur le fil Qt.
 
     Args:
         path: Le PDF.
@@ -211,7 +211,7 @@ def read_pdf_table(path: Path, today: date, max_pages: int) -> list[list[str]]:
 
     Raises:
         PdfError: Fichier absent, abîmé, protégé, ou fait d'images.
-        TooManyPagesError: Il a plus de `max_pages` pages.
+        TooManyPagesError: Il a plus de `max_pages` pages, ou une page démesurée.
     """
     pages = read_words(path, max_pages)
     height = median(word.height for words in pages for word in words) or 1.0
@@ -231,7 +231,8 @@ def _rows(words: Iterable[Word], height: float, amounts: re.Pattern[str]) -> lis
     for word in sorted(words, key=lambda word: word.middle):
         if _DECORATION.fullmatch(word.text) and word.text not in _SIGNS:
             continue
-        if lines and word.middle - lines[-1][0].middle <= height / 2:
+        # Comparé au mot d'avant : un accent monte, une virgule descend, et la ligne est la même.
+        if lines and word.middle - lines[-1][-1].middle <= height / 2:
             lines[-1].append(word)
         else:
             lines.append([word])
