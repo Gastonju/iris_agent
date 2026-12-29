@@ -354,6 +354,21 @@ def test_the_person_says_which_number_is_the_month(desk: Desk) -> None:
     assert finance.statement.parts[0].operations[0].day == date(2026, 3, 4)
 
 
+def test_what_is_asked_during_a_new_reading_is_not_kept_for_it(desk: Desk) -> None:
+    """L'écran compare à chaque changement : pendant la lecture, c'est encore l'ancienne."""
+    bread = operation(date(2026, 3, 4), "BOULANGERIE", "-4.10")
+    finance = desk.open(ledger(bread))
+    desk.give(finance, "Date;Libellé;Montant\n03/04/2026;Boulangerie;-4.10\n")
+    finance.choose_day_order(False)
+    desk.later.go()
+    finance.choose_day_order(True)
+    assert finance.compare(0, "main") == ("new",)
+    assert finance.usual_account(0) == ""
+    desk.later.go()
+    assert finance.compare(0, "main") == ("saved",)
+    assert finance.usual_account(0) == "main"
+
+
 def test_the_person_says_if_positive_amounts_are_purchases(desk: Desk) -> None:
     card = "Date;Libellé;Montant\n03/12/2026;Librairie;45,90\n10/12/2026;Merci;-300,00\n"
     finance = desk.open()

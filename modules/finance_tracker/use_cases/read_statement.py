@@ -358,6 +358,7 @@ def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> St
     proven = {LineDoubt.NO_SIGN} if whole.check is BalanceCheck.RIGHT else set()
     if verdict.check is BalanceCheck.RIGHT:
         proven |= {LineDoubt.BALANCE, LineDoubt.STATUS, LineDoubt.TOO_WIDE}
+        proven.add(LineDoubt.TWO_READINGS)
         are_fees_sure = True
     return StatementPart(
         name=key[0],

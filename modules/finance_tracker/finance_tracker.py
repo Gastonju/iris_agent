@@ -726,6 +726,10 @@ class FinanceTracker(QObject):
 
     def _show(self, ledger: Ledger) -> None:
         self._book = _Book(ledger)
+        session = self.statement.session if self.statement else ""
+        if session and all(link.session != session for link in ledger.links):
+            # Sa banque est déconnectée : ce qu'elle a donné ne peut plus se ranger.
+            self._drop_file()
         self.changed.emit()
 
     def _drop_file(self) -> None:
@@ -793,6 +797,8 @@ class FinanceTracker(QObject):
             self.file_problem = found
         else:
             self._reading, self.statement = found
+            # Ce qui a été comparé pendant la lecture parlait de la précédente.
+            self._ticket = object()
         self.changed.emit()
 
 

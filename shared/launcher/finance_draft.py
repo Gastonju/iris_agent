@@ -72,10 +72,8 @@ class StatementDraft:
         """
         statement, before = self._finance.statement, self.parts
         if statement is self.statement:
-            if not self._finance.is_reading_file:
-                # Sinon, le module garderait ces comparaisons pour le relevé qui va arriver.
-                for part in before:
-                    part.choose_account(part.account)
+            for part in before:
+                part.choose_account(part.account)
             return
         self.statement = statement
         self.parts, self.not_shown, self.roles = [], 0, []

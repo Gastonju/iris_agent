@@ -94,6 +94,8 @@ SENSITIVE_PATH_PREFIXES = (
     "shared/typed_json.py",
     "shared/workbook.py",
     "shared/launcher/finance_connection.py",
+    "shared/launcher/finance_draft.py",
+    "shared/launcher/finance_words.py",
     "scripts/import_bank_key.py",
     "scripts/export_shared_key.py",
     "scripts/import_api_key_from_env.py",

@@ -1051,6 +1051,30 @@ def test_nothing_is_read_while_a_statement_is_being_checked(site: _Site) -> None
     assert len(site.bank.asked) == 3
 
 
+@pytest.mark.parametrize("is_withdrawn", [True, False])
+def test_leaving_a_bank_closes_what_was_being_checked(site: _Site, is_withdrawn: bool) -> None:
+    """Plus rien ne pourrait s'y ranger : « Ton PC a refusé » ne dirait pas pourquoi."""
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    assert finance.statement is not None and finance.statement.session == SESSION
+    if is_withdrawn:
+        connection.set_allowed(False)
+    else:
+        connection.disconnect_from(SESSION)
+    assert finance.statement is None
+
+
+def test_leaving_a_bank_keeps_the_file_being_checked(site: _Site) -> None:
+    finance, connection = site.connect()
+    site.desk.give(finance, _SAME_MONTH)
+    shown = finance.statement
+    connection.set_allowed(False)
+    site.go()
+    assert shown is not None and finance.statement is shown
+
+
 def test_a_new_bank_never_takes_the_place_of_a_statement_being_checked(site: _Site) -> None:
     finance, connection = site.open()
     site.ask(connection)

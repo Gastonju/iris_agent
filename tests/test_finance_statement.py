@@ -584,6 +584,28 @@ def test_both_amounts_are_given_when_one_is_not_sure(rent: str, read: str, other
     assert (str(line.amount), str(line.other)) == (read, other)
 
 
+def test_a_right_balance_proves_how_an_amount_is_read() -> None:
+    rows = (
+        "Date;Libellé;Montant;Solde",
+        "02/12/2026;LOYER;-650.25;1349.75",
+        "03/12/2026;INTERETS;1.650;{}",
+        "14/12/2026;MARCHE;-20.10;{}",
+    )
+    small = _only_part("\n".join(rows).format("1351.40", "1331.30"))
+    assert (small.check, _doubts(small)) == (_RIGHT, [(), (), ()])
+    assert small.operations[1].other is None
+    big = _only_part("\n".join(rows).format("2999.75", "2979.65"))
+    assert (big.check, big.operations[1].other) == (_WRONG, Decimal(1650))
+    assert _doubts(big) == [(), (LineDoubt.TWO_READINGS,), ()]
+
+
+def test_both_amounts_of_a_purchase_go_out() -> None:
+    text = "Date;Libellé;Montant\n03/12/2026;MERCI;-300.00\n14/12/2026;HOTEL;1.650"
+    (part,) = _read(text, is_card=True).parts
+    line = part.operations[1]
+    assert (line.amount, line.other) == (Decimal("-1.650"), Decimal(-1650))
+
+
 @pytest.mark.parametrize(
     ("title", "salary"),
     [("Montant (KWD)", "1850.00"), ("Montant", "1850.000"), ("Montant", "0.500")]
@@ -878,6 +900,7 @@ def test_a_balance_that_rises_with_each_purchase_is_owed(text: str) -> None:
     (part,) = statement.parts
     assert (_amounts(part), statement.asks_if_card) == (_OWED_AMOUNTS, False)
     assert (part.check, part.gap, part.closing) == (_RIGHT, None, Decimal("-131.03"))
+    assert part.opening in (None, Decimal("-500.00"))
 
 
 @pytest.mark.parametrize("count", [2, 3])
