@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from PySide6.QtCore import QDate
@@ -49,6 +49,8 @@ from shared.launcher.widgets import (
 from shared.ui_theme.theme import Theme
 
 _NAME_PX = 220
+# Un prélèvement mensuel n'est repéré qu'au troisième.
+_MONTHS_NEEDED = 3
 NO_NAME = "Donne-lui un nom, comme « Impôt sur le revenu »."
 NO_AMOUNT = "Écris un montant au-dessus de zéro, comme 250 ou 49,90. Ou laisse la case vide."
 NO_CURRENCY = "Choisis la devise."
@@ -129,8 +131,7 @@ class DuesPage(FinancePage):
             amount = due_amount(due.amount, due.currency)
             layout.addWidget(make_entry(theme, due.name, " · ".join(details), amount, actions))
         if not finance.upcoming:
-            text = tr("Aucun paiement attendu dans les 60 jours.")
-            layout.addWidget(make_paragraph(text, theme.slate_600))
+            layout.addWidget(make_paragraph(nothing_due_text(finance), theme.slate_600))
         return card
 
     def _dues(self) -> QWidget:
@@ -195,6 +196,35 @@ class DuesPage(FinancePage):
         )
         if is_agreed:
             self._change(lambda: self._finance.hide_due(due.key))
+
+
+def nothing_due_text(finance: FinanceControls) -> str:
+    """Dit qu'aucun paiement n'est attendu, ou ce qui manque à Iris pour l'affirmer.
+
+    Args:
+        finance: Le module.
+    """
+    reports = [finance.report(month) for month in finance.months[-_MONTHS_NEEDED:]]
+    if len(reports) < _MONTHS_NEEDED or reports[0].since:
+        return tr("Iris a besoin de trois mois de relevés pour repérer tes prélèvements.")
+    if is_late(finance) or any(report.missing for report in reports):
+        return tr("Il manque à Iris un relevé récent pour repérer tes prélèvements.")
+    return tr("Aucun paiement attendu dans les 60 jours.")
+
+
+def is_late(finance: FinanceControls) -> bool:
+    """Vrai si Iris ne sait rien du mois dernier, ni de celui-ci : il lui manque un relevé.
+
+    Args:
+        finance: Le module.
+    """
+    last_month = (finance.today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    balances = [
+        account.balance_day or date.min
+        for account in finance.accounts
+        if account.currency == finance.chosen_currency
+    ]
+    return max((*finance.months[-1:], *balances), default=date.min) < last_month
 
 
 def _in_a_month(today: date) -> date:

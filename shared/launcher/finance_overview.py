@@ -28,6 +28,7 @@ from shared.launcher.finance_controls import (
     MonthReportItem,
     MonthTotalItem,
 )
+from shared.launcher.finance_dues import is_late, nothing_due_text
 from shared.launcher.finance_page import (
     FinancePage,
     build_no_operation_card,
@@ -119,6 +120,11 @@ class OverviewPage(FinancePage):
         widgets.append(self._month_bar(report))
         if report.missing:
             widgets.append(make_paragraph(missing_text(report.missing), self._theme.amber_dark))
+        if is_late(finance):
+            text = tr(
+                "Tes chiffres s'arrêtent en {month}. Importe le relevé suivant pour être à jour."
+            ).format(month=month_and_year(last))
+            widgets.append(make_paragraph(text, self._theme.amber_dark))
         widgets += self._figures(report)
         if over := [total for total in report.totals if total.excess]:
             widgets.append(self._over_budget(over, report.currency))
@@ -279,8 +285,7 @@ class OverviewPage(FinancePage):
             detail = f"{when_text(due.day, finance.today)} · {due_amount(due.amount, due.currency)}"
             layout.addWidget(make_entry(theme, due.name, detail))
         if not finance.upcoming:
-            text = tr("Aucun paiement attendu dans les 60 jours.")
-            layout.addWidget(make_paragraph(text, theme.slate_600))
+            layout.addWidget(make_paragraph(nothing_due_text(finance), theme.slate_600))
         layout.addStretch(1)
         return card
 

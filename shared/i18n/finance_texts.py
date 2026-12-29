@@ -108,6 +108,9 @@ FINANCE_TEXTS: dict[str, str] = {
         "A statement for this month is probably missing for: {names}. So these figures are "
         "incomplete."
     ),
+    "Tes chiffres s'arrêtent en {month}. Importe le relevé suivant pour être à jour.": (
+        "Your figures stop in {month}. Import the next statement to be up to date."
+    ),
     "En pointillés : mois incomplet.": "Dotted: incomplete month.",
     "Un tiret : mois sans relevé.": "A dash: month without a statement.",
     "Où part ton argent": "Where your money goes",
@@ -124,6 +127,12 @@ FINANCE_TEXTS: dict[str, str] = {
     "{n} M": "{n}m",
     "À payer bientôt": "Due soon",
     "Aucun paiement attendu dans les 60 jours.": "No payment expected in the next 60 days.",
+    "Iris a besoin de trois mois de relevés pour repérer tes prélèvements.": (
+        "Iris needs three months of statements to spot your direct debits."
+    ),
+    "Il manque à Iris un relevé récent pour repérer tes prélèvements.": (
+        "Iris lacks a recent statement to spot your direct debits."
+    ),
     "Choisis une catégorie : elle vaut pour toutes les opérations du marchand, et pour les "
     "suivantes.": (
         "Choose a category: it applies to all the merchant's transactions, and to the next ones."
