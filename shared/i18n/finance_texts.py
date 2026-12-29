@@ -318,6 +318,12 @@ FINANCE_TEXTS: dict[str, str] = {
     "Ta banque ne répond pas pour l'instant. Réessaie dans quelques heures.": (
         "Your bank isn't answering for now. Try again in a few hours."
     ),
+    "Un de tes comptes n'a pas bien répondu cette fois-ci. Iris réessaiera.": (
+        "One of your accounts didn't answer properly this time. Iris will try again."
+    ),
+    "Ta banque n'a pas donné tous tes comptes cette fois-ci. Iris réessaiera.": (
+        "Your bank didn't give all your accounts this time. Iris will try again."
+    ),
     "L'accord donné à ta banque est terminé.": "The consent given to your bank has ended.",
     "Ta banque a reçu trop de demandes. Réessaie dans quelques heures.": (
         "Your bank has received too many requests. Try again in a few hours."

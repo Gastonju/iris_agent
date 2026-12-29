@@ -285,6 +285,20 @@ def test_a_statement_without_signs_recognises_what_the_person_corrected() -> Non
     assert match_operations(saved, found) == (Match(_SAVED, "1"), Match(_SAVED, "2"))
 
 
+@pytest.mark.parametrize(
+    "unsure",
+    [
+        _found(4, "CAFE", "4.10", doubts=(LineDoubt.NO_SIGN,)),
+        _found(4, "CAFE", "-4.10", doubts=(LineDoubt.NO_CURRENCY,)),
+    ],
+)
+def test_a_doubtful_line_never_takes_the_place_of_a_sure_one(unsure: FoundOperation) -> None:
+    """Sinon la ligne sûre, déjà enregistrée, serait proposée une deuxième fois."""
+    saved, sure = [operation(_on(4), "CAFE", "-4.10")], _found(4, "CAFE", "-4.10")
+    assert _known(saved, unsure, sure) == [_NEW, _SAVED]
+    assert _known(saved, sure, unsure) == [_SAVED, _NEW]
+
+
 def test_a_refund_is_not_the_purchase() -> None:
     saved = [operation(_on(4), "BOUTIQUE", "-20.00")]
     assert _known(saved, _found(4, "BOUTIQUE", "20.00")) == [_NEW]

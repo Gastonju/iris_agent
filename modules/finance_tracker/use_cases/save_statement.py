@@ -74,8 +74,9 @@ def add_part(
 ) -> Ledger:
     """Le livre avec un seul compte du relevé.
 
-    Un compte dont aucune ligne n'est gardée n'est pas créé, sauf s'il n'en a aucune, comme un
-    livret où rien n'a bougé : il a quand même un solde.
+    Un compte d'un fichier dont aucune ligne n'est gardée n'est pas créé, sauf s'il n'en a aucune,
+    comme un livret où rien n'a bougé : il a quand même un solde. Celui d'une banque connectée l'est
+    dès qu'il est nommé : ses prochaines opérations y arriveront.
 
     Args:
         ledger: Le livre.
@@ -88,8 +89,8 @@ def add_part(
     Raises:
         ValueError: Voir `add_statement`.
     """
-    is_empty = not part.operations and choice.name
-    if not (choice.account or choice.kept or is_empty):
+    is_named = choice.name and (part.bank_ids or not part.operations)
+    if not (choice.account or choice.kept or is_named):
         return ledger
     matches = compare(before or ledger, part, choice.account)
     ledger, account = _open_account(ledger, part, choice)
@@ -255,8 +256,11 @@ def _open_account(
     if part.closing is not None and day and _is_before(account.balance_day or day, day):
         account = replace(account, balance=part.closing, balance_day=day)
     if part.first_day and part.last_day:
-        opening, _day = _opening(part) or (None, None)
-        period = Period(part.first_day, part.last_day, opening, part.closing)
+        period = Period(part.first_day, part.last_day)
+        if not part.bank_ids:
+            # Rien ne dit quelles opérations compte le solde d'une banque : il ne prouverait rien.
+            opening, _day = _opening(part) or (None, None)
+            period = replace(period, opening=opening, closing=part.closing)
         account = add_known_days(account, period)
     if is_new:
         return replace(ledger, accounts=(*ledger.accounts, account)), account

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
 
-from modules.finance_tracker.entities.bank_link import BankLink, BankProblem
+from modules.finance_tracker.entities.bank_link import BankLink, BankProblem, ShownLine
 from modules.finance_tracker.entities.bank_statement import (
     BankStatement,
     FoundOperation,
@@ -33,6 +32,10 @@ _MOST_READS = 4
 _PAUSES_S = {BankProblem.TOO_MANY: 6 * 3600, BankProblem.BANK_DOWN: 4 * 3600}
 # La banque ajoute ou corrige parfois une opération quelques jours après.
 _OVERLAP = timedelta(days=10)
+# Une heure après l'accord, beaucoup de banques ne donnent plus que ces jours-là.
+_REACH = timedelta(days=90)
+_NEXT_DAY = timedelta(days=1)
+_ANSWERED = (Known.SAVED, Known.REFUSED)
 
 
 @dataclass(frozen=True)
@@ -81,9 +84,20 @@ def is_due(link: BankLink, now: int, *, has_forgotten: bool) -> bool:
     return now - last >= _EVERY_S or (has_forgotten and link.settled < last)
 
 
-def first_day(link: BankLink) -> date | None:
-    """Premier jour à demander, `None` pour tout ce que la banque donne."""
-    return _day(link.settled) - _OVERLAP if link.settled else None
+def first_day(account: Account, today: date) -> date | None:
+    """Premier jour à demander pour un compte, `None` pour tout ce que la banque donne.
+
+    Dix jours avant le dernier connu. S'il manque des jours que la banque donne encore, dix jours
+    avant ceux-là : une question y attend peut-être, qu'un relevé plus récent a laissée derrière.
+
+    Args:
+        account: Le compte.
+        today: Date du jour.
+    """
+    # Un jour à venir vient d'une horloge remise à l'heure depuis.
+    starts = [min(period.last, today) - _OVERLAP for period in account.known]
+    within_reach = (start for start in starts if start >= today - _REACH)
+    return next(within_reach, starts[-1] if starts else None)
 
 
 def _day(moment: int) -> date:
@@ -126,19 +140,19 @@ def remove_links(ledger: Ledger, sessions: Sequence[str]) -> Ledger:
     return replace(ledger, links=links)
 
 
-def note_problem(ledger: Ledger, session: str, problem: BankProblem, now: int) -> Ledger:
-    """Retient une lecture qui n'a rien donné, pour ne pas trop en demander.
+def note_problem(ledger: Ledger, session: str, problem: BankProblem | None, now: int) -> Ledger:
+    """Retient une lecture qui n'a rien donné : la banque l'a comptée quand même.
 
     Args:
         ledger: Le livre.
-        session: Numéro de la connexion.
-        problem: Pourquoi.
+        session: Numéro de la connexion. Rien ne change si elle n'existe plus.
+        problem: Pourquoi, `None` si Iris l'a abandonnée ou n'a pas pu l'enregistrer.
         now: Heure, en secondes depuis 1970.
     """
-    if problem in (BankProblem.UNREACHABLE, BankProblem.NOT_ALLOWED):
-        # La demande n'est pas arrivée jusqu'à la banque.
-        return ledger
-    return _with(ledger, _counted(_link(ledger, session), now, problem))
+    links = tuple(
+        _counted(link, now, problem) if link.session == session else link for link in ledger.links
+    )
+    return replace(ledger, links=links)
 
 
 def _counted(link: BankLink, now: int, problem: BankProblem | None) -> BankLink:
@@ -150,19 +164,25 @@ def _counted(link: BankLink, now: int, problem: BankProblem | None) -> BankLink:
 
 
 def add_reading(
-    ledger: Ledger, session: str, reading: Reading, now: int
+    ledger: Ledger,
+    session: str,
+    reading: Reading,
+    now: int,
+    before: BankStatement | None = None,
 ) -> tuple[Ledger, BankStatement]:
     """Range ce que la banque vient de donner.
 
-    Les opérations sûres des comptes déjà suivis s'ajoutent seules. Attendent la personne : toutes
-    celles d'une première lecture, un compte inconnu, une opération qui ressemble à une autre, ou à
-    qui il manque quelque chose.
+    Les opérations sûres des comptes déjà suivis s'ajoutent seules. Attendent la personne : un
+    compte à ranger, une opération qui ressemble à une autre, ou à qui il manque quelque chose. Les
+    jours d'un compte où quelque chose attend ne deviennent connus qu'avec sa réponse : d'ici là,
+    chaque lecture les redemande.
 
     Args:
         ledger: Le livre.
         session: Numéro de la connexion.
         reading: Ce qu'elle a donné.
         now: Heure, en secondes depuis 1970.
+        before: Ce qui attendait déjà la personne.
 
     Returns:
         Le livre, et ce que la personne doit vérifier : aucun compte s'il ne reste rien.
@@ -171,27 +191,30 @@ def add_reading(
         ValueError: Cette connexion n'existe plus.
     """
     link = _link(ledger, session)
-    since, waiting = first_day(link), []
+    old = before.parts if before else ()
+    shown, followed, waiting = list(link.shown), list(link.accounts), []
     for part in reading.parts:
+        part = _with_older(part, old)
         account = linked_account(ledger, part)
-        if account is None:
-            if not set(link.skipped) & set(part.bank_ids):
-                waiting.append(part)
-            continue
-        part, sure = _sort(ledger, part, account, since)
-        choice = PartChoice(account.key, "", account.currency, sure)
-        ledger = add_part(ledger, part, choice, is_answer=False)
-        if _unsaved(ledger, part, account):
+        if account is not None:
+            followed.append(account.key)
+            part = _since(part, first_day(account, _day(now)))
+            ledger, is_settled = _add_sure(ledger, part, account, shown)
+        else:
+            is_settled = _is_left_out(link, part)
+        if not is_settled:
             waiting.append(part)
-    # Des jours trop anciens pour la banque ne reviendront pas en insistant.
-    is_whole = reading.problem in (None, BankProblem.PERIOD)
-    is_settled = is_whole and not waiting
-    link = _counted(link, now, reading.problem)
-    link = replace(link, read_at=now, settled=now if is_settled else link.settled)
-    left = BankStatement(
-        Layout("", ()), (), tuple(waiting), session=session, read_at=now if is_whole else 0
+    # Un compte que la banque n'a pas donné cette fois-ci : ce qui y attendait attend toujours.
+    absent = [known for known in old if not any(_is_same(known, part) for part in reading.parts)]
+    left = BankStatement(Layout("", ()), (), tuple(absent), session=session, read_at=now)
+    waiting += (part for part, _, _ in _waiting_in(ledger, left))
+    link = replace(
+        _counted(link, now, reading.problem),
+        read_at=now,
+        settled=link.settled if waiting else now,
+        accounts=tuple(dict.fromkeys(followed)),
     )
-    return _with(ledger, link), left
+    return _with(ledger, link), replace(left, parts=tuple(waiting))
 
 
 def add_answer(ledger: Ledger, statement: BankStatement, choices: Sequence[PartChoice]) -> Ledger:
@@ -199,7 +222,7 @@ def add_answer(ledger: Ledger, statement: BankStatement, choices: Sequence[PartC
 
     Args:
         ledger: Le livre.
-        statement: Ce qu'elle a vérifié (voir `add_reading`).
+        statement: Ce qu'elle a vérifié (voir `left_to_check`).
         choices: Une par compte, dans le même ordre.
 
     Raises:
@@ -207,11 +230,21 @@ def add_answer(ledger: Ledger, statement: BankStatement, choices: Sequence[PartC
     """
     link = _link(ledger, statement.session)
     ledger = add_statement(ledger, statement, choices)
-    left_out = [part for part in statement.parts if linked_account(ledger, part) is None]
+    followed, skipped, shown = list(link.accounts), list(link.skipped), list(link.shown)
+    for part, choice in zip(statement.parts, choices, strict=True):
+        account = linked_account(ledger, replace(part, currency=part.currency or choice.currency))
+        if account is None:
+            # Nommé, il existerait, même sans aucune ligne : la personne n'en a pas voulu.
+            skipped.append((part.bank_ids[0], part.currency or ""))
+            continue
+        followed.append(account.key)
+        shown += (ShownLine(account.key, line) for line in part.operations if not line.is_complete)
     link = replace(
         link,
         settled=max(link.settled, statement.read_at),
-        skipped=(*link.skipped, *(part.bank_ids[0] for part in left_out)),
+        accounts=tuple(dict.fromkeys(followed)),
+        skipped=tuple(skipped),
+        shown=tuple(shown),
     )
     return _with(ledger, link)
 
@@ -223,14 +256,27 @@ def count_waiting(ledger: Ledger, statement: BankStatement) -> tuple[int, int]:
         ledger: Le livre d'aujourd'hui : un relevé a pu apporter ces opérations depuis.
         statement: Ce que `add_reading` a laissé.
     """
-    accounts = lines = 0
-    for part in statement.parts:
-        account = linked_account(ledger, part)
-        if account is None:
-            accounts += 1
-        else:
-            lines += len(_unsaved(ledger, part, account))
-    return accounts, lines
+    waiting = list(_waiting_in(ledger, statement))
+    accounts = sum(account is None for _, account, _ in waiting)
+    return accounts, sum(known is not Known.SAVED for _, _, lines in waiting for _, known in lines)
+
+
+def left_to_check(ledger: Ledger, statement: BankStatement) -> BankStatement:
+    """Ce qu'il faut montrer à la personne : ce qui attend encore, sans ce qu'elle a déjà écarté.
+
+    Args:
+        ledger: Le livre d'aujourd'hui.
+        statement: Ce que `add_reading` a laissé.
+    """
+    parts = []
+    for part, account, lines in _waiting_in(ledger, statement):
+        if account is not None:
+            lighter = replace(part, operations=tuple(line for line, _ in lines))
+            # Deux cafés pareils, dont un seul écarté : sans lui, l'autre passerait pour lui.
+            if _compared(ledger, lighter, account) == lines:
+                part = lighter
+        parts.append(part)
+    return replace(statement, parts=tuple(parts))
 
 
 def _link(ledger: Ledger, session: str) -> BankLink:
@@ -245,38 +291,112 @@ def _with(ledger: Ledger, link: BankLink) -> Ledger:
     return replace(ledger, links=links)
 
 
-def _sort(
-    ledger: Ledger, part: StatementPart, account: Account, since: date | None
-) -> tuple[StatementPart, dict[int, Decimal]]:
-    """Laisse de côté les lignes trop anciennes ou déjà refusées, et trouve les sûres.
+def _is_same(one: StatementPart, other: StatementPart) -> bool:
+    """Vrai si c'est le même compte de la banque, dans la même devise."""
+    return one.currency == other.currency and not set(one.bank_ids).isdisjoint(other.bank_ids)
+
+
+def _is_left_out(link: BankLink, part: StatementPart) -> bool:
+    return any((mark, part.currency or "") in link.skipped for mark in part.bank_ids)
+
+
+def _with_older(part: StatementPart, before: Sequence[StatementPart]) -> StatementPart:
+    """Ce compte, et les lignes plus anciennes qui y attendaient déjà.
+
+    La banque donne tout l'historique pendant une heure, puis seulement les derniers mois.
+    """
+    old = next((known for known in before if _is_same(known, part)), None)
+    if old is None or old.first_day is None or old.last_day is None or part.first_day is None:
+        return part
+    first, given = part.first_day, set(part.operations)
+    older = (
+        line for line in old.operations if (line.day < first if line.day else line not in given)
+    )
+    lines = sorted((*older, *part.operations), key=lambda line: line.day or date.max)
+    if old.last_day >= first - _NEXT_DAY:
+        first = min(first, old.first_day)
+    return replace(part, operations=tuple(lines), first_day=first)
+
+
+def _since(part: StatementPart, day: date | None) -> StatementPart:
+    """Ce compte à partir de ce jour : avant, Iris connaît déjà tout."""
+    if day is None:
+        return part
+    lines = tuple(line for line in part.operations if line.day is None or line.day >= day)
+    return replace(part, operations=lines, first_day=max(day, part.first_day or day))
+
+
+def _add_sure(
+    ledger: Ledger, part: StatementPart, account: Account, shown: list[ShownLine]
+) -> tuple[Ledger, bool]:
+    """Ajoute à un compte suivi ce qui est sûrement nouveau.
 
     Args:
         ledger: Le livre.
         part: Ce que la banque a donné de ce compte.
         account: Le compte.
-        since: Premier jour demandé, `None` à la première lecture : la personne vérifie alors tout.
+        shown: Lignes que la personne a déjà vues. Celles de ce compte en sont retirées.
 
     Returns:
-        Ce compte sans ces lignes, puis le rang et le montant de celles qui sont sûrement nouvelles.
+        Le livre, et vrai si rien n'y attend la personne : ces jours sont alors connus.
     """
-    left: list[FoundOperation] = []
-    sure: dict[int, Decimal] = {}
-    for line, match in zip(part.operations, compare(ledger, part, account.key), strict=True):
-        is_old = since is not None and line.day is not None and line.day < since
-        if is_old or match.known is Known.REFUSED:
+    sure, is_settled = {}, True
+    for rank, (line, known) in enumerate(_compared(ledger, part, account)):
+        if known in _ANSWERED or _was_shown(line, account, shown):
             continue
-        is_sure = since and match.known is Known.NEW and line.day and not line.doubts
-        if is_sure and line.amount is not None:
-            sure[len(left)] = line.amount
-        left.append(line)
-    return replace(part, operations=tuple(left)), sure
+        if known is Known.NEW and line.day and line.amount is not None and not line.doubts:
+            sure[rank] = line.amount
+        else:
+            is_settled = False
+    choice = PartChoice(account.key, "", account.currency, sure)
+    dated = part if is_settled else replace(part, first_day=None)
+    return add_part(ledger, dated, choice, is_answer=False), is_settled
 
 
-def _unsaved(ledger: Ledger, part: StatementPart, account: Account) -> list[FoundOperation]:
-    """Lignes de ce compte qui ne sont pas encore dans le livre, et que rien n'a refusées."""
+def _waiting_in(
+    ledger: Ledger, statement: BankStatement
+) -> Iterator[tuple[StatementPart, Account | None, list[tuple[FoundOperation, Known]]]]:
+    """Les comptes où quelque chose attend encore.
+
+    Args:
+        ledger: Le livre d'aujourd'hui.
+        statement: Ce que `add_reading` a laissé.
+
+    Yields:
+        Un compte de la banque, celui d'Iris (`None` s'il faut le ranger), et ses lignes sans celles
+        que la personne a déjà écartées ou vues.
+    """
+    link = _link(ledger, statement.session)
+    shown = list(link.shown)
+    for part in statement.parts:
+        account = linked_account(ledger, part)
+        if account is None:
+            if not _is_left_out(link, part):
+                yield part, None, []
+            continue
+        lines: list[tuple[FoundOperation, Known]] = [
+            (line, known)
+            for line, known in _compared(ledger, part, account)
+            if known is not Known.REFUSED and not _was_shown(line, account, shown)
+        ]
+        if any(known is not Known.SAVED for _, known in lines):
+            yield part, account, lines
+
+
+def _compared(
+    ledger: Ledger, part: StatementPart, account: Account
+) -> list[tuple[FoundOperation, Known]]:
+    """Chaque ligne de ce compte, et ce qu'Iris en sait."""
     matches = compare(ledger, part, account.key)
-    return [
-        line
-        for line, match in zip(part.operations, matches, strict=True)
-        if match.known not in (Known.SAVED, Known.REFUSED)
-    ]
+    return [(line, match.known) for line, match in zip(part.operations, matches, strict=True)]
+
+
+def _was_shown(line: FoundOperation, account: Account, shown: list[ShownLine]) -> bool:
+    """Vrai si la personne a déjà vu cette ligne, qui ne peut pas être gardée.
+
+    Elle est alors retirée de `shown` : une deuxième ligne pareille est nouvelle.
+    """
+    if line.is_complete or (seen := ShownLine(account.key, line)) not in shown:
+        return False
+    shown.remove(seen)
+    return True

@@ -108,9 +108,16 @@ def remove_account(ledger: Ledger, key: str) -> Ledger:
     removed = ledger.account(key)
     if removed is None:
         raise ValueError("compte absent")
-    links = ledger.links
-    if removed.bank_id:
-        links = tuple(replace(link, skipped=(*link.skipped, removed.bank_id)) for link in links)
+    left_out = ((removed.bank_id, removed.currency),) if removed.bank_id else ()
+    links = tuple(
+        replace(
+            link,
+            accounts=tuple(known for known in link.accounts if known != key),
+            skipped=(*link.skipped, *left_out),
+            shown=tuple(line for line in link.shown if line.account != key),
+        )
+        for link in ledger.links
+    )
     return replace(
         ledger,
         accounts=tuple(account for account in ledger.accounts if account is not removed),

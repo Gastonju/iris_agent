@@ -10,9 +10,9 @@ import logging
 import secrets
 import time
 import webbrowser
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from functools import partial
 from typing import Any, Protocol
@@ -32,6 +32,7 @@ from modules.finance_tracker.adapters.enable_banking import (
 from modules.finance_tracker.entities.bank_link import BankError, BankLink, BankProblem
 from modules.finance_tracker.entities.bank_statement import BankStatement, StatementPart
 from modules.finance_tracker.entities.ledger import Ledger
+from modules.finance_tracker.entities.operation import Account
 from modules.finance_tracker.use_cases import follow_bank
 from modules.finance_tracker.use_cases.follow_bank import Reading
 from shared.bookkeeping import ConnectedBank
@@ -45,8 +46,11 @@ logger = logging.getLogger(__name__)
 # Le réseau n'est pas toujours là au démarrage du PC.
 _FIRST_LOOK_MS = 60_000
 _LOOK_MS = 30 * 60_000
-# Ces raisons ne concernent qu'un compte : les autres peuvent encore répondre.
-_OF_ONE_ACCOUNT = (BankProblem.BANK_DOWN, BankProblem.PERIOD, BankProblem.UNREADABLE)
+# Ces raisons ne concernent peut-être qu'un compte : les autres peuvent encore répondre.
+_OF_ONE_ACCOUNT = (
+    *(BankProblem.BANK_DOWN, BankProblem.SERVICE_DOWN),
+    *(BankProblem.PERIOD, BankProblem.UNREADABLE),
+)
 
 Run = Callable[[Callable[[], None]], None]
 Edit = Callable[[Ledger], Ledger]
@@ -330,11 +334,14 @@ class BankConnection(QObject):
             key: Numéro de la connexion.
         """
         if key in self._waiting:
-            self._desk.review(self._waiting[key])
+            shown = follow_bank.left_to_check(self._desk.ledger, self._waiting[key])
+            self._desk.review(shown)
 
     def forget_waiting(self, key: str) -> None:
-        """La personne a répondu : il ne reste rien à vérifier."""
-        self._waiting.pop(key, None)
+        """La personne a répondu : ne reste que ce qu'une lecture a donné entre-temps."""
+        waiting = self._waiting.get(key)
+        if waiting and not any(follow_bank.count_waiting(self._desk.ledger, waiting)):
+            del self._waiting[key]
 
     def _read_next(self) -> None:
         while self._queue and self.step is BankStep.IDLE:
@@ -345,11 +352,11 @@ class BankConnection(QObject):
         if link is None:
             return
         self._tried.add(key)
-        followed = {account.bank_id for account in self._desk.ledger.accounts}
+        ledger, today = self._desk.ledger, datetime.fromtimestamp(self._now(), UTC).date()
 
         def read() -> Reading:
-            known = accounts or self._service.session(key).accounts
-            return _read_accounts(self._service, known, link, followed)
+            given = accounts or self._service.session(key).accounts
+            return _read_accounts(self._service, given, link, ledger, today)
 
         self._ask(BankStep.READING, read, partial(self._on_reading, key, is_shown), key)
 
@@ -357,7 +364,9 @@ class BankConnection(QObject):
         left: list[BankStatement] = []
 
         def add(ledger: Ledger) -> Ledger:
-            ledger, waiting = follow_bank.add_reading(ledger, key, reading, self._now())
+            ledger, waiting = follow_bank.add_reading(
+                ledger, key, reading, self._now(), self._waiting.get(key)
+            )
             left.append(waiting)
             return ledger
 
@@ -509,43 +518,77 @@ def _moment(seconds: int) -> datetime | None:
 
 def _read_accounts(
     service: EnableBanking,
-    accounts: tuple[BankAccount, ...],
+    accounts: Sequence[BankAccount],
     link: BankLink,
-    followed: Collection[str],
+    ledger: Ledger,
+    today: date,
 ) -> Reading:
-    """Lit chaque compte. Un compte qui ne répond pas n'empêche pas les autres.
+    """Lit chaque compte. Un compte qui manque ou ne répond pas n'empêche pas les autres.
 
     Args:
         service: Le service.
-        accounts: Les comptes de cette connexion.
-        link: Ce qu'Iris en sait.
-        followed: Empreintes des comptes déjà dans Iris.
+        accounts: Les comptes que cette connexion donne.
+        link: Ce qu'Iris sait d'elle.
+        ledger: Le livre.
+        today: Date du jour.
 
     Raises:
         BankError: Aucun compte n'a pu être lu.
     """
+    given = {mark for account in accounts for mark in account.ids}
+    followed = [known for known in ledger.accounts if known.key in link.accounts]
+    is_missing = not accounts or any(known.bank_id not in given for known in followed)
     parts: list[StatementPart] = []
     problem: BankProblem | None = None
+    silent: BankProblem | None = None
+    has_read = False
     for account in accounts:
-        if not set(account.ids).isdisjoint(link.skipped):
+        mine = [known for known in ledger.accounts if known.bank_id in account.ids]
+        if not mine and any(mark in account.ids for mark, _ in link.skipped):
             continue
-        is_followed = not set(account.ids).isdisjoint(followed)
         try:
-            if not (account.name or is_followed):
-                account = replace(account, name=service.name_of(account))
-            since = follow_bank.first_day(link) if is_followed else None
-            try:
-                parts += service.read(account, since)
-            except BankError as error:
-                if error.problem is not BankProblem.PERIOD or since is None:
-                    raise
-                # Trop loin pour cette banque : autant qu'elle veut bien, et la personne le saura.
-                parts += service.read(account, None)
-                problem = problem or BankProblem.PERIOD
+            found, late = _read_account(service, account, mine, today)
         except BankError as error:
-            problem = error.problem
-            if problem not in _OF_ONE_ACCOUNT:
-                break
-    if problem is not None and not parts:
-        raise BankError(problem)
+            if error.problem in _OF_ONE_ACCOUNT:
+                silent = error.problem
+                continue
+            if not has_read:
+                raise
+            return Reading(tuple(parts), error.problem)
+        parts += found
+        problem, has_read = problem or late, True
+    if not has_read and (silent or is_missing):
+        raise BankError(silent or BankProblem.MISSING_ACCOUNT)
+    if silent:
+        problem = problem or BankProblem.SILENT_ACCOUNT
+    elif is_missing:
+        problem = problem or BankProblem.MISSING_ACCOUNT
     return Reading(tuple(parts), problem)
+
+
+def _read_account(
+    service: EnableBanking, account: BankAccount, mine: Sequence[Account], today: date
+) -> tuple[tuple[StatementPart, ...], BankProblem | None]:
+    """Lit un compte, depuis les derniers jours connus.
+
+    Args:
+        service: Le service.
+        account: Le compte de la banque.
+        mine: Ceux d'Iris qui le suivent, un par devise. Vide s'il est nouveau.
+        today: Date du jour.
+
+    Returns:
+        Une partie par devise, et `PERIOD` si la banque ne donne plus tous ces jours.
+    """
+    if not (account.name or mine):
+        account = replace(account, name=service.name_of(account))
+    starts = [day for known in mine if (day := follow_bank.first_day(known, today))]
+    currencies = [known.currency for known in mine]
+    since = min(starts, default=None)
+    try:
+        return service.read(account, since, currencies), None
+    except BankError as error:
+        if error.problem is not BankProblem.PERIOD or since is None:
+            raise
+    # Trop loin pour cette banque : autant qu'elle veut bien, et la personne le saura.
+    return service.read(account, None, currencies), BankProblem.PERIOD

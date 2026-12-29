@@ -40,13 +40,17 @@ pytestmark = pytest.mark.usefixtures("qt_app")
 _D = Decimal
 _HOUR = 3600
 _OTHER_UID = "17cc67f4-45d6-494b-adac-09b5cbc7e2b6"
+_READ_SESSION = f"GET /sessions/{SESSION}"
 _LINES = f"GET /accounts/{UID}/transactions"
 _BALANCES = f"GET /accounts/{UID}/balances"
+_OTHER_LINES = f"GET /accounts/{_OTHER_UID}/transactions"
+_MAIN, _SAVINGS = (UID, "empreinte"), (_OTHER_UID, "autre empreinte")
 _MONTH = [
     booked("2026-12-28", "VIR SALAIRE DECEMBRE", "1500.00"),
     booked("2026-12-14", "CARTE 13/12 BOULANGERIE DU PORT", "-5.20"),
     booked("2026-12-05", "PRLV LOYER RESIDENCE DES PINS", "-600.00"),
 ]
+_COFFEE = booked("2026-12-29", "CARTE CAFE DU COIN", "-2.50")
 _SAME_MONTH = """Date;Libellé;Montant;Solde
 05/12/2026;PRLV LOYER RESIDENCE DES PINS;-600,00;1400,00
 14/12/2026;CARTE 13/12 BOULANGERIE DU PORT;-5,20;1394,80
@@ -102,6 +106,27 @@ class _Site:
     def later(self, hours: int = 12) -> None:
         self.now += hours * _HOUR
 
+    def look(self, connection: BankConnection, times: int = 1) -> None:
+        """Laisse passer autant de demi-journées. Iris relit d'elle-même à chacune."""
+        for _ in range(times):
+            self.later()
+            connection.refresh_due()
+            self.go()
+
+    def add_savings(self) -> None:
+        """Un livret de plus, chez la même banque."""
+        savings = account(_OTHER_UID, "autre empreinte", product="Livret", account_id={})
+        self.bank.answers["POST /sessions"] = {
+            "session_id": SESSION,
+            "accounts": [savings, account()],
+            "access": {"valid_until": "2027-06-27T09:00:00+00:00"},
+        }
+        self.bank.answers[_READ_SESSION] = _session(_MAIN, _SAVINGS)
+        self.bank.answers[f"GET /accounts/{_OTHER_UID}/details"] = savings
+        self.bank.answers[_OTHER_LINES] = {"transactions": []}
+        amount = balance("CLBD", "50.00", "2026-12-28")
+        self.bank.answers[f"GET /accounts/{_OTHER_UID}/balances"] = {"balances": [amount]}
+
 
 @pytest.fixture
 def site(tmp_path: Path) -> _Site:
@@ -110,6 +135,15 @@ def site(tmp_path: Path) -> _Site:
 
 def _labels(finance: FinanceTracker) -> list[str]:
     return [line.label for line in finance.operations()]
+
+
+def _session(*accounts: tuple[str, str]) -> dict[str, object]:
+    """Une connexion acceptée, et ses comptes : le numéro et l'empreinte de chacun."""
+    return {
+        "status": "AUTHORIZED",
+        "accounts_data": [{"uid": uid, "identification_hash": mark} for uid, mark in accounts],
+        "access": {"valid_until": "2027-06-27T09:00:00+00:00"},
+    }
 
 
 # ─── Sans clé, sans accord ────────────────────────────────────────────────────
@@ -343,6 +377,25 @@ def test_what_is_not_sure_waits_for_the_person(site: _Site) -> None:
     assert (connection.links[0].to_check, len(finance.operations())) == (0, 3)
 
 
+def test_a_question_that_comes_during_the_answer_still_waits(site: _Site) -> None:
+    finance, connection = site.connect()
+    first = booked("2026-12-28", "VIREMENT RECU DE MON EMPLOYEUR", "1500.00")
+    second = booked("2026-12-27", "MARCHE DU PORT", "5.20", credit_debit_indicator=None)
+    site.bank.answers[_LINES] = {"transactions": [first]}
+    site.look(connection)
+    assert connection.links[0].to_check == 1
+    # Une lecture est partie juste avant que la personne ouvre la question.
+    site.bank.answers[_LINES] = {"transactions": [first, second]}
+    connection.refresh(SESSION)
+    connection.check(SESSION)
+    site.go()
+    assert finance.statement is not None and len(finance.statement.parts[0].operations) == 1
+    assert finance.save_statement([PartChoice(finance.accounts[0].key, "", "EUR", {})])
+    assert connection.links[0].to_check == 1
+    connection.check(SESSION)
+    assert [line.label for line in finance.statement.parts[0].operations] == ["MARCHE DU PORT"]
+
+
 def test_the_same_month_read_twice_gives_the_same_operations(tmp_path: Path) -> None:
     """Critère du plan : mêmes opérations que le relevé, et aucun doublon par-dessus."""
     site = _Site(tmp_path)
@@ -412,44 +465,118 @@ def test_no_internet_costs_nothing_and_never_loops(site: _Site) -> None:
     assert (len(site.bank.asked), connection.links[0].next_read) == (1, None)
 
 
-def test_an_account_that_fails_never_hides_the_others(site: _Site) -> None:
-    finance, connection = site.open()
-    second = account(_OTHER_UID, "autre empreinte", product="Livret", account_id={})
-    site.bank.answers["POST /sessions"] = {
-        "session_id": SESSION,
-        "accounts": [second, account()],
-        "access": {"valid_until": "2027-06-27T09:00:00+00:00"},
-    }
-    site.bank.answers[f"GET /accounts/{_OTHER_UID}/transactions"] = refusal(400, "ASPSP_ERROR")
-    site.ask(connection)
-    connection.finish(site.back())
-    site.go()
-    assert finance.statement is not None
-    assert [part.name for part in finance.statement.parts] == ["Compte courant 4567"]
-    assert connection.links[0].problem == BankProblem.BANK_DOWN
-    finance.save_statement(keep_new(finance))
+@pytest.mark.parametrize("failure", [refusal(400, "ASPSP_ERROR"), refusal(500)])
+def test_an_account_that_never_answers_never_stops_the_others(
+    site: _Site, failure: httpx.Response
+) -> None:
+    site.add_savings()
+    site.bank.answers[_OTHER_LINES] = failure
+    finance, connection = site.connect()
+    assert connection.links[0].problem == BankProblem.SILENT_ACCOUNT
+    site.bank.answers[_LINES] = {"transactions": [_COFFEE, *_MONTH]}
+    site.look(connection)
+    (bank,) = connection.links
+    # Le compte courant avance seul, et la banque n'est pas laissée de côté pour autant.
+    assert (_LINES, {"date_from": "2026-12-19"}) in site.bank.asked
+    assert (_labels(finance)[0], bank.to_check, bank.new_accounts) == ("CARTE CAFE DU COIN", 0, 0)
+    assert (bank.problem, bank.next_read) == (BankProblem.SILENT_ACCOUNT, None)
 
     # Le livret répond enfin : ses opérations d'avant ne sont pas perdues.
     old = booked("2026-03-01", "VIR EPARGNE", "200.00")
-    site.bank.answers[f"GET /accounts/{_OTHER_UID}/transactions"] = {"transactions": [old]}
-    site.bank.answers[f"GET /accounts/{_OTHER_UID}/balances"] = {"balances": []}
-    site.bank.answers[f"GET /accounts/{_OTHER_UID}/details"] = second
-    site.bank.answers[f"GET /sessions/{SESSION}"] = {
-        "status": "AUTHORIZED",
-        "accounts_data": [
-            {"uid": UID, "identification_hash": "empreinte"},
-            {"uid": _OTHER_UID, "identification_hash": "autre empreinte"},
-        ],
-        "access": {"valid_until": "2027-06-27T09:00:00+00:00"},
-    }
-    site.later()
-    connection.refresh(SESSION)
-    site.go()
+    site.bank.answers[_OTHER_LINES] = {"transactions": [old]}
+    site.look(connection)
     assert (connection.links[0].new_accounts, connection.links[0].problem) == (1, "")
     connection.check(SESSION)
     assert finance.statement is not None
     (part,) = finance.statement.parts
     assert (part.name, [line.label for line in part.operations]) == ("Livret", ["VIR EPARGNE"])
+
+
+def test_a_bank_that_gives_no_account_for_a_month_loses_nothing(site: _Site) -> None:
+    finance, connection = site.connect()
+    site.bank.answers[_READ_SESSION] = _session()
+    site.look(connection, times=60)
+    (bank,) = connection.links
+    assert (bank.problem, bank.next_read) == (BankProblem.MISSING_ACCOUNT, None)
+    assert bank.read_at == datetime.fromtimestamp(NOW)
+    site.bank.answers[_READ_SESSION] = _session(_MAIN)
+    late = booked("2027-01-08", "PRLV ASSURANCE", "-80.00")
+    site.bank.answers[_LINES] = {"transactions": [late]}
+    site.look(connection)
+    assert (_LINES, {"date_from": "2026-12-19"}) in site.bank.asked
+    assert (_labels(finance)[0], connection.links[0].problem) == ("PRLV ASSURANCE", "")
+
+
+def test_an_account_missing_for_weeks_is_said_then_caught_up(site: _Site) -> None:
+    site.add_savings()
+    finance, connection = site.connect()
+    site.bank.answers[_READ_SESSION] = _session(_MAIN)
+    site.bank.answers[_LINES] = {"transactions": [_COFFEE, *_MONTH]}
+    site.look(connection, times=42)
+    (bank,) = connection.links
+    assert (bank.problem, bank.next_read) == (BankProblem.MISSING_ACCOUNT, None)
+    assert bank.read_at == datetime.fromtimestamp(site.now)
+    # Le compte courant n'a pas attendu.
+    assert _labels(finance)[0] == "CARTE CAFE DU COIN"
+    # Iris redémarre avant que le livret revienne.
+    finance, connection = site.open()
+    site.bank.answers[_READ_SESSION] = _session(_MAIN, _SAVINGS)
+    late = booked("2027-01-05", "VIR EPARGNE JANVIER", "50.00")
+    site.bank.answers[_OTHER_LINES] = {"transactions": [late]}
+    site.look(connection)
+    assert (_labels(finance)[0], connection.links[0].problem) == ("VIR EPARGNE JANVIER", "")
+
+
+def test_leaving_out_the_dollars_keeps_the_euros(site: _Site) -> None:
+    site.bank.answers[_BALANCES] = {
+        "balances": [
+            balance("CLBD", "2894.80", "2026-12-28"),
+            balance("CLBD", "0.00", "2026-12-28", "USD"),
+        ]
+    }
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    euros, _dollars = keep_new(finance)
+    assert finance.save_statement([euros, PartChoice("", "", "USD", {})])
+    # Ce choix est retenu au lancement suivant.
+    finance, connection = site.open()
+    site.bank.answers[_LINES] = {"transactions": [_COFFEE, *_MONTH]}
+    site.look(connection)
+    assert (_labels(finance)[0], len(finance.accounts)) == ("CARTE CAFE DU COIN", 1)
+    assert connection.links[0].new_accounts == 0
+
+
+def test_an_account_left_out_is_no_longer_read(site: _Site) -> None:
+    site.add_savings()
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    _savings, main = keep_new(finance)
+    assert finance.save_statement([PartChoice("", "", "EUR", {}), main])
+    site.bank.asked.clear()
+    site.look(connection)
+    assert site.bank.names() == [_READ_SESSION, _LINES, _BALANCES]
+    assert connection.links[0].problem == ""
+
+
+def test_the_history_given_only_once_waits_for_the_person(site: _Site) -> None:
+    old = booked("2024-03-02", "VIR TRES ANCIEN", "10.00")
+    site.bank.answers[_LINES] = {"transactions": [*_MONTH, old]}
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    # Elle répondra plus tard, et la banque ne donne alors plus que les derniers mois.
+    finance.forget_file()
+    site.bank.answers[_LINES] = {"transactions": [_COFFEE, *_MONTH]}
+    site.look(connection)
+    connection.check(SESSION)
+    assert finance.statement is not None
+    (part,) = finance.statement.parts
+    assert part.operations[0].label == "VIR TRES ANCIEN" and len(part.operations) == 5
 
 
 def test_days_too_old_for_the_bank_are_said(site: _Site) -> None:

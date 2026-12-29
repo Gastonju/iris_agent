@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
 
+from modules.finance_tracker.entities.bank_statement import FoundOperation
+
 
 class BankProblem(StrEnum):
     """Pourquoi la banque n'a pas répondu."""
@@ -16,6 +18,10 @@ class BankProblem(StrEnum):
     SERVICE_DOWN = "service_down"
     # Le service répond, la banque non.
     BANK_DOWN = "bank_down"
+    # Un seul des comptes n'a pas bien répondu : les autres ont été lus.
+    SILENT_ACCOUNT = "silent_account"
+    # La banque n'a pas donné un compte qu'Iris suit.
+    MISSING_ACCOUNT = "missing_account"
     # L'accord est fini, ou retiré chez la banque : il faut se reconnecter.
     EXPIRED = "expired"
     # Trop de lectures : la suivante attendra.
@@ -61,6 +67,19 @@ class BankError(Exception):
 
 
 @dataclass(frozen=True)
+class ShownLine:
+    """Une ligne sans jour ou sans montant, déjà montrée : elle ne se montre pas deux fois.
+
+    Attributes:
+        account: Numéro du compte.
+        line: Cette ligne, telle que la banque la donne.
+    """
+
+    account: str
+    line: FoundOperation = field(repr=False)
+
+
+@dataclass(frozen=True)
 class BankLink:
     """Une banque connectée. Les heures sont en secondes depuis 1970.
 
@@ -69,12 +88,15 @@ class BankLink:
         bank: Nom de la banque.
         country: Son pays, en deux lettres.
         until: Jour où l'accord finit.
-        reads: Heures des dernières demandes : les banques en acceptent quatre par jour.
+        reads: Heures des dernières demandes, même restées sans réponse : les banques en acceptent
+            quatre par jour.
         read_at: Heure de la dernière lecture réussie, 0 avant.
-        settled: Heure de la dernière lecture dont il ne reste rien à vérifier, 0 avant. La lecture
-            suivante repart un peu plus tôt : rien de ce qui attend une réponse n'est perdu.
+        settled: Heure de la dernière lecture dont il ne reste rien à vérifier, 0 avant.
         paused_until: Aucune lecture avant cette heure, 0 si rien ne l'empêche.
-        skipped: Empreintes des comptes que la personne n'a pas voulu garder dans Iris.
+        accounts: Numéros des comptes d'Iris qu'elle suit : elle ne les donne pas tous chaque fois.
+        skipped: Comptes que la personne n'a pas voulu garder dans Iris : l'empreinte et la devise
+            de chacun, vide si la banque ne la dit pas.
+        shown: Lignes qui ne peuvent pas être gardées, et que la personne a déjà vues.
     """
 
     session: str = field(repr=False)
@@ -85,4 +107,6 @@ class BankLink:
     read_at: int = 0
     settled: int = 0
     paused_until: int = 0
-    skipped: tuple[str, ...] = field(default=(), repr=False)
+    accounts: tuple[str, ...] = ()
+    skipped: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    shown: tuple[ShownLine, ...] = ()

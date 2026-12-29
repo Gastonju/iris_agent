@@ -592,13 +592,12 @@ class FinanceTracker(QObject):
             frozenset(line.key for line in (*ledger.operations, *ledger.refused))
             for ledger in (before, after)
         )
-        self._undo = (before, new - old)
-        if statement.session and self.connection is not None:
-            # Une banque redonnerait aussitôt ce qui serait annulé.
-            self._undo = None
-            self.connection.forget_waiting(statement.session)
+        # Une banque redonnerait aussitôt ce qui serait annulé.
+        self._undo = None if statement.session else (before, new - old)
         self._drop_file()
         self._show(after)
+        if self.connection is not None:
+            self.connection.forget_waiting(statement.session)
         return True
 
     def forget_file(self) -> None:
@@ -647,7 +646,7 @@ class FinanceTracker(QObject):
 
         def edit_accounts(before: Ledger) -> Ledger:
             after = edit(before)
-            if (before.accounts, before.operations) != (after.accounts, after.operations):
+            if _given(before) != _given(after):
                 # Annuler le dernier relevé effacerait aussi ce que la banque vient de donner.
                 self._undo = None
             return after
@@ -738,6 +737,11 @@ class FinanceTracker(QObject):
         else:
             self._reading, self.statement = found
         self.changed.emit()
+
+
+def _given(ledger: Ledger) -> tuple[object, ...]:
+    """Ce qu'une banque a changé, sauf les jours où elle n'avait rien : elle les redonnera."""
+    return ledger.operations, [replace(account, known=()) for account in ledger.accounts]
 
 
 def _in_thread(work: Callable[[], None]) -> None:

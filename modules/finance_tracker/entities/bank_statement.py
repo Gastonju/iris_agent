@@ -194,7 +194,7 @@ class BankStatement:
             cet argent entre : un livret, ou une carte dont les achats sont écrits ainsi.
         is_card: La réponse, donnée à l'instant ou la fois d'avant. `None` s'il faut la demander.
         session: Connexion d'où viennent ces opérations, vide pour un fichier.
-        read_at: Heure de cette lecture, en secondes depuis 1970, 0 s'il y manque un compte.
+        read_at: Heure de cette lecture, en secondes depuis 1970, 0 pour un fichier.
     """
 
     layout: Layout

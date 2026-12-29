@@ -157,6 +157,8 @@ BANK_PROBLEM_TEXTS = {
         "Le service qui lit tes comptes n'a pas bien répondu. Réessaie un peu plus tard."
     ),
     "bank_down": "Ta banque ne répond pas pour l'instant. Réessaie dans quelques heures.",
+    "silent_account": "Un de tes comptes n'a pas bien répondu cette fois-ci. Iris réessaiera.",
+    "missing_account": "Ta banque n'a pas donné tous tes comptes cette fois-ci. Iris réessaiera.",
     "expired": "L'accord donné à ta banque est terminé.",
     "too_many": "Ta banque a reçu trop de demandes. Réessaie dans quelques heures.",
     "not_active": (

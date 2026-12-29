@@ -100,7 +100,8 @@ def match_operations(
 def _all_wanted(found: Sequence[FoundOperation]) -> list[_Wanted]:
     count = Counter(operation.reference for operation in found)
     wanted = []
-    for at, operation in enumerate(found):
+    # Les lignes sûres d'abord : une douteuse prendrait la place de sa jumelle déjà enregistrée.
+    for at, operation in sorted(enumerate(found), key=lambda pair: bool(pair[1].doubts)):
         day, amount, reference = operation.day, operation.amount, operation.reference
         if day is None or amount is None:
             continue
