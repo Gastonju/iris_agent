@@ -8,7 +8,7 @@ l'une sous l'autre.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import Enum, auto
@@ -32,14 +32,26 @@ _FEWEST_TITLES = 3
 _MOST_FOLLOWERS = 8
 _LONGEST_NAME = 60
 
-_CURRENCY = rf"(?:{'|'.join(sorted(CURRENCY_CODES))}|kr|zł|Kč|Ft|[$£¥\u20a0-\u20bf])"
+# Façons courantes d'écrire une monnaie, en plus de son code : « 12,00 DH », « 12,00 F CFA »,
+# « R$ 12,00 », « Rs. 12,00 ». « LE » et « DEN » n'y sont pas : devant « 14.12 », ce sont des mots.
+_MARKS = (
+    r"(?:[A-Z][A-Za-z]{0,2})?[$₵]|U\$S|[£¥￥฿\u20a0-\u20bf]|руб|грн|лв|дин|[BFLNPQR]"
+    r"|(?i:euros?|eur|dhs?|dt|da|(?:f ?)?cfa|s?frs?|lei|leu|k[rcč]|z[łl]|ft|km|tl|din|r[smp]|php|tk"
+    r"|bs|gs|kz|mt|[ktu]?shs?)"
+)
+_CURRENCY = rf"(?:(?:{'|'.join(sorted(CURRENCY_CODES))}|{_MARKS})\.?)"
+# « S/ » au Pérou et « K » en Zambie sont jetés : derrière la somme, ils voudraient dire « Soll » et
+# « Kredit ».
+_SILENT_CURRENCY = r"(?:[BS]/\.?|K)"
 _WHOLE_NUMBER = r"\d{1,3}(?:[ .,'’\u00a0\u202f]?\d{3})*"
 
 
 def _amounts(number: str) -> re.Pattern[str]:
+    # Les étoiles sont celles d'un renvoi.
     return re.compile(
-        rf"(?P<before>[-+−(]?\s?(?P<currency>{_CURRENCY})?\s?[-+−]?)\s?(?P<number>{number})"
-        rf"\s?\)?\s?(?P<unit>{_CURRENCY})?\s?(?P<side>[-+−]|CR|DR|DB|[CDHS])?"
+        rf"\*{{0,3}}(?P<before>[-+−(]?\s?(?:(?P<currency>{_CURRENCY})|{_SILENT_CURRENCY})?\s?[-+−]?)"
+        rf"\s?(?P<number>{number})\s?\)?\s?(?P<unit>{_CURRENCY})?\s?"
+        r"(?P<side>[-+−]|C[Rr]|D[RrBb]|OD|[CDHKS])?\*{0,3}"
     )
 
 
@@ -48,20 +60,29 @@ def _amounts(number: str) -> re.Pattern[str]:
 _WITH_CENTS = _amounts(rf"{_WHOLE_NUMBER}[.,]\d{{2}}")
 _WITHOUT_CENTS = _amounts(_WHOLE_NUMBER)
 _SIGNS = frozenset({"-", "+", "−"})
-_SIDES = _SIGNS | {"CR", "DR", "DB", "C", "D", "H", "S"}
-# « 45,00- », « 45,00 S » (Soll), « 45,00 D » : l'argent sort. « H » (Haben) et « C » : il entre.
-_OUT = frozenset({"-", "−", "D", "DR", "DB", "S"})
+_SIDES = _SIGNS | {"CR", "Cr", "DR", "Dr", "DB", "Db", "OD", "C", "D", "H", "K", "S"}
+# « 45,00- », « 45,00 S » (Soll), « 45,00 D » : l'argent sort. « H » (Haben), « C » et « K » : il
+# entre. « OD » (overdrawn) : le compte est à découvert.
+_OUT = frozenset({"-", "−", "D", "DR", "Dr", "DB", "Db", "OD", "S"})
 _POINT_DECIMALS = re.compile(r"\.\d{2}(?!\d)")
-_NUMBER_START = re.compile(r"[-+−(]?\s?\d{1,3}(?: \d{3})*")
+_NUMBER_START = re.compile(r"\*{0,3}[-+−(]?\s?\d{1,3}(?: \d{3})*")
 _THREE_DIGITS = re.compile(r"\d{3}(?!\d)")
+_ENDS_WITH_CENTS = re.compile(r"\d[.,]\d{2}\W*$")
 # Traits et puces dessinés avec des lettres.
 _DECORATION = re.compile(r"[-=_.]{2,}|[*¨•|_=·]+")
 _LETTERS = re.compile(r"[^\W\d_]{2,}")
+_DIGIT = re.compile(r"\d")
 _BALANCE = r"(?:solde|balance|saldo|saldi|kontostand|jaak)"
 _HAS_BALANCE = re.compile(rf"\b{_BALANCE}\b")
 _SUMMARY = re.compile(
     rf"(?:[a-z]+ ){{0,2}}(?:{_BALANCE}|total|totaux|totals|report|reporte|somme|summe|ubertrag"
     r"|carried forward|brought forward)\b"
+)
+# « dont frais 1,00 » : une partie de l'opération du dessus, déjà comptée.
+_DETAIL = re.compile(
+    r"(?:dont|y compris|inclu(?:s|se|ses|sief|ding|des?|ded|ye|id[oa]s?|indo)|incl|inkl(?:usive)?"
+    r"|davon|darin|of which|di cui|waarvan|de l[oa]s cuales|d[oa]s quais|varav|hvor?av|hvoraf|heraf"
+    r"|herav|w tym|z toho)\b"
 )
 _ACCOUNT = re.compile(r"\b(?:compte|livret|account|konto|iban|cuenta|conto|rekening)\b")
 _ACCOUNT_NUMBER = re.compile(r"\d(?: ?\d){4,}")
@@ -108,6 +129,11 @@ class _Row:
         return _SUMMARY.match(simple_text(self.text)) is not None
 
     @cached_property
+    def is_detail(self) -> bool:
+        """« dont frais 1,00 » : une partie de l'opération du dessus."""
+        return _DETAIL.match(simple_text(self.text)) is not None
+
+    @cached_property
     def is_operation(self) -> bool:
         is_whole = _Kind.DAY in self.kinds and self.has_amount and self.has_label
         # « Solde au | 30/11/2026 | 1 234,56 » a aussi une date, mais pas au début.
@@ -127,7 +153,7 @@ class _Column:
         """Vide entre les deux, zéro si l'un est au-dessus de l'autre."""
         return max(self.left - cell.right, cell.left - self.right, 0.0)
 
-    def offset(self, cell: Word) -> float:
+    def offset(self, cell: Word | _Column) -> float:
         """Écart entre leurs bords gauches, leurs milieux ou leurs bords droits, au plus juste."""
         left, right = cell.left - self.left, cell.right - self.right
         return min(abs(left), abs(right), abs(left + right) / 2)
@@ -189,13 +215,11 @@ def read_pdf_table(path: Path, today: date, max_pages: int) -> list[list[str]]:
     """
     pages = read_words(path, max_pages)
     height = median(word.height for words in pages for word in words) or 1.0
-    tables = [_Table(height, amounts) for amounts in (_WITH_CENTS, _WITHOUT_CENTS)]
-    for table in tables:
-        for words in pages:
-            table.add_page(words)
-        if table.has_operations:
-            return table.written(today)
-    return tables[0].written(today)
+    table = _Table(pages, height, _WITH_CENTS)
+    if not table.has_operations:
+        without_cents = _Table(pages, height, _WITHOUT_CENTS)
+        table = without_cents if without_cents.has_operations else table
+    return table.written(today)
 
 
 # ─── Des mots aux lignes ──────────────────────────────────────────────────────
@@ -213,8 +237,8 @@ def _rows(words: Iterable[Word], height: float, amounts: re.Pattern[str]) -> lis
             lines.append([word])
     rows = [_cells(line, height, amounts) for line in lines]
     sure = [cell for row in rows for cell in row if _is_sure_amount(cell, amounts)]
-    shapes = _day_shapes(rows, sure)
-    return [_Row(tuple(row), tuple(_kinds(row, sure, shapes, amounts))) for row in rows]
+    shapes, below = _day_shapes(rows, sure), _bands(_Kind.AMOUNT, sure)
+    return [_Row(tuple(row), tuple(_kinds(row, below, shapes, amounts))) for row in rows]
 
 
 def _cells(line: Sequence[Word], height: float, amounts: re.Pattern[str]) -> list[Word]:
@@ -246,8 +270,11 @@ def _largest_gap(before: str, after: str, amounts: re.Pattern[str]) -> float:
     """Vide permis entre deux mots d'une même cellule, en hauteurs de ligne."""
     if before in _SIGNS or (after in _SIDES and amounts.fullmatch(before)):
         return _SIGN_GAP
-    is_number = _NUMBER_START.fullmatch(before) and _THREE_DIGITS.match(after)
-    return _DIGITS_GAP if is_number else _WORD_GAP
+    if _NUMBER_START.fullmatch(before) and _THREE_DIGITS.match(after):
+        return _DIGITS_GAP
+    # Deux montants ne sont jamais dans la même cellule, si serrées que soient leurs colonnes.
+    are_two_sums = amounts.fullmatch(before) and _DIGIT.match(after.lstrip("-+−"))
+    return 0.0 if are_two_sums else _WORD_GAP
 
 
 def _is_sure_amount(cell: Word, amounts: re.Pattern[str]) -> bool:
@@ -268,12 +295,12 @@ def _shape(text: str) -> str:
 
 
 def _kinds(
-    row: Sequence[Word], sure: Sequence[Word], shapes: set[str], amounts: re.Pattern[str]
+    row: Sequence[Word], sums: Sequence[_Column], shapes: set[str], amounts: re.Pattern[str]
 ) -> Iterable[_Kind]:
     """Sorte de chaque cellule.
 
-    « 28.10 » est une date, ou un montant s'il est sous un montant, ou si la page n'écrit pas
-    ainsi ses jours (`shapes`).
+    « 28.10 » est une date, ou un montant s'il est sous un montant (`sums`), ou si la page n'écrit
+    pas ainsi ses jours (`shapes`).
     """
     has_amount = any(_is_sure_amount(cell, amounts) for cell in row)
     for index, cell in enumerate(row):
@@ -282,7 +309,7 @@ def _kinds(
             yield _Kind.AMOUNT if is_amount else _Kind.TEXT
             continue
         is_only_one = 0 < index == len(row) - 1 and not has_amount
-        is_below = any(cell.left < other.right and other.left < cell.right for other in sure)
+        is_below = any(cell.left < one.right and one.left < cell.right for one in sums)
         is_odd = bool(shapes) and _shape(cell.text) not in shapes
         is_sum = is_amount and (is_only_one or is_below or is_odd)
         yield _Kind.AMOUNT if is_sum else _Kind.DAY
@@ -292,7 +319,7 @@ def _kinds(
 
 
 def _title_rows(above: Sequence[_Row], height: float) -> list[int]:
-    """Lignes des intitulés, au-dessus de la première opération. Ils en prennent parfois deux."""
+    """La ligne des intitulés, au-dessus de la première opération, puis celles qui la complètent."""
 
     def is_wordy(index: int) -> bool:
         return not any(character.isdigit() for character in above[index].text)
@@ -318,72 +345,142 @@ def _title_rows(above: Sequence[_Row], height: float) -> list[int]:
             for cell in above[index].cells
         )
     ]
-    return sorted((main, *beside))
+    return [main, *beside]
 
 
-def _columns(operations: Sequence[_Row], titles: Sequence[_Row]) -> list[_Column]:
-    """Bandes que les opérations occupent, une sorte de cellule à la fois, et leurs intitulés."""
-    columns: list[_Column] = []
-    for kind in _Kind:
-        bands: list[_Column] = []
-        cells = [
-            cell
-            for row in operations
-            for cell, sort in zip(row.cells, row.kinds, strict=True)
-            if sort is kind
-        ]
-        for cell in sorted(cells, key=lambda cell: cell.left):
-            if bands and cell.left <= bands[-1].right:
-                bands[-1] = replace(bands[-1], right=max(bands[-1].right, cell.right))
-            else:
-                bands.append(_Column(kind, cell.left, cell.right))
-        columns += bands
-    return _without_holes(_titled(columns, [cell for row in titles for cell in row.cells]))
+def _stacked(rows: Sequence[_Row]) -> list[_Column]:
+    """Un intitulé par colonne, encore vide. Son deuxième mot est parfois sous le premier.
 
-
-def _titled(columns: list[_Column], titles: Sequence[Word]) -> list[_Column]:
-    """Donne à chaque colonne ses intitulés. Un intitulé sans opération garde une colonne vide."""
-    alone = []
-    for title in titles:
-        above = [index for index, column in enumerate(columns) if column.gap(title) == 0]
-        if above:
-            index = min(above, key=lambda index: columns[index].offset(title))
-            text = f"{columns[index].title} {title.text}".strip()
-            columns[index] = replace(columns[index], title=text)
-        else:
-            alone.append(title)
-    for index, column in enumerate(columns):
-        beside = None if column.title else _title_beside(column, columns, alone)
-        if beside is not None:
-            columns[index] = replace(column, title=beside.text)
-            alone.remove(beside)
-    empty: list[_Column] = []
-    for title in alone:
-        # Le deuxième mot d'un intitulé est sous le premier.
-        near = next((index for index, one in enumerate(empty) if one.gap(title) == 0), None)
-        if near is None:
-            empty.append(_Column(None, title.left, title.right, title.text))
-        else:
-            empty[near] = replace(empty[near], title=f"{empty[near].title} {title.text}")
-    return sorted([*columns, *empty], key=lambda column: column.left)
-
-
-def _title_beside(
-    column: _Column, columns: Sequence[_Column], titles: Sequence[Word]
-) -> Word | None:
-    """Intitulé d'une colonne qui n'est pas sous lui : à gauche d'un montant, à droite d'un texte.
-
-    Un montant est collé au bord droit de sa colonne, un texte à son bord gauche.
+    Args:
+        rows: La ligne des intitulés, puis celles qui la complètent.
     """
-    for is_before in sorted((True, False), reverse=column.kind is _Kind.AMOUNT):
-        beside = [title for title in titles if (title.left < column.left) is is_before]
-        title = min(beside, key=column.gap, default=None)
-        if title is None:
-            continue
+    if not rows:
+        return []
+    stacks = {title: [title] for title in rows[0].cells}
+    for word in (cell for row in rows[1:] for cell in row.cells):
+        over = [title for title in stacks if title.left < word.right and word.left < title.right]
+        middle = word.left + word.right
+        stacks[min(over, key=lambda one: abs(one.left + one.right - middle))].append(word)
+    texts = (sorted(words, key=lambda word: word.middle) for words in stacks.values())
+    return [
+        _Column(None, title.left, title.right, " ".join(word.text for word in words))
+        for title, words in zip(stacks, texts, strict=True)
+    ]
+
+
+def _bands(kind: _Kind, cells: Iterable[Word], walls: Sequence[float] = ()) -> list[_Column]:
+    """Bandes que ces cellules occupent, de gauche à droite.
+
+    Args:
+        kind: Leur sorte.
+        cells: Les cellules de toutes les lignes.
+        walls: Pour des libellés : ce qui en sépare deux qui ne sont pas l'un sous l'autre.
+    """
+    bands: list[_Column] = []
+    for cell in sorted(cells, key=lambda cell: cell.left):
+        last = bands[-1].right if bands else 0.0
+        is_split = cell.left > last and (
+            not walls or any(last < wall <= cell.right for wall in walls)
+        )
+        if bands and not is_split:
+            bands[-1] = replace(bands[-1], right=max(last, cell.right))
+        else:
+            bands.append(_Column(kind, cell.left, cell.right))
+    return bands
+
+
+def _of_kind(rows: Iterable[_Row], kind: _Kind) -> list[Word]:
+    """Les cellules de cette sorte."""
+    return [
+        cell for row in rows for cell, one in zip(row.cells, row.kinds, strict=True) if one is kind
+    ]
+
+
+def _hug_left(pages: Iterable[Sequence[_Row]], height: float) -> bool | None:
+    """Vrai si les montants sont collés au bord gauche de leur colonne, comme sur une page web.
+
+    `None` si rien ne le dit : ils ont tous la même largeur.
+    """
+    votes = 0
+    for operations in pages:
+        cells = _of_kind(operations, _Kind.AMOUNT)
+        for band in _bands(_Kind.AMOUNT, cells):
+            own = [cell for cell in cells if band.gap(cell) == 0]
+            is_left = max(cell.left for cell in own) - band.left <= height / 2
+            is_right = band.right - min(cell.right for cell in own) <= height / 2
+            votes += len(own) * (is_left - is_right)
+    return votes > 0 if votes else None
+
+
+def _columns(
+    operations: Sequence[_Row], titles: Sequence[_Column], hug_left: bool | None, height: float
+) -> list[_Column]:
+    """Bandes que les opérations occupent, une sorte de cellule à la fois, et leurs intitulés."""
+    days, sums = (_bands(kind, _of_kind(operations, kind)) for kind in (_Kind.DAY, _Kind.AMOUNT))
+    cells = []
+    for row in operations:
+        first, *others = _of_kind([row], _Kind.TEXT)
+        # « 6S0,00 », sous les montants, n'est pas un libellé.
+        labels = (
+            cell
+            for cell in others
+            if not _DIGIT.search(cell.text) or all(one.gap(cell) for one in (*days, *sums))
+        )
+        cells += [first, *labels]
+    walls = [*(title.left for title in titles), *(band.right for band in (*days, *sums))]
+    texts = _bands(_Kind.TEXT, cells, walls)
+    if hug_left is None:
+        starts = (abs(title.left - band.left) for title in titles for band in texts)
+        # Des intitulés centrés sont au plus près de leur colonne, où que soient les montants.
+        hug_left = False if min(starts, default=0.0) <= height else None
+    return _without_holes(_titled([*days, *texts, *sums], titles, hug_left))
+
+
+def _titled(
+    columns: Sequence[_Column], titles: Sequence[_Column], hug_left: bool | None
+) -> list[_Column]:
+    """Donne à chaque colonne son intitulé, en commençant par les mieux placés.
+
+    Un intitulé n'en nomme qu'une. S'il n'a pas d'opération sous lui, il garde une colonne vide.
+    """
+    pairs = sorted(
+        (column.gap(title), column.offset(title), at, rank)
+        for at, column in enumerate(columns)
+        for rank, title in enumerate(titles)
+        if _may_name(title, column, titles, columns, hug_left)
+    )
+    names: dict[int, int] = {}
+    for _, _, at, rank in pairs:
+        if at not in names and rank not in names.values():
+            names[at] = rank
+    named = [
+        replace(column, title=titles[names[at]].title) if at in names else column
+        for at, column in enumerate(columns)
+    ]
+    empty = [title for rank, title in enumerate(titles) if rank not in names.values()]
+    return sorted([*named, *empty], key=lambda column: column.left)
+
+
+def _may_name(
+    title: _Column,
+    column: _Column,
+    titles: Sequence[_Column],
+    columns: Sequence[_Column],
+    hug_left: bool | None,
+) -> bool:
+    """Vrai si cet intitulé peut être celui de cette colonne, même sans être au-dessus d'elle."""
+    if column.kind is not _Kind.AMOUNT:
+        if column.gap(title) == 0:
+            # Un long libellé passe aussi sous les intitulés suivants.
+            return title is next(one for one in titles if column.gap(one) == 0)
         first, last = sorted((title.left, column.left))
-        if not any(first < other.left < last for other in columns):
-            return title
-    return None
+        return not any(first < one.left < last for one in columns)
+    if hug_left is None:
+        return True
+    # Collé au bord droit, un montant est parfois loin de son intitulé, et tout près du suivant.
+    if hug_left:
+        return title is next((one for one in titles if one.right > column.left), None)
+    return title is next((one for one in reversed(titles) if one.left < column.right), None)
 
 
 def _without_holes(columns: Sequence[_Column]) -> list[_Column]:
@@ -402,58 +499,58 @@ def _without_holes(columns: Sequence[_Column]) -> list[_Column]:
 # ─── Le tableau ───────────────────────────────────────────────────────────────
 
 
-class _Table:
-    """Le tableau du relevé, complété page après page."""
+class _Page:
+    """Une page, et le numéro de ses lignes sûres : un jour, un libellé et un montant bien lus."""
 
-    def __init__(self, height: float, amounts: re.Pattern[str]) -> None:
+    def __init__(self, words: Iterable[Word], height: float, amounts: re.Pattern[str]) -> None:
+        self.rows = _rows(words, height, amounts)
+        self.sure = [index for index, row in enumerate(self.rows) if row.is_operation]
+        self.titles = _title_rows(self.rows[: self.sure[0]], height) if self.sure else []
+
+    def pick(self, indexes: Iterable[int]) -> list[_Row]:
+        """Ces lignes."""
+        return [self.rows[index] for index in indexes]
+
+
+class _Table:
+    """Le tableau du relevé, toutes pages réunies."""
+
+    def __init__(
+        self, words: Iterable[Sequence[Word]], height: float, amounts: re.Pattern[str]
+    ) -> None:
         self._height, self._amounts = height, amounts
         self._columns: list[_Column] = []
         # Celles de la page lue, sous leur numéro dans le tableau.
         self._here: dict[int, _Column] = {}
         self._lines: list[_Line] = []
+        self._has_begun = False
         # Des banques n'écrivent la date qu'une fois par jour.
         self._shares_days = False
+        pages = [_Page(page, height, amounts) for page in words]
+        self._has_value_days = _has_value_days(pages)
+        found = self._find_columns(pages)
+        self._here = next(filter(None, found), {})
+        for page, columns in zip(pages, found, strict=True):
+            self._here = columns or self._here
+            self._add_page(page)
 
     @property
     def has_operations(self) -> bool:
         """Vrai si une opération a été trouvée."""
         return any(line.part is _Part.OPERATION for line in self._lines)
 
-    def add_page(self, words: Sequence[Word]) -> None:
-        """Ajoute les lignes d'une page."""
-        rows = _rows(words, self._height, self._amounts)
-        operations = [index for index, row in enumerate(rows) if row.is_operation]
-        titles = _title_rows(rows[: operations[0]], self._height) if operations else []
-        if operations:
-            found = _columns([rows[i] for i in operations], [rows[i] for i in titles])
-            self._here = self._numbered(found)
-            if not titles:
-                # Une page qui continue le tableau ne répète pas toujours ses intitulés.
-                self._here = {**dict(enumerate(self._columns)), **self._here}
-        # Un deuxième tableau, plus bas, les répète.
-        repeated = {rows[index].text for index in titles}
-        operation: _Line | None = None
-        above = 0.0
-        for index, row in enumerate(rows):
-            is_near, above = row.middle - above <= _NEXT_LINE * self._height, row.middle
-            if row.text in repeated:
-                self._add_titles()
-                operation = None
-                continue
-            if row.is_operation or (operations and _opens(rows, index)):
-                operation = self._add(_Part.OPERATION, self._aligned(row))
-            elif operation is None or not self._continues(operation, row, is_near):
-                is_inside = index < max(operations, default=0) or (is_near and self._shares_days)
-                operation = self._same_day(operation, row) if operation and is_inside else None
-                if operation is None:
-                    self._add_other(row)
-
     def written(self, today: date) -> list[list[str]]:
         """Toutes les lignes, avec le nom du compte devant s'il y en a plusieurs.
 
         Args:
             today: Date du jour.
+
+        Returns:
+            Une cellule par colonne. Une seule par ligne si aucune opération n'a été trouvée : sans
+            colonnes, un montant tomberait sous l'intitulé d'un autre.
         """
+        if not self.has_operations:
+            return [[line.text] for line in self._lines]
         accounts = _accounts(self._lines, self._amounts)
         others = [text for line in self._lines for text in self._proofs(line)]
         operations = [line for line in self._lines if line.part is _Part.OPERATION]
@@ -474,6 +571,20 @@ class _Table:
             for line in lines
         ]
 
+    def _find_columns(self, pages: Sequence[_Page]) -> list[dict[int, _Column]]:
+        """Les colonnes de chaque page, sous leur numéro. Aucune pour une page sans opération."""
+        found: list[dict[int, _Column]] = []
+        titles: list[_Column] = []
+        hug_left = _hug_left([page.pick(page.sure) for page in pages], self._height)
+        for page in pages:
+            # Une page qui continue le tableau ne répète pas toujours ses intitulés.
+            titles = _stacked(page.pick(page.titles)) or titles
+            known = {} if page.titles else dict(enumerate(self._columns))
+            sure = page.pick(page.sure)
+            here = self._numbered(_columns(sure, titles, hug_left, self._height) if sure else ())
+            found.append({**known, **here} if sure else {})
+        return found
+
     def _numbered(self, found: Iterable[_Column]) -> dict[int, _Column]:
         """Donne à chaque colonne d'une page son numéro dans le tableau, ou un nouveau."""
         here: dict[int, _Column] = {}
@@ -491,9 +602,87 @@ class _Table:
             here[index] = column
         return here
 
+    def _add_page(self, page: _Page) -> None:
+        """Ajoute les lignes d'une page."""
+        inside = self._inside(page)
+        rows = [
+            self._reread(row) if index in inside else row for index, row in enumerate(page.rows)
+        ]
+        last = max((index for index, row in enumerate(rows) if row.is_operation), default=0)
+        # Un deuxième tableau, plus bas, les répète.
+        titles = {row.text for row in page.pick(page.titles)}
+        operation: _Line | None = None
+        above = 0.0
+        for index, row in enumerate(rows):
+            is_near, above = row.middle - above <= _NEXT_LINE * self._height, row.middle
+            if row.text in titles:
+                self._add_titles()
+                operation = None
+                continue
+            may_open = bool(page.sure) and index in inside
+            if row.is_operation or (may_open and self._lacks_its_sum(rows, index)):
+                operation = self._add(_Part.OPERATION, self._aligned(row))
+            elif operation is None or not self._continues(operation, row, is_near):
+                is_inside = index < last or (is_near and self._shares_days)
+                operation = self._same_day(operation, row) if operation and is_inside else None
+                if operation is None:
+                    self._add_other(row)
+
+    def _inside(self, page: _Page) -> Container[int]:
+        """Lignes du tableau. Ailleurs, « 29/12/2026 Page 3 » n'est pas une opération."""
+        rows, sure = page.rows, page.sure
+        if not sure:
+            return {
+                index for index, row in enumerate(rows) if any(map(_seems_a_sum, row.cells[1:]))
+            }
+        first, last = max(page.titles, default=sure[0]), sure[-1]
+        spaces = (below.middle - row.middle for row, below in pairwise(rows[first : last + 1]))
+        reach = max((_NEXT_LINE * self._height, *spaces))
+        while last + 1 < len(rows) and rows[last + 1].middle - rows[last].middle <= reach:
+            last += 1
+        while not page.titles and first and rows[first].middle - rows[first - 1].middle <= reach:
+            first -= 1
+        return range(first, last + 1)
+
+    def _lacks_its_sum(self, rows: Sequence[_Row], index: int) -> bool:
+        """Vrai pour une opération dont le montant est plus bas, ou manque."""
+        row = rows[index]
+        if not row.starts_with_day or row.has_amount or not row.has_label:
+            return False
+        following = rows[index + 1 : index + 1 + _MOST_FOLLOWERS]
+        after = next((one for one in following if one.starts_with_day or one.has_amount), None)
+        if after is not None and not after.starts_with_day and not after.is_summary:
+            return True
+        return not (self._has_value_days and _is_value_day(rows, index))
+
+    def _reread(self, row: _Row) -> _Row:
+        """La même ligne, où un texte chiffré est ce que dit sa place : « l4/12 », « 6S0,00 ».
+
+        Illisible, il est rendu tel quel dans sa colonne : la personne le verra.
+        """
+        kinds = tuple(
+            self._kind_here(cell, kind, is_only_sum=not row.has_amount)
+            for cell, kind in zip(row.cells, row.kinds, strict=True)
+        )
+        return _Row(row.cells, kinds) if {_Kind.DAY, _Kind.AMOUNT} <= {*kinds} else row
+
+    def _kind_here(self, cell: Word, kind: _Kind, is_only_sum: bool) -> _Kind:
+        if kind is not _Kind.TEXT or not _DIGIT.search(cell.text) or not self._here:
+            return kind
+        column = min(self._here.values(), key=lambda one: (one.gap(cell), one.offset(cell)))
+        if column.kind is _Kind.TEXT or column.gap(cell) > 0:
+            return kind
+        if column.kind is _Kind.DAY:
+            # « l4/12/2026 LOYER », d'un seul tenant, reste un libellé.
+            return _Kind.DAY if cell.right <= column.right + self._height else kind
+        # À côté d'un vrai montant, ce n'est peut-être qu'un libellé trop long.
+        is_aligned = is_only_sum or column.offset(cell) <= self._height
+        return _Kind.AMOUNT if is_aligned else kind
+
     def _add(self, part: _Part, cells: dict[int, str]) -> _Line:
         line = _Line(part, cells)
         self._lines.append(line)
+        self._has_begun |= part in (_Part.TITLES, _Part.OPERATION)
         return line
 
     def _add_titles(self) -> None:
@@ -503,43 +692,57 @@ class _Table:
     def _add_other(self, row: _Row) -> None:
         if self._has_amount(row):
             self._add(_Part.SUMMARY, self._aligned(row))
+        elif self._has_begun or row.starts_with_day:
+            # Une seule cellule : tassées à gauche, « 29/12/2026 | Page | 3 » serait une opération.
+            self._add(_Part.OUTSIDE, {0: row.text})
         else:
             self._add(_Part.OUTSIDE, dict(enumerate(cell.text for cell in row.cells)))
 
     def _continues(self, operation: _Line, row: _Row, is_near: bool) -> bool:
         """Ajoute à une opération la suite de son libellé, ou son montant s'il vient plus bas."""
+        if row.is_detail:
+            self._lengthen(operation, row.cells)
+            return True
         if not is_near or row.is_summary:
             return False
-        label = max(
-            (index for index, column in self._here.items() if column.kind is _Kind.TEXT),
-            key=lambda index: self._here[index].right - self._here[index].left,
-        )
         if self._has_amount(row):
-            if operation.amount(self._amounts):
+            if self._has_sum(operation):
                 return False
             for index, text in self._aligned(row).items():
                 operation.cells[index] = f"{operation.cells.get(index, '')} {text}".strip()
             return True
         cells = row.cells[1:] if row.starts_with_day else row.cells
-        is_under = row.starts_with_day or cells[0].left >= self._here[label].left - self._height
+        start = self._here[self._label].left - self._height
+        is_under = row.starts_with_day or cells[0].left >= start
         if not is_under or operation.followers >= _MOST_FOLLOWERS:
             return False
-        texts = (operation.cells.get(label, ""), *(cell.text for cell in cells))
-        operation.cells[label] = " ".join(texts).strip()
-        operation.followers += 1
+        self._lengthen(operation, cells)
         return True
+
+    @property
+    def _label(self) -> int:
+        """Numéro de la colonne des libellés : la plus large."""
+        texts = (index for index, column in self._here.items() if column.kind is _Kind.TEXT)
+        return max(texts, key=lambda index: self._here[index].right - self._here[index].left)
+
+    def _lengthen(self, operation: _Line, cells: Iterable[Word]) -> None:
+        """Ajoute ces textes à son libellé."""
+        texts = (operation.cells.get(self._label, ""), *(cell.text for cell in cells))
+        operation.cells[self._label] = " ".join(texts).strip()
+        operation.followers += 1
 
     def _same_day(self, operation: _Line, row: _Row) -> _Line | None:
         """Une opération sans date a celle de l'opération du dessus."""
         if row.is_summary or not row.has_label or not self._has_amount(row):
             return None
+        days = [index for index, column in self._here.items() if column.kind is _Kind.DAY]
+        first = min(days, key=lambda index: self._here[index].left)
+        if self._here[first].gap(row.cells[0]) == 0:
+            # Il y a un texte à la place du jour : ce n'est pas forcément le même.
+            return self._add(_Part.OPERATION, self._aligned(row))
         self._shares_days = True
-        days = {
-            index: text
-            for index, text in operation.cells.items()
-            if self._columns[index].kind is _Kind.DAY
-        }
-        return self._add(_Part.OPERATION, {**days, **self._aligned(row)})
+        above = {index: operation.cells[index] for index in days if index in operation.cells}
+        return self._add(_Part.OPERATION, {**above, **self._aligned(row)})
 
     def _aligned(self, row: _Row) -> dict[int, str]:
         """Les textes d'une ligne, sous le numéro de leur colonne."""
@@ -558,6 +761,11 @@ class _Table:
         return min(
             columns, key=lambda index: (columns[index].gap(cell), columns[index].offset(cell))
         )
+
+    def _has_sum(self, operation: _Line) -> bool:
+        """Vrai si elle a déjà son montant, même illisible."""
+        is_written = any(self._columns[index].kind is _Kind.AMOUNT for index in operation.cells)
+        return is_written or bool(operation.amount(self._amounts))
 
     def _has_amount(self, row: _Row) -> bool:
         """Vrai si un montant de la ligne est dans une colonne de montants."""
@@ -594,14 +802,32 @@ class _Table:
         return [ACCOUNT_TITLE if line.part is _Part.TITLES else account, *row]
 
 
-def _opens(rows: Sequence[_Row], index: int) -> bool:
-    """Vrai pour une date dont le montant vient plus bas, avant toute autre date."""
-    row = rows[index]
-    if not row.starts_with_day or row.has_amount or not row.has_label:
+def _seems_a_sum(cell: Word) -> bool:
+    """« 650 », « 6S0,00 » et « 650,00 (1) », mais pas « 3/3 », « 1 sur 3 » ni « N° 12 »."""
+    if _WITHOUT_CENTS.fullmatch(cell.text):
+        return True
+    digits, letters = (sum(map(test, cell.text)) for test in (str.isdigit, str.isalpha))
+    return digits > letters and "/" not in cell.text and not cell.text[0].isalpha()
+
+
+def _has_value_days(pages: Iterable[_Page]) -> bool:
+    """Vrai si le relevé écrit, sous le jour, la date de valeur et la suite du libellé.
+
+    Une seule fois ne prouve rien : ce peut être une opération dont le montant manque.
+    """
+    below = [_is_value_day(page.rows, index + 1) for page in pages for index in page.sure]
+    return sum(below) > max(1, len(below) / 2)
+
+
+def _is_value_day(rows: Sequence[_Row], index: int) -> bool:
+    """« 04.12.2026 Abschlag Dezember », juste sous l'opération du 03.12.2026."""
+    if not 0 < index < len(rows):
         return False
-    following = rows[index + 1 : index + 1 + _MOST_FOLLOWERS]
-    after = next((one for one in following if one.starts_with_day or one.has_amount), None)
-    return after is not None and not after.starts_with_day and not after.is_summary
+    above, row = rows[index - 1], rows[index]
+    if not above.is_operation or not row.starts_with_day or row.has_amount:
+        return False
+    # Un montant collé à son libellé, ou une date de valeur à côté du jour : c'est une opération.
+    return above.kinds.count(_Kind.DAY) == 1 and not _ENDS_WITH_CENTS.search(row.text)
 
 
 def _signed(text: str, amounts: re.Pattern[str]) -> str:
