@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import islice
 
@@ -57,6 +57,9 @@ from shared.table_cells import Cell, Habits, simple_text
 
 _SAMPLES = 3
 _SUMS = (ColumnRole.AMOUNT, ColumnRole.DEBIT, ColumnRole.CREDIT, ColumnRole.BALANCE)
+# Un trimestre sans aucune opération se peut. « Taux du 01/01 au 31/12 » parle d'autre chose.
+_LONGEST_GAP = timedelta(days=100)
+_NEXT_DAY = timedelta(days=1)
 # Un compte et une devise.
 _Key = tuple[str, str | None]
 
@@ -68,6 +71,8 @@ class _Group:
     lines: list[Line] = field(default_factory=list)
     # Avec le nombre d'opérations lues avant : `None` pour un solde écrit hors du tableau.
     balances: list[tuple[WrittenBalance, int | None]] = field(default_factory=list)
+    # Les périodes écrites autour du tableau.
+    periods: list[tuple[date, date]] = field(default_factory=list)
     skipped: int = 0
 
 
@@ -127,7 +132,8 @@ def read_statement(
     if is_card:
         read = [turn_around(*table) for table in read]
     parts = tuple(
-        _part(key, group, are_fees_sure=roles is not None) for key, group in _gather(read).items()
+        _part(key, group, today, are_fees_sure=roles is not None)
+        for key, group in _gather(read).items()
     )
     return BankStatement(layout, _columns(main, found), parts, asks, asks_if_card, is_card)
 
@@ -182,13 +188,15 @@ def _gather(read: Iterable[tuple[Surroundings, Lines]]) -> Mapping[_Key, _Group]
         keys = {(line.account, line.currency) for line in lines.lines} or {lines.usual}
         if len(keys) == 1:
             # Écrit hors du tableau, un solde ne dit pas de quel compte il parle.
-            groups[keys.pop()].balances += [(balance, None) for balance in around.balances]
+            groups[next(iter(keys))].balances += [(balance, None) for balance in around.balances]
         for line in lines.lines:
             groups[line.account, line.currency].lines.append(line)
         for name, currency, balance, before in lines.balances:
             groups[name, currency].balances.append((balance, before))
         for key, count in lines.skipped.items():
             groups[key].skipped += count
+        for key in keys:
+            groups[key].periods += around.periods
     return groups
 
 
@@ -218,10 +226,10 @@ def _seems_newest_first(lines: Sequence[Line]) -> bool:
     return bool(days) and days[0] > days[-1]
 
 
-def _part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
+def _part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> StatementPart:
     """Un compte du relevé, dont chaque ligne qui parle d'un solde en est un, ou une opération."""
-    part = _read_part(key, group, are_fees_sure)
-    without = _Group(balances=list(group.balances), skipped=group.skipped)
+    part = _read_part(key, group, today, are_fees_sure)
+    without = replace(group, lines=[], balances=list(group.balances))
     named = set()
     for line in group.lines:
         day, amount = line.operation.day, line.operation.amount
@@ -233,7 +241,7 @@ def _part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
             named.add(abs(amount))
     if not named:
         return part
-    other = _read_part(key, without, are_fees_sure)
+    other = _read_part(key, without, today, are_fees_sure)
     if other.check is not BalanceCheck.RIGHT or other.closing is None:
         return part
     moved = sum((line.amount or Decimal(0) for line in other.operations), Decimal(0))
@@ -242,7 +250,7 @@ def _part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
     return other if are_balances else part
 
 
-def _read_part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
+def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> StatementPart:
     """Range les opérations d'un compte de la plus ancienne à la plus récente, et les contrôle."""
     lines = _with_signs(group.lines)
     verdict = _check_lines(lines)
@@ -262,6 +270,7 @@ def _read_part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
     closing_day = max(days, default=None)
     if closing is not None and closing.day and closing.amount == verdict.closing:
         closing_day = closing.day
+    first_day, last_day = _known_days(days, opening, closing, group.periods, today)
     # Écrits à côté des opérations, les soldes ne disent rien de la première : on demande.
     proven = {LineDoubt.NO_SIGN} if whole.check is BalanceCheck.RIGHT else set()
     if verdict.check is BalanceCheck.RIGHT:
@@ -275,8 +284,39 @@ def _read_part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
         gap=verdict.gap,
         closing=verdict.closing,
         closing_day=None if verdict.closing is None else closing_day,
+        first_day=first_day,
+        last_day=last_day,
         skipped=group.skipped,
     )
+
+
+def _known_days(
+    days: Sequence[date],
+    opening: WrittenBalance | None,
+    closing: WrittenBalance | None,
+    periods: Iterable[tuple[date, date]],
+    today: date,
+) -> tuple[date, date] | tuple[None, None]:
+    """Premier et dernier jours dont le relevé donne toutes les opérations.
+
+    Ce sont ceux de ses opérations, sauf s'il dit lui-même commencer plus tôt ou finir plus tard :
+    par sa période, ou par le jour de ses soldes.
+    """
+    known = [*days]
+    # La plus courte : l'autre est peut-être celle des intérêts du trimestre.
+    for first, last in sorted(periods, key=lambda period: period[1] - period[0]):
+        around = (min(days, default=last) - first, last - max(days, default=first))
+        if all(timedelta(0) <= gap <= _LONGEST_GAP for gap in around):
+            known += [first, last]
+            break
+    edges = [closing.day] if closing and closing.day else []
+    if opening and opening.day and opening.day < today:
+        edges.append(opening.day + _NEXT_DAY)
+    for day in edges:
+        if not known or max(min(known) - day, day - max(known)) <= _LONGEST_GAP:
+            known.append(day)
+    # Rien n'est connu des jours à venir.
+    return (min(*known, today), min(max(known), today)) if known else (None, None)
 
 
 def _with_signs(lines: Sequence[Line]) -> Sequence[Line]:

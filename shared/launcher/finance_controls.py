@@ -447,7 +447,7 @@ class FinanceControls(ModuleControls, Protocol):
 
     @property
     def balance(self) -> Decimal | None:
-        """Somme des soldes dans la devise montrée, `None` s'il en manque un."""
+        """Somme des soldes connus dans la devise montrée, `None` si aucun ne l'est."""
         ...
 
     @property
@@ -455,11 +455,12 @@ class FinanceControls(ModuleControls, Protocol):
         """Premier jour de chaque mois, du premier au dernier qui a une opération, sans trou."""
         ...
 
-    def report(self, month: date) -> MonthReportItem:
-        """Un mois, dans la devise montrée.
+    def report(self, month: date, currency: str = "") -> MonthReportItem:
+        """Un mois, dans une devise.
 
         Args:
             month: Son premier jour.
+            currency: Celle qui est montrée par défaut.
         """
         ...
 
@@ -622,11 +623,15 @@ class FinanceControls(ModuleControls, Protocol):
         ...
 
     def compare(self, part: int, account: str) -> Sequence[str]:
-        """Pour chaque ligne : « new », « saved » (déjà enregistrée) ou « maybe » (à vérifier).
+        """Ce que ce compte sait déjà de chaque ligne.
 
         Args:
             part: Rang de ce compte dans le relevé.
             account: Numéro du compte où l'enregistrer, vide pour un nouveau.
+
+        Returns:
+            Pour chacune : « new », « saved » (déjà enregistrée), « maybe » (à vérifier) ou
+            « refused » (déjà écartée par la personne).
         """
         ...
 

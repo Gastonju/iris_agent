@@ -165,11 +165,14 @@ class Surroundings:
         name: Nom ou numéro du compte, vide s'il n'y est pas.
         currency: Sa devise, `None` si rien ne la dit, ou s'il y en a plusieurs.
         balances: Les soldes, dans l'ordre où ils sont écrits.
+        periods: Les périodes écrites sur une ligne, comme « Du 01/12/2026 au 31/12/2026 » : son
+            premier et son dernier jour.
     """
 
     name: str = field(repr=False)
     currency: str | None
     balances: tuple[WrittenBalance, ...]
+    periods: tuple[tuple[date, date], ...]
 
 
 def read_surroundings(rows: Iterable[Row], habits: Habits) -> Surroundings:
@@ -191,6 +194,7 @@ def read_surroundings(rows: Iterable[Row], habits: Habits) -> Surroundings:
             for line in lines
             if (balance := balance_in(line, habits, day) or balance_by_a_number(line, habits))
         ),
+        periods=tuple(period for line in lines if (period := _period_in(line, habits))),
     )
 
 
@@ -272,10 +276,19 @@ def _is_a_date(found: re.Match[str]) -> bool:
     return name is None or month_number(simple_text(name)) is not None
 
 
-def _day_in(text: str, habits: Habits) -> date | None:
-    """Jour écrit dans une phrase : « Solde au 1er décembre 2026 »."""
-    found = _DATE.search(text)
-    return read_day(_NOT_IN_A_DAY.sub("", found[0]), habits) if found else None
+def _days_in(cell: Cell, habits: Habits) -> list[date]:
+    """Jours écrits dans une cellule, ou dans une phrase : « Solde au 1er décembre 2026 »."""
+    dates = (_NOT_IN_A_DAY.sub("", found[0]) for found in _DATE.finditer(read_text(cell)))
+    days = [day for text in dates if (day := read_day(text, habits)) is not None]
+    # Une date à elle seule s'écrit de bien plus de façons, comme « 01-DEC-2026 ».
+    whole = None if days else read_day(cell, habits)
+    return days if whole is None else [whole]
+
+
+def _period_in(line: Row, habits: Habits) -> tuple[date, date] | None:
+    """Période écrite dans une ligne, `None` si elle n'a pas exactement deux jours."""
+    days = [day for cell in line for day in _days_in(cell, habits)]
+    return (days[0], days[1]) if len(days) == 2 and days[0] < days[1] else None
 
 
 def _kind_of_balance(words: set[str]) -> LineKind | None:
@@ -354,7 +367,7 @@ def balance_in(line: Row, habits: Habits, usual_day: date | None) -> WrittenBala
         amount = next((found for found in (amount, *amounts) if found is not None), None)
         if amount is None:
             continue
-        days = (_day_in(text, habits), *(read_day(cell, habits) for cell in after))
+        days = (*_days_in(text, habits), *(read_day(cell, habits) for cell in after))
         day = next((day for day in days if day), usual_day)
         is_owed = words & _OWED or words >= {"notre", "faveur"}
         return WrittenBalance(kind, -abs(amount) if is_owed else amount, day)

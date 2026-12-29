@@ -78,8 +78,9 @@ class Ledger:
         hidden_dues: Marchands dont Iris ne doit plus annoncer le prélèvement.
         layouts: Dispositions des relevés déjà lus.
         links: Les banques connectées.
-        refused: Opérations d'un compte connecté que la personne a refusées ou effacées : la
-            banque les redonne à chaque lecture, elles ne doivent pas revenir.
+        refused: Opérations que la personne a effacées, ou pas voulu garder. La banque les redonne à
+            chaque lecture, et le relevé suivant les contient parfois aussi : elles ne doivent pas
+            revenir d'elles-mêmes.
     """
 
     accounts: tuple[Account, ...] = ()

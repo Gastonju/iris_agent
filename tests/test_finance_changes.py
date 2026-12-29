@@ -18,7 +18,7 @@ from modules.finance_tracker.entities.bank_statement import (
 )
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.ledger import Budget, Correction, Due, Ledger, Repeat
-from modules.finance_tracker.entities.operation import Account
+from modules.finance_tracker.entities.operation import Account, Period
 from modules.finance_tracker.use_cases import edit_ledger
 from modules.finance_tracker.use_cases.save_statement import (
     add_statement,
@@ -193,6 +193,60 @@ def test_the_same_statement_twice_adds_nothing() -> None:
     assert twice == once
 
 
+def test_what_the_person_leaves_out_does_not_come_back() -> None:
+    once = add_statement(
+        Ledger(), statement(_PART), [PartChoice("", "Compte", "EUR", {1: _D(1500)})]
+    )
+    key = once.accounts[0].key
+    assert [match.known for match in compare(once, _PART, key)] == [Known.REFUSED, Known.SAVED]
+    # Le même relevé, sans rien changer, ne retient rien de plus.
+    again = add_statement(once, statement(_PART), [PartChoice(key, "", "EUR", {})])
+    assert again == once
+    # Gardée cette fois, elle n'est plus écartée.
+    kept = add_statement(once, statement(_PART), [_keep(_PART, key)])
+    assert ([line.amount for line in kept.operations], kept.refused) == (
+        [_D(1500), _D("-2.50")],
+        (),
+    )
+
+
+def test_an_erased_operation_does_not_come_back_with_the_next_statement() -> None:
+    once = add_statement(Ledger(), statement(_PART), [_keep(_PART)])
+    left = edit_ledger.remove_operation(once, once.operations[0].key)
+    assert [match.known for match in compare(left, _PART, once.accounts[0].key)] == [
+        Known.REFUSED,
+        Known.SAVED,
+    ]
+    # Avec le compte part ce qui en était refusé.
+    assert edit_ledger.remove_account(left, once.accounts[0].key).refused == ()
+
+
+def test_a_line_that_cannot_be_saved_is_not_remembered_either() -> None:
+    lines = (
+        _COFFEE,
+        found(None, "PEAGE", "-7", LineDoubt.NO_DAY),
+        found(date(2026, 12, 7), "", None),
+    )
+    part = StatementPart("", "EUR", lines)
+    after = add_statement(Ledger(), statement(part), [_keep(StatementPart("", "EUR", (_COFFEE,)))])
+    assert (len(after.operations), after.refused) == (1, ())
+
+
+def test_the_days_covered_by_each_statement_are_remembered() -> None:
+    november = replace(_PART, first_day=date(2026, 11, 1), last_day=date(2026, 11, 30))
+    december = replace(_PART, first_day=date(2026, 12, 1), last_day=date(2026, 12, 28))
+    after = add_statement(_LEDGER, statement(december), [_keep(december, "main")])
+    # Le solde de départ se déduit : 2747,90 + 2,50 − 1500.
+    first = Period(date(2026, 12, 1), date(2026, 12, 28), _D("1250.40"), _D("2747.90"))
+    assert after.accounts[0].known == (first,)
+    after = add_statement(after, statement(november), [_keep(november, "main")])
+    assert [(period.first, period.last) for period in after.accounts[0].known] == [
+        (date(2026, 11, 1), date(2026, 12, 28))
+    ]
+    # Un relevé qui ne dit pas ses jours n'invente rien.
+    assert add_statement(_LEDGER, statement(_PART), [_keep(_PART, "main")]).accounts[0].known == ()
+
+
 def test_two_identical_coffees_stay_two() -> None:
     two = StatementPart("", "EUR", (_COFFEE, _COFFEE))
     once = add_statement(Ledger(), statement(two), [_keep(two)])
@@ -309,6 +363,20 @@ def test_undoing_removes_only_what_the_statement_added() -> None:
     assert left.operations == _LEDGER.operations
     assert left.accounts == (replace(MAIN, name="Perso"), SAVINGS)
     assert len(left.budgets) == 1
+
+
+def test_undoing_gives_back_what_was_refused_before_and_forgets_the_rest() -> None:
+    dated = replace(_PART, first_day=date(2026, 12, 20), last_day=date(2026, 12, 22))
+    coffee = operation(date(2026, 12, 20), "CARTE CAFE DU COIN", "-2.50", key="refused")
+    before = replace(_LEDGER, refused=(coffee,))
+    # Le café est repris, le salaire est écarté.
+    choice = PartChoice("main", "", "EUR", {0: _D("-2.50")})
+    after = add_statement(before, statement(dated), [choice])
+    assert [line.label for line in after.refused] == ["VIR SALAIRE"]
+    added = {line.key for line in (*after.operations, *after.refused)}
+    added -= {line.key for line in (*before.operations, *before.refused)}
+    left = remove_added(after, before, frozenset(added))
+    assert left == before
 
 
 def test_undoing_removes_the_account_it_created() -> None:

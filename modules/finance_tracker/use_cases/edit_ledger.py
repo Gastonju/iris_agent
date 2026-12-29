@@ -59,16 +59,15 @@ def choose_category(ledger: Ledger, key: str, category: Category, *, for_all: bo
 
 
 def remove_operation(ledger: Ledger, key: str) -> Ledger:
-    """Efface une opération. Le solde du compte, donné par la banque, ne change pas."""
+    """Efface une opération. Le solde du compte, donné par la banque, ne change pas.
+
+    Elle est retenue comme refusée : la banque, ou le relevé suivant, la redonnera.
+    """
     removed = next((line for line in ledger.operations if line.key == key), None)
     if removed is None:
         raise ValueError("opération absente")
     lines = tuple(line for line in ledger.operations if line is not removed)
-    account = ledger.account(removed.account)
-    # D'un compte connecté, elle reviendrait à la lecture suivante.
-    is_linked = account is not None and bool(account.bank_id)
-    refused = (*ledger.refused, removed) if is_linked else ledger.refused
-    return replace(ledger, operations=lines, refused=refused)
+    return replace(ledger, operations=lines, refused=(*ledger.refused, removed))
 
 
 def set_budget(ledger: Ledger, category: Category, currency: str, amount: Decimal | None) -> Ledger:

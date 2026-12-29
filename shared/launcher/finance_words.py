@@ -107,11 +107,15 @@ DOUBT_TEXTS = {
 }
 
 # Une ligne lue est-elle déjà enregistrée ?
-NEW, SAVED, MAYBE = "new", "saved", "maybe"
-MAYBE_TEXT = (
-    "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
-    "seulement si c'en est une autre."
-)
+NEW, SAVED, MAYBE, REFUSED = "new", "saved", "maybe", "refused"
+# Pourquoi une ligne lisible n'est quand même pas gardée d'office.
+KNOWN_TEXTS = {
+    MAYBE: (
+        "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
+        "seulement si c'en est une autre."
+    ),
+    REFUSED: "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.",
+}
 
 RIGHT, WRONG, IMPOSSIBLE = "right", "wrong", "impossible"
 # Solde de départ + opérations = solde d'arrivée ?

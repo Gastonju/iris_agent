@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
@@ -17,8 +16,7 @@ from modules.finance_tracker.entities.bank_statement import (
     StatementPart,
 )
 from modules.finance_tracker.entities.ledger import Ledger
-from modules.finance_tracker.entities.operation import Account, Operation
-from modules.finance_tracker.use_cases.match_operations import match_operations
+from modules.finance_tracker.entities.operation import Account
 from modules.finance_tracker.use_cases.save_statement import (
     add_part,
     add_statement,
@@ -125,7 +123,7 @@ def remove_links(ledger: Ledger, sessions: Sequence[str]) -> Ledger:
         sessions: Leurs numéros.
     """
     links = tuple(link for link in ledger.links if link.session not in sessions)
-    return replace(ledger, links=links, refused=ledger.refused if links else ())
+    return replace(ledger, links=links)
 
 
 def note_problem(ledger: Ledger, session: str, problem: BankProblem, now: int) -> Ledger:
@@ -180,11 +178,9 @@ def add_reading(
             if not set(link.skipped) & set(part.bank_ids):
                 waiting.append(part)
             continue
-        if since:
-            ledger, part = _from(ledger, part, account, since)
-        part, sure = _sort(ledger, part, account)
-        kept = sure if since else {}
-        ledger = add_part(ledger, part, PartChoice(account.key, "", account.currency, kept))
+        part, sure = _sort(ledger, part, account, since)
+        choice = PartChoice(account.key, "", account.currency, sure)
+        ledger = add_part(ledger, part, choice, is_answer=False)
         if _unsaved(ledger, part, account):
             waiting.append(part)
     # Des jours trop anciens pour la banque ne reviendront pas en insistant.
@@ -211,21 +207,13 @@ def add_answer(ledger: Ledger, statement: BankStatement, choices: Sequence[PartC
     """
     link = _link(ledger, statement.session)
     ledger = add_statement(ledger, statement, choices)
-    refused: list[Operation] = []
-    skipped: list[str] = []
-    for part in statement.parts:
-        account = linked_account(ledger, part)
-        if account is None:
-            skipped.append(part.bank_ids[0])
-        else:
-            lines = _unsaved(ledger, part, account)
-            refused += filter(None, (_operation(line, account) for line in lines))
+    left_out = [part for part in statement.parts if linked_account(ledger, part) is None]
     link = replace(
         link,
         settled=max(link.settled, statement.read_at),
-        skipped=(*link.skipped, *skipped),
+        skipped=(*link.skipped, *(part.bank_ids[0] for part in left_out)),
     )
-    return _with(replace(ledger, refused=(*ledger.refused, *refused)), link)
+    return _with(ledger, link)
 
 
 def count_waiting(ledger: Ledger, statement: BankStatement) -> tuple[int, int]:
@@ -257,47 +245,38 @@ def _with(ledger: Ledger, link: BankLink) -> Ledger:
     return replace(ledger, links=links)
 
 
-def _from(
-    ledger: Ledger, part: StatementPart, account: Account, since: date
-) -> tuple[Ledger, StatementPart]:
-    """Oublie ce qui est d'avant ce jour : les opérations relues, et celles déjà refusées."""
-    lines = tuple(line for line in part.operations if line.day is None or line.day >= since)
-    refused = tuple(
-        line for line in ledger.refused if line.account != account.key or line.day >= since
-    )
-    return replace(ledger, refused=refused), replace(part, operations=lines)
-
-
 def _sort(
-    ledger: Ledger, part: StatementPart, account: Account
+    ledger: Ledger, part: StatementPart, account: Account, since: date | None
 ) -> tuple[StatementPart, dict[int, Decimal]]:
-    """Retire les lignes déjà refusées, et trouve celles qui sont sûrement nouvelles."""
-    saved = [line for line in ledger.operations if line.account == account.key]
-    refused = {line.key: line for line in ledger.refused if line.account == account.key}
-    matches = match_operations([*saved, *refused.values()], part.operations)
+    """Laisse de côté les lignes trop anciennes ou déjà refusées, et trouve les sûres.
+
+    Args:
+        ledger: Le livre.
+        part: Ce que la banque a donné de ce compte.
+        account: Le compte.
+        since: Premier jour demandé, `None` à la première lecture : la personne vérifie alors tout.
+
+    Returns:
+        Ce compte sans ces lignes, puis le rang et le montant de celles qui sont sûrement nouvelles.
+    """
     left: list[FoundOperation] = []
     sure: dict[int, Decimal] = {}
-    for line, match in zip(part.operations, matches, strict=True):
-        if match.known is Known.SAVED and match.operation in refused:
+    for line, match in zip(part.operations, compare(ledger, part, account.key), strict=True):
+        is_old = since is not None and line.day is not None and line.day < since
+        if is_old or match.known is Known.REFUSED:
             continue
-        if match.known is Known.NEW and line.day and line.amount is not None and not line.doubts:
+        is_sure = since and match.known is Known.NEW and line.day and not line.doubts
+        if is_sure and line.amount is not None:
             sure[len(left)] = line.amount
         left.append(line)
     return replace(part, operations=tuple(left)), sure
 
 
 def _unsaved(ledger: Ledger, part: StatementPart, account: Account) -> list[FoundOperation]:
-    """Lignes de ce compte qui ne sont pas encore dans le livre."""
+    """Lignes de ce compte qui ne sont pas encore dans le livre, et que rien n'a refusées."""
     matches = compare(ledger, part, account.key)
     return [
         line
         for line, match in zip(part.operations, matches, strict=True)
-        if match.known is not Known.SAVED
+        if match.known not in (Known.SAVED, Known.REFUSED)
     ]
-
-
-def _operation(line: FoundOperation, account: Account) -> Operation | None:
-    if line.day is None or line.amount is None:
-        return None
-    key, reference = uuid.uuid4().hex, line.reference
-    return Operation(key, account.key, line.day, line.label, line.amount, reference=reference)

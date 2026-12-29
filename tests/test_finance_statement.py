@@ -1118,6 +1118,49 @@ def test_a_statement_without_operation_keeps_its_balance() -> None:
     assert (part.operations, part.check, part.closing) == ((), _RIGHT, Decimal("100.00"))
 
 
+# ─── Les jours qu'il couvre ───────────────────────────────────────────────────
+
+_TWO_DAYS = "Date;Libellé;Montant\n03/12/2026;Boulangerie;-4,10\n20/12/2026;Loyer;-600,00\n"
+
+
+@pytest.mark.parametrize(
+    ("around", "first", "last"),
+    [
+        # Sans rien d'autre, ceux de ses opérations.
+        ("{}", "2026-12-03", "2026-12-20"),
+        ("Période;du 01/12/2026 au 28/12/2026\n{}", "2026-12-01", "2026-12-28"),
+        ("Du;01/12/2026;au;28/12/2026\n{}", "2026-12-01", "2026-12-28"),
+        # Rien n'est connu des jours à venir : on est le 29.
+        ("Période du 01/12/2026 au 31/12/2026\n{}", "2026-12-01", "2026-12-29"),
+        # Le jour de ses soldes : le premier est celui d'avant.
+        (
+            "Solde au 30/11/2026;1000,00\n{}Solde au 24/12/2026;395,90\n",
+            "2026-12-01",
+            "2026-12-24",
+        ),
+        # Une période où ces opérations ne sont pas parle d'autre chose, une année entière aussi.
+        ("Taux du 01/10/2026 au 30/11/2026\n{}", "2026-12-03", "2026-12-20"),
+        ("Frais du 01/01/2026 au 31/12/2026\n{}", "2026-12-03", "2026-12-20"),
+        ("Solde au 31/12/2025;1000,00\n{}Solde au 20/12/2026;395,90\n", "2026-12-03", "2026-12-20"),
+        # De deux qui conviennent, la plus courte.
+        (
+            "Intérêts du 01/10/2026 au 29/12/2026\nRelevé du 01/12/2026 au 22/12/2026\n{}",
+            "2026-12-01",
+            "2026-12-22",
+        ),
+    ],
+)
+def test_the_days_that_a_statement_covers(around: str, first: str, last: str) -> None:
+    part = _only_part(around.format(_TWO_DAYS))
+    assert (str(part.first_day), str(part.last_day)) == (first, last)
+    assert len(part.operations) == 2
+
+
+def test_a_month_where_nothing_moved_is_known_too() -> None:
+    part = _only_part("Période du 01/11/2026 au 30/11/2026\nDate;Libellé;Montant;Solde\n")
+    assert (part.first_day, part.last_day) == (date(2026, 11, 1), date(2026, 11, 30))
+
+
 # ─── Ce qui n'est pas une opération, et ce qui ne se lit pas ──────────────────
 
 

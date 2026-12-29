@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 from modules.finance_tracker import finance_tracker
 from modules.finance_tracker.adapters.ledger_file import LedgerFile
 from modules.finance_tracker.entities.category import Category
+from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.finance_tracker import FinanceState, FinanceTracker
 from modules.finance_tracker.use_cases.name_merchant import read_label
 from shared.app_settings import SettingsStore
@@ -175,7 +177,8 @@ def test_two_statements_follow_each_other(desk: Desk) -> None:
 
     (account,) = finance.accounts
     desk.give(finance, SECOND_FILE)
-    assert finance.last_saved == 0
+    # Le premier s'annule encore, tant que le second n'est pas enregistré.
+    assert finance.last_saved == 3
     assert finance.usual_account(0) == account.key
     assert finance.compare(0, account.key) == ("saved", "new", "new")
     assert finance.compare(0, "") == ("new", "new", "new")
@@ -217,6 +220,39 @@ def test_the_last_statement_can_be_undone(desk: Desk) -> None:
     # Ce que la personne a fait depuis reste.
     (housing,) = [item for item in finance.report(_DECEMBER).totals if item.budget is not None]
     assert housing.budget == _D(700)
+
+
+def test_undoing_also_forgets_what_was_left_out(desk: Desk) -> None:
+    finance = desk.open()
+    desk.give(finance, FIRST_FILE)
+    finance.save_statement([PartChoice("", "Compte", "EUR", {2: _D("1500.00")})])
+    assert (finance.last_saved, len(finance.ledger.refused)) == (1, 2)
+    assert finance.undo_statement()
+    assert (finance.ledger.refused, finance.state) == ((), FinanceState.EMPTY)
+
+
+def test_the_last_statement_can_be_undone_until_an_account_changes(desk: Desk) -> None:
+    """Une banque connectée enregistre deux fois par jour, souvent sans rien apporter."""
+    finance = desk.open()
+    desk.give(finance, FIRST_FILE)
+    finance.save_statement(keep_new(finance))
+    assert finance.change_ledger(lambda book: replace(book, hidden_dues=("salle",)))
+    assert finance.last_saved == 3
+    more = operation(TODAY, "CARTE", "-1", finance.accounts[0].key)
+
+    def add_one(book: Ledger) -> Ledger:
+        return replace(book, operations=(*book.operations, more))
+
+    desk.vault.is_answering = False
+    assert not finance.change_ledger(add_one)
+    assert finance.last_saved == 3
+    desk.vault.is_answering = True
+    # L'écran, prévenu aussitôt, ne propose déjà plus d'annuler.
+    seen: list[int] = []
+    finance.changed.connect(lambda: seen.append(finance.last_saved))
+    assert finance.change_ledger(add_one)
+    assert seen == [0]
+    assert not finance.undo_statement()
 
 
 def test_a_refused_statement_stays_on_the_screen(desk: Desk) -> None:
@@ -373,6 +409,14 @@ def test_operations_are_filtered_and_sorted(desk: Desk) -> None:
     )
 
 
+@pytest.mark.parametrize("text", ["ПЯТЕРОЧКА", "пятерочка", "ΦΟΎΡΝΟΣ", "φουρνος", "€"])
+def test_a_search_works_in_every_alphabet(desk: Desk, text: str) -> None:
+    labels = ("ПЯТЕРОЧКА 123", "ΦΟΥΡΝΟΣ ΓΩΝΙΑ", "CAFE")
+    lines = (operation(TODAY, label, "-1", key=label) for label in labels)
+    found = _keys(desk.open(ledger(*lines)), text=text)
+    assert found == [label for label in labels if label[0] == text[0].upper()]
+
+
 def test_a_merchant_learned_once_is_known_for_ever(desk: Desk) -> None:
     finance = desk.open(ledger(*_SHOWN))
     assert {line.alike for line in finance.operations(text="boulangerie")} == {2}
@@ -391,14 +435,16 @@ def test_each_currency_has_its_own_figures(desk: Desk) -> None:
     book = ledger(*_SHOWN, trip, accounts=(dollars, MAIN, SAVINGS))
     finance = desk.open(book)
     assert (finance.currencies, finance.chosen_currency) == (("EUR", "USD"), "EUR")
-    # Le livret n'a pas de solde connu : la somme n'est pas inventée.
-    assert finance.balance is None
+    # Le livret n'a pas de solde connu : il n'est pas compté.
+    assert finance.balance == MAIN.balance
     finance.choose_currency("USD")
     assert (finance.chosen_currency, finance.balance) == ("USD", _D(80))
     assert _keys(finance) == ["trip"]
     assert finance.set_budget("travel", _D(50))
     (travel,) = finance.report(_DECEMBER).totals
     assert (travel.spent, travel.excess) == (_D(70), _D(20))
+    assert finance.report(_DECEMBER, "EUR").currency == "EUR"
+    assert finance.report(_DECEMBER, "USD") is finance.report(_DECEMBER)
     # Le choix tient au lancement suivant, et une devise disparue n'est plus montrée.
     again = desk.open()
     assert again.chosen_currency == "USD"

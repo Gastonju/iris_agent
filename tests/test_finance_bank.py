@@ -217,17 +217,12 @@ def test_a_line_or_an_account_erased_by_the_person_never_comes_back() -> None:
     assert (last.operations, last.accounts, left.parts) == ((), (SAVINGS,), ())
 
 
-def test_a_line_erased_from_a_simple_account_leaves_no_trace() -> None:
-    book = ledger(operation(date(2026, 12, 3), "CARTE", "-4.10", key="a"))
-    assert edit_ledger.remove_operation(book, "a").refused == ()
-
-
 def test_what_is_older_than_the_question_is_ignored() -> None:
     old = found(date(2026, 12, 1), "TRES VIEILLE", "-9")
-    kept = operation(date(2026, 12, 2), "REFUSEE", "-1")
-    after, left = _read(_followed(refused=(kept,)), _part(old, _PAY))
-    # Hier moins dix jours : le 18. La trace d'un vieux refus part aussi.
-    assert (_labels(after), left.parts, after.refused) == ([_PAY.label], (), ())
+    refused = operation(date(2026, 12, 2), "REFUSEE", "-1")
+    after, left = _read(_followed(refused=(refused,)), _part(old, _PAY))
+    # Hier moins dix jours : le 18. Un vieux refus reste : un relevé peut encore l'apporter.
+    assert (_labels(after), left.parts, after.refused) == ([_PAY.label], (), (refused,))
 
 
 @pytest.mark.parametrize(
@@ -317,5 +312,4 @@ def test_disconnecting_keeps_the_accounts() -> None:
     refused = operation(date(2026, 12, 20), "REFUSEE", "-1")
     book = _followed(operation(date(2026, 12, 21), "GARDEE", "-2"), refused=(refused,))
     left = follow_bank.remove_links(book, ["session-1"])
-    assert (left.links, left.refused) == ((), ())
-    assert (left.accounts, left.operations) == (book.accounts, book.operations)
+    assert left == replace(book, links=())

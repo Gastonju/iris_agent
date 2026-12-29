@@ -40,8 +40,7 @@ from shared.launcher.finance_words import (
     DETAIL,
     DOUBT_TEXTS,
     IGNORED,
-    MAYBE,
-    MAYBE_TEXT,
+    KNOWN_TEXTS,
     NOTHING_FOUND,
     PROBLEM_TEXTS,
     RIGHT,
@@ -661,8 +660,8 @@ class _Line(QWidget):
         day = tr("date illisible") if operation.day is None else long_date(operation.day)
         column.addWidget(make_entry(theme, label, day, self._amount()))
         reasons = [DOUBT_TEXTS[doubt] for doubt in operation.doubts]
-        if draft.known[index] == MAYBE:
-            reasons.append(MAYBE_TEXT)
+        if (known := draft.known[index]) in KNOWN_TEXTS:
+            reasons.append(KNOWN_TEXTS[known])
         for reason in reasons:
             column.addWidget(make_paragraph(tr(reason), theme.amber_dark, size=12))
         if draft.has_no_side(index):

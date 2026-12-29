@@ -10,6 +10,23 @@ from modules.finance_tracker.entities.category import Category
 
 
 @dataclass(frozen=True)
+class Period:
+    """Des jours dont Iris connaît toutes les opérations.
+
+    Attributes:
+        first: Le premier.
+        last: Le dernier.
+        opening: Solde du compte juste avant, `None` si rien ne le dit.
+        closing: Solde juste après.
+    """
+
+    first: date
+    last: date
+    opening: Decimal | None = field(default=None, repr=False)
+    closing: Decimal | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
 class Account:
     """Un compte de la personne.
 
@@ -22,6 +39,8 @@ class Account:
         statement_name: Nom ou numéro écrit par la banque dans ses relevés, vide s'il n'y est pas :
             le relevé suivant du même compte se reconnaît ainsi.
         bank_id: Le même compte chez le prestataire de la connexion directe, vide sans elle.
+        known: Les jours que ses relevés couvrent, du plus ancien au plus récent : entre deux, il
+            manque peut-être un relevé (voir `known_days.py`).
     """
 
     key: str
@@ -31,6 +50,7 @@ class Account:
     balance_day: date | None = None
     statement_name: str = field(default="", repr=False)
     bank_id: str = field(default="", repr=False)
+    known: tuple[Period, ...] = ()
 
 
 @dataclass(frozen=True)

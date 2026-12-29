@@ -29,7 +29,7 @@ from shared.ui_theme.theme import Theme
 
 
 class AccountsPage(FinancePage):
-    """Un compte par ligne, le total s'il est certain, et « Tout effacer »."""
+    """Un compte par ligne, le total de ceux dont le solde est connu, et « Tout effacer »."""
 
     def __init__(self, theme: Theme, finance: FinanceControls) -> None:
         """Construit la page.
@@ -53,18 +53,25 @@ class AccountsPage(FinancePage):
         return [*cards, self._erase()]
 
     def _balance(self) -> QWidget:
-        """Le solde total, seulement si aucun solde ne manque."""
-        finance = self._finance
-        accounts = [
-            account for account in finance.accounts if account.currency == finance.chosen_currency
-        ]
+        """La somme des soldes connus. Ceux qui manquent sont nommés, jamais comptés pour zéro."""
+        finance, currency = self._finance, self._finance.chosen_currency
+        accounts = [account for account in finance.accounts if account.currency == currency]
+        unknown = ", ".join(account.name for account in accounts if account.balance is None)
         if finance.balance is None:
-            names = ", ".join(account.name for account in accounts if account.balance is None)
-            text, note = "–", tr("Solde inconnu : {names}").format(names=names)
+            text, note = "–", tr("Solde inconnu : {names}").format(names=unknown)
         else:
-            text = amount_text(finance.balance, finance.chosen_currency)
-            note = _day_note({account.balance_day for account in accounts})
-        info = tr("La somme du dernier solde connu de chaque compte.")
+            text = amount_text(finance.balance, currency)
+            days = {account.balance_day for account in accounts if account.balance is not None}
+            note = (
+                tr("Sans {names} : son solde est inconnu.").format(names=unknown)
+                if unknown
+                else _day_note(days)
+            )
+        info = (
+            tr("La somme du dernier solde connu de chaque compte.")
+            if len(accounts) == len(finance.accounts)
+            else tr("La somme du dernier solde connu de tes comptes dans cette devise.")
+        )
         figure = Figure(tr("Solde total"), text, note=note, info=info)
         return make_figure_card(self._theme, figure, is_strong=finance.balance is not None)
 

@@ -1065,14 +1065,26 @@ class TestDues:
 class TestAccounts:
     """Leurs soldes, leurs noms, et de quoi tout effacer."""
 
-    def test_an_unknown_balance_leaves_the_total_empty(self) -> None:
+    def test_an_unknown_balance_is_named_and_left_out_of_the_total(self) -> None:
         said = shown_text(open_screen(two_months(), "Comptes"))
         for text in (
-            "Solde total\n–\nSolde inconnu : Livret",
+            "Solde total\n1 250,40 €\nSans Livret : son solde est inconnu.",
             "Compte courant\nEuro · solde du 28 décembre 2026\n1 250,40 €",
             "Livret\nEuro\nsolde inconnu",
         ):
             assert text in said, text
+
+    def test_no_known_balance_at_all(self) -> None:
+        finance = two_months(accounts=(replace(MAIN, balance=None, balance_day=None), SAVINGS))
+        said = shown_text(open_screen(finance, "Comptes"))
+        assert "Solde total\n–\nSolde inconnu : Compte courant, Livret" in said
+
+    def test_the_total_says_that_it_leaves_other_currencies_out(self) -> None:
+        for accounts, every in (((MAIN,), True), ((MAIN, DOLLARS), False)):
+            told = told_text(open_screen(two_months(accounts=accounts), "Comptes"))
+            assert "Solde total\n1 250,40 €\nau 28 décembre 2026" in told
+            assert ("solde connu de chaque compte." in told) is every
+            assert ("de tes comptes dans cette devise." in told) is not every
 
     def test_without_any_account(self) -> None:
         """Des échéances entrées à la main, et aucun relevé encore."""
@@ -1175,6 +1187,12 @@ class TestHome:
         finance.lines.pop()
         assert finance_tile(finance).metric == ""
 
+    def test_the_tile_looks_at_every_currency(self) -> None:
+        """La tuile ne dit pas quelle devise est montrée : un budget dépassé ne se cache pas."""
+        finance = two_months(accounts=(MAIN, DOLLARS))
+        finance.chosen_currency = DOLLARS.currency
+        assert finance_tile(finance).metric_label == "budget dépassé"
+
     def test_a_past_month_says_nothing_about_this_one(self) -> None:
         finance = two_months()
         finance.lines = [shown for shown in finance.lines if shown.day < DECEMBER]
@@ -1231,7 +1249,7 @@ def test_every_code_of_the_module_has_its_words() -> None:
     assert words.ROLE_LABELS.keys() == set(bank_statement.ColumnRole)
     assert words.DOUBT_TEXTS.keys() == set(bank_statement.LineDoubt)
     assert words.CHECK_TEXTS.keys() == set(bank_statement.BalanceCheck)
-    assert {words.NEW, words.SAVED, words.MAYBE} == set(bank_statement.Known)
+    assert {words.NEW, words.SAVED, *words.KNOWN_TEXTS} == set(bank_statement.Known)
     assert words.REPEAT_LABELS.keys() == set(Repeat)
     assert words.PROBLEM_TEXTS.keys() == set(FileProblem)
     assert words.BANK_PROBLEM_TEXTS.keys() == set(BankProblem)
@@ -1261,6 +1279,7 @@ def _screen_texts() -> set[str]:
         words.PROBLEM_TEXTS,
         words.BANK_PROBLEM_TEXTS,
         words.DOUBT_TEXTS,
+        words.KNOWN_TEXTS,
         words.CHECK_TEXTS,
         words.REPEAT_LABELS,
         words._RARER_CURRENCIES,

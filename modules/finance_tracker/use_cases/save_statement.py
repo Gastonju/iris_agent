@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -11,17 +11,19 @@ from decimal import Decimal
 from modules.finance_tracker.entities.bank_statement import (
     BalanceCheck,
     BankStatement,
+    FoundOperation,
     Known,
     Match,
     StatementPart,
 )
 from modules.finance_tracker.entities.ledger import Ledger
-from modules.finance_tracker.entities.operation import Account, Operation
+from modules.finance_tracker.entities.operation import Account, Operation, Period
 from modules.finance_tracker.use_cases.edit_ledger import (
     LONGEST_NAME,
     is_currency,
     is_possible,
 )
+from modules.finance_tracker.use_cases.known_days import add_known_days
 from modules.finance_tracker.use_cases.match_operations import match_operations
 from shared.bookkeeping import PartChoice
 from shared.clean_text import one_line
@@ -33,7 +35,8 @@ def add_statement(
 ) -> Ledger:
     """Le livre avec les lignes gardées, et la disposition de ce relevé retenue.
 
-    Une ligne déjà enregistrée ne l'est jamais deux fois, même si elle est gardée.
+    Une ligne déjà enregistrée ne l'est jamais deux fois, même si elle est gardée. Une ligne dont la
+    personne n'a pas voulu ne reviendra pas d'elle-même.
 
     Args:
         ledger: Le livre.
@@ -62,7 +65,12 @@ def add_statement(
 
 
 def add_part(
-    ledger: Ledger, part: StatementPart, choice: PartChoice, before: Ledger | None = None
+    ledger: Ledger,
+    part: StatementPart,
+    choice: PartChoice,
+    before: Ledger | None = None,
+    *,
+    is_answer: bool = True,
 ) -> Ledger:
     """Le livre avec un seul compte du relevé.
 
@@ -75,6 +83,7 @@ def add_part(
         choice: Ce que la personne en garde.
         before: Le livre d'avant ce relevé, si d'autres de ses comptes y sont déjà ajoutés : deux
             cartes rangées dans un même compte ont peut-être payé le même café.
+        is_answer: Vrai si la personne a vu toutes ses lignes : elle n'a pas voulu des autres.
 
     Raises:
         ValueError: Voir `add_statement`.
@@ -84,7 +93,8 @@ def add_part(
         return ledger
     matches = compare(before or ledger, part, choice.account)
     ledger, account = _open_account(ledger, part, choice)
-    return _add_lines(ledger, part, account, choice.kept, matches)
+    ledger = _add_lines(ledger, part, account, choice.kept, matches)
+    return _refuse_others(ledger, part, account, choice.kept, matches) if is_answer else ledger
 
 
 def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledger:
@@ -95,7 +105,7 @@ def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledge
     Args:
         ledger: Le livre d'aujourd'hui.
         before: Le livre d'avant ce relevé.
-        added: Numéros des opérations ajoutées.
+        added: Numéros des opérations ajoutées, et de celles retenues comme refusées.
     """
     lines = tuple(line for line in ledger.operations if line.key not in added)
     used = {line.account for line in lines}
@@ -106,8 +116,19 @@ def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledge
             accounts.append(_with_balance_of(old, account))
         elif account.key in used:
             accounts.append(account)
-    # Une mauvaise réponse sur ses dates se corrige ainsi : la question est posée à nouveau.
-    return replace(ledger, accounts=tuple(accounts), operations=lines, layouts=before.layouts)
+    kept = {account.key for account in accounts}
+    # Une opération refusée avant ce relevé, puis reprise grâce à lui, est à nouveau refusée.
+    refused = {line.key: line for line in (*before.refused, *ledger.refused)}
+    return replace(
+        ledger,
+        accounts=tuple(accounts),
+        operations=lines,
+        refused=tuple(
+            line for line in refused.values() if line.key not in added and line.account in kept
+        ),
+        # Une mauvaise réponse sur ses dates se corrige ainsi : la question est posée à nouveau.
+        layouts=before.layouts,
+    )
 
 
 def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, ...]:
@@ -118,8 +139,14 @@ def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, .
         part: Un compte du relevé.
         account: Numéro du compte où l'enregistrer, vide pour un nouveau.
     """
-    saved = [line for line in ledger.operations if line.account == account]
-    return match_operations(saved, part.operations)
+    refused = {line.key for line in ledger.refused}
+    lines = [line for line in (*ledger.operations, *ledger.refused) if line.account == account]
+    return tuple(
+        replace(match, known=Known.REFUSED)
+        if match.known is Known.SAVED and match.operation in refused
+        else match
+        for match in match_operations(lines, part.operations)
+    )
 
 
 def linked_account(ledger: Ledger, part: StatementPart) -> Account | None:
@@ -185,7 +212,7 @@ def _knows_most_of(ledger: Ledger, part: StatementPart, account: str) -> bool:
     first, last = min(days), max(days)
     matches = compare(ledger, part, account)
     common = [
-        match.known is Known.SAVED
+        match.known in (Known.SAVED, Known.REFUSED)
         for match, line in zip(matches, part.operations, strict=True)
         if line.day is not None and first <= line.day <= last
     ]
@@ -232,6 +259,10 @@ def _open_account(
     # Un vieux relevé lu après coup ne remplace pas un solde plus récent.
     if part.closing is not None and day and _is_before(account.balance_day or day, day):
         account = replace(account, balance=part.closing, balance_day=day)
+    if part.first_day and part.last_day:
+        opening, _day = _opening(part) or (None, None)
+        period = Period(part.first_day, part.last_day, opening, part.closing)
+        account = add_known_days(account, period)
     if is_new:
         return replace(ledger, accounts=(*ledger.accounts, account)), account
     accounts = tuple(account if known.key == account.key else known for known in ledger.accounts)
@@ -248,23 +279,41 @@ def _add_lines(
     require(all(0 <= rank < len(part.operations) for rank in kept), "ligne absente")
     added = []
     for rank, amount in sorted(kept.items()):
-        found = part.operations[rank]
-        if found.day is None or found.amount is None:
-            raise ValueError("ligne incomplète")
+        line = _operation(part.operations[rank], account)
         # La personne peut corriger le sens, jamais la somme.
-        is_same = is_possible(amount) and abs(amount) == abs(found.amount)
-        require(is_same, "montant différent")
+        require(is_possible(amount) and abs(amount) == abs(line.amount), "montant différent")
         if matches[rank].known is not Known.SAVED:
-            line = Operation(
-                uuid.uuid4().hex,
-                account.key,
-                found.day,
-                found.label,
-                amount,
-                reference=found.reference,
-            )
-            added.append(line)
-    return replace(ledger, operations=(*ledger.operations, *added))
+            added.append(replace(line, amount=amount))
+    # Une ligne déjà refusée, puis gardée cette fois, ne l'est plus.
+    taken_back = {matches[rank].operation for rank in kept}
+    refused = tuple(line for line in ledger.refused if line.key not in taken_back)
+    return replace(ledger, operations=(*ledger.operations, *added), refused=refused)
+
+
+def _refuse_others(
+    ledger: Ledger,
+    part: StatementPart,
+    account: Account,
+    kept: Collection[int],
+    matches: Sequence[Match],
+) -> Ledger:
+    """Retient les lignes dont la personne n'a pas voulu : elles ne reviendront pas cochées."""
+    refused = [
+        _operation(found, account)
+        for rank, (found, match) in enumerate(zip(part.operations, matches, strict=True))
+        if rank not in kept
+        and match.known in (Known.NEW, Known.MAYBE)
+        and found.is_complete
+        and is_possible(found.amount or Decimal(0))
+    ]
+    return replace(ledger, refused=(*ledger.refused, *refused))
+
+
+def _operation(found: FoundOperation, account: Account) -> Operation:
+    if found.day is None or found.amount is None:
+        raise ValueError("ligne incomplète")
+    key, reference = uuid.uuid4().hex, found.reference
+    return Operation(key, account.key, found.day, found.label, found.amount, reference=reference)
 
 
 def _with_balance_of(old: Account, account: Account) -> Account:
@@ -273,4 +322,5 @@ def _with_balance_of(old: Account, account: Account) -> Account:
         balance=old.balance,
         balance_day=old.balance_day,
         statement_name=old.statement_name,
+        known=old.known,
     )

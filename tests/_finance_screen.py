@@ -127,7 +127,7 @@ class FakeFinance(QObject):
     def balance(self) -> Decimal | None:
         balances = [a.balance for a in self.accounts if a.currency == self.chosen_currency]
         known = [balance for balance in balances if balance is not None]
-        return sum(known, Decimal(0)) if known and len(known) == len(balances) else None
+        return sum(known, Decimal(0)) if known else None
 
     @property
     def months(self) -> Sequence[date]:
@@ -137,11 +137,12 @@ class FakeFinance(QObject):
             months.append((months[-1] + timedelta(days=32)).replace(day=1))
         return tuple(months)
 
-    def report(self, month: date) -> MonthReport:
-        assert month in self.months, "l'écran demande un mois qu'Iris ne connaît pas"
+    def report(self, month: date, currency: str = "") -> MonthReport:
+        is_known = month in (*self.months, self.today.replace(day=1))
+        assert is_known, "l'écran demande un mois qu'Iris ne connaît pas"
         income, unsorted = Decimal(0), 0
         spent: dict[str, Decimal] = defaultdict(Decimal)
-        for shown in self._shown():
+        for shown in self._shown(currency):
             if shown.day.replace(day=1) != month or shown.category == "internal":
                 continue
             unsorted += shown.category == "to_sort"
@@ -149,13 +150,14 @@ class FakeFinance(QObject):
                 income += shown.amount
             else:
                 spent[shown.category] -= shown.amount
+        # Les mêmes budgets dans toutes les devises.
         totals = [
             CategoryTotal(Category(name), spent[name], self.budgets.get(name))
             for name in {**self.budgets, **spent}
         ]
         return MonthReport(
             month=month,
-            currency=self.chosen_currency,
+            currency=currency or self.chosen_currency,
             income=income,
             spent=sum(spent.values(), Decimal(0)),
             totals=tuple(sorted(totals, key=lambda total: -total.spent)),
@@ -198,8 +200,9 @@ class FakeFinance(QObject):
         ]
         return sorted(found, key=lambda merchant: -abs(merchant.amount))
 
-    def _shown(self) -> list[Line]:
-        keys = {a.key for a in self.accounts if a.currency == self.chosen_currency}
+    def _shown(self, currency: str = "") -> list[Line]:
+        asked = currency or self.chosen_currency
+        keys = {account.key for account in self.accounts if account.currency == asked}
         return [shown for shown in self.lines if shown.account in keys]
 
     def _written(self, shown: Line) -> BankLine:

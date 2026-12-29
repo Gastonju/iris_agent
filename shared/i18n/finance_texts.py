@@ -222,6 +222,10 @@ FINANCE_TEXTS: dict[str, str] = {
     "La somme du dernier solde connu de chaque compte.": (
         "The sum of the latest known balance of each account."
     ),
+    "La somme du dernier solde connu de tes comptes dans cette devise.": (
+        "The sum of the latest known balance of your accounts in this currency."
+    ),
+    "Sans {names} : son solde est inconnu.": "Without {names}: its balance is unknown.",
     "Solde inconnu : {names}": "Unknown balance: {names}",
     "solde inconnu": "unknown balance",
     "solde du {day}": "balance on {day}",
@@ -524,6 +528,9 @@ FINANCE_TEXTS: dict[str, str] = {
     "seulement si c'en est une autre.": (
         "A transaction of the same amount, on a nearby date, is already saved. Tick this one only "
         "if it is a different one."
+    ),
+    "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.": (
+        "You already left this transaction out. Turn it on if you want to keep it this time."
     ),
     "{n} ligne bien lue": "{n} line read correctly",
     "{n} lignes bien lues": "{n} lines read correctly",

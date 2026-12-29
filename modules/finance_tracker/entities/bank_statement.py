@@ -130,6 +130,9 @@ class StatementPart:
         gap: De combien il est faux, `None` sauf si `check` vaut `WRONG`.
         closing: Solde après la dernière opération, `None` si le relevé ne le dit pas.
         closing_day: Jour de ce solde.
+        first_day: Premier jour dont ce relevé donne toutes les opérations, `None` s'il ne le dit
+            pas.
+        last_day: Le dernier.
         skipped: Opérations en attente, refusées ou annulées, laissées de côté.
         bank_ids: Empreintes du compte chez sa banque, si elle l'a donné elle-même (connexion
             directe). Vide pour un fichier.
@@ -142,6 +145,8 @@ class StatementPart:
     gap: Decimal | None = field(default=None, repr=False)
     closing: Decimal | None = field(default=None, repr=False)
     closing_day: date | None = None
+    first_day: date | None = None
+    last_day: date | None = None
     skipped: int = 0
     bank_ids: tuple[str, ...] = field(default=(), repr=False)
 
@@ -153,6 +158,8 @@ class Known(StrEnum):
     SAVED = "saved"
     # Même montant, jour proche, autre libellé : à la personne de dire.
     MAYBE = "maybe"
+    # La personne l'a déjà effacée, ou pas voulue : elle ne revient pas d'elle-même.
+    REFUSED = "refused"
 
 
 @dataclass(frozen=True)

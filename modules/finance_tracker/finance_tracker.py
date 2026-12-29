@@ -37,11 +37,12 @@ from modules.finance_tracker.use_cases.follow_bank import add_answer
 from modules.finance_tracker.use_cases.name_merchant import merchant_of, read_label
 from modules.finance_tracker.use_cases.read_statement import read_statement
 from modules.finance_tracker.use_cases.report_months import list_months, report_month, total_months
+from modules.finance_tracker.use_cases.statement_cells import comparable
 from shared.app_settings import SettingsStore
 from shared.bookkeeping import BankLine, PartChoice, UnsortedMerchant
 from shared.module_status import ModuleStatus
 from shared.security.sealed_file import LockedFile
-from shared.table_cells import Cell, simple_text
+from shared.table_cells import Cell
 from shared.table_file import FileProblem, TableFileError, read_table_file
 
 logger = logging.getLogger(__name__)
@@ -105,7 +106,7 @@ class _Book:
 
     @cached_property
     def words(self) -> dict[str, str]:
-        return {line.key: simple_text(line.label) for line in self.ledger.operations}
+        return {line.key: comparable(line.label) for line in self.ledger.operations}
 
     @cached_property
     def learned(self) -> dict[str, Category]:
@@ -285,11 +286,11 @@ class FinanceTracker(QObject):
 
     @property
     def balance(self) -> Decimal | None:
-        """Somme des soldes dans la devise montrée, `None` s'il en manque un."""
-        currency, accounts = self.chosen_currency, self.accounts
-        balances = [known.balance for known in accounts if known.currency == currency]
+        """Somme des soldes connus dans la devise montrée, `None` si aucun ne l'est."""
+        currency = self.chosen_currency
+        balances = [each.balance for each in self.accounts if each.currency == currency]
         known = [balance for balance in balances if balance is not None]
-        return sum(known, Decimal(0)) if known and len(known) == len(balances) else None
+        return sum(known, Decimal(0)) if known else None
 
     @property
     def months(self) -> tuple[date, ...]:
@@ -297,13 +298,14 @@ class FinanceTracker(QObject):
         currency, book = self.chosen_currency, self._shown
         return book.once(lambda: list_months(book.ledger, currency), "months", currency)
 
-    def report(self, month: date) -> MonthReport:
-        """Un mois, dans la devise montrée.
+    def report(self, month: date, currency: str = "") -> MonthReport:
+        """Un mois, dans une devise.
 
         Args:
             month: Son premier jour.
+            currency: Celle qui est montrée par défaut.
         """
-        currency, book, today = self.chosen_currency, self._shown, self._today()
+        currency, book, today = currency or self.chosen_currency, self._shown, self._today()
         return book.once(
             lambda: report_month(book.ledger, book.categories, month, currency, today),
             *("report", month, currency, today),
@@ -332,7 +334,7 @@ class FinanceTracker(QObject):
             account: Numéro d'un seul compte, tous par défaut.
             text: Morceau du libellé, sans tenir compte des accents ni des majuscules.
         """
-        book, currency, words = self._shown, self.chosen_currency, simple_text(text)
+        book, currency, words = self._shown, self.chosen_currency, comparable(text)
         shown = {
             known.key: known
             for known in book.ledger.accounts
@@ -514,7 +516,6 @@ class FinanceTracker(QObject):
         if self._book is None:
             return
         self._drop_file()
-        self._undo = None
         today = self._today()
         self._read(lambda: _Reading(read_table_file(path, today)))
 
@@ -553,11 +554,15 @@ class FinanceTracker(QObject):
         )
 
     def compare(self, part: int, account: str) -> tuple[str, ...]:
-        """Pour chaque ligne : « new », « saved » (déjà enregistrée) ou « maybe » (à vérifier).
+        """Ce que ce compte sait déjà de chaque ligne.
 
         Args:
             part: Rang de ce compte dans le relevé.
             account: Numéro du compte où l'enregistrer, vide pour un nouveau.
+
+        Returns:
+            Pour chacune : « new », « saved » (déjà enregistrée), « maybe » (à vérifier) ou
+            « refused » (déjà écartée par la personne).
         """
         if self.statement is None:
             return ()
@@ -583,8 +588,11 @@ class FinanceTracker(QObject):
             self._file.save(after)
         except (ValueError, LockedFile):
             return False
-        old = {line.key for line in before.operations}
-        self._undo = (before, frozenset(line.key for line in after.operations) - old)
+        old, new = (
+            frozenset(line.key for line in (*ledger.operations, *ledger.refused))
+            for ledger in (before, after)
+        )
+        self._undo = (before, new - old)
         if statement.session and self.connection is not None:
             # Une banque redonnerait aussitôt ce qui serait annulé.
             self._undo = None
@@ -627,7 +635,7 @@ class FinanceTracker(QObject):
         return self.is_reading_file or self.statement is not None
 
     def change_ledger(self, edit: Callable[[Ledger], Ledger]) -> bool:
-        """Change le livre et l'enregistre. Le dernier relevé ne s'annule plus : il y a plus récent.
+        """Change le livre et l'enregistre.
 
         Args:
             edit: Rend le nouveau livre, ou lève `ValueError`.
@@ -635,8 +643,16 @@ class FinanceTracker(QObject):
         Returns:
             Faux si c'est impossible ou si le PC a refusé : rien n'a changé.
         """
-        undo, self._undo = self._undo, None
-        if self._change(edit):
+        undo = self._undo
+
+        def edit_accounts(before: Ledger) -> Ledger:
+            after = edit(before)
+            if (before.accounts, before.operations) != (after.accounts, after.operations):
+                # Annuler le dernier relevé effacerait aussi ce que la banque vient de donner.
+                self._undo = None
+            return after
+
+        if self._change(edit_accounts):
             return True
         self._undo = undo
         return False

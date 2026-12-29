@@ -297,10 +297,19 @@ class TestLines:
     def test_a_line_perhaps_already_saved_waits_too(self) -> None:
         finance = two_months()
         finance.usual[0] = "main"
-        finance.known[0, "main"] = ("new", "maybe", "new")
+        for known in ("maybe", "refused"):
+            finance.known[0, "main"] = ("new", known, "new")
+            screen = _review(statement(THREE), finance)
+            assert finance_words.KNOWN_TEXTS[known] in shown_text(screen)
+            assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 2: Decimal("42.10")}
+
+    def test_a_line_left_out_before_can_be_kept_this_time(self) -> None:
+        finance = two_months()
+        finance.usual[0] = "main"
+        finance.known[0, "main"] = ("new", "refused", "saved")
         screen = _review(statement(THREE), finance)
-        assert finance_words.MAYBE_TEXT in shown_text(screen)
-        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 2: Decimal("42.10")}
+        _tick(screen, "CINEMA")
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-9.00")}
 
     def test_an_unreadable_line_is_shown_but_cannot_be_kept(self) -> None:
         no_day = found(None, "PEAGE", "-7.00", LineDoubt.NO_DAY)
@@ -533,7 +542,7 @@ class TestSaving:
         finance.known[0, "main"] = ("maybe", "new", "saved")
         finance.changed.emit()
         said = shown_text(screen)
-        assert finance_words.MAYBE_TEXT in said and "REMBOURSEMENT" not in said
+        assert finance_words.KNOWN_TEXTS["maybe"] in said and "REMBOURSEMENT" not in said
         # Décoché avant, le cinéma l'est encore ; la boulangerie, elle, attend une réponse.
         assert not named(screen, ToggleSwitch, "Garder CINEMA").isChecked()
         assert not named(screen, ToggleSwitch, "Garder BOULANGERIE").isChecked()

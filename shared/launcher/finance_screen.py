@@ -287,8 +287,10 @@ def finance_tile(finance: FinanceControls) -> TileStatus:
     if finance.status is ModuleStatus.PAUSED or finance.state != READY:
         return tile
     month = finance.today.replace(day=1)
-    # Sans relevé de ce mois-ci, personne ne sait encore ce qui est dépensé.
-    totals = finance.report(month).totals if month in finance.months else ()
+    # Dans toutes les devises : la tuile ne dit pas laquelle est montrée.
+    totals = [
+        total for currency in finance.currencies for total in finance.report(month, currency).totals
+    ]
     if over := sum(1 for total in totals if total.excess):
         label = tr("budget dépassé") if over == 1 else tr("budgets dépassés")
         return replace(tile, metric=str(over), metric_label=label)

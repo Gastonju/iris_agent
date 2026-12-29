@@ -5,6 +5,7 @@ __pycache__/
 *.pyo
 .env
 *.key
+*.pem
 
 # Relais de l'IA : son adresse et les fichiers de Wrangler
 relay/address.txt
