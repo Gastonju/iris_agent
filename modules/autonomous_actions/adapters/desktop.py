@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QUrl, qInstallMessageHandler
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,12 @@ class QtDesktop:
         if not _is_expected(url):
             logger.error("Lien refusé : ni e-mail, ni site attendu.")
             return False
-        return QDesktopServices.openUrl(url)
+        # Quand rien ne s'ouvre, Qt écrit le lien entier : destinataire, numéro et texte.
+        messages = qInstallMessageHandler(lambda *_: None)
+        try:
+            return QDesktopServices.openUrl(url)
+        finally:
+            qInstallMessageHandler(messages)
 
     def copy(self, text: str) -> None:
         """Met un texte dans le presse-papiers."""

@@ -3,30 +3,97 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Iterator
 
 from shared.actions import MAX_SHORT_CHARS, Action
-from shared.phone_number import is_international, tidy_phone
+from shared.phone_number import is_international, tidy_phone, with_plain_digits
 
-# Les chiffres d'un même numéro, séparés ou non. Une virgule ou un mot l'arrêtent.
-_PHONE = re.compile(r"\+?[0-9](?:[ \u00a0\u202f.()/-]*[0-9]){6,}")
-# Mêmes signes, mais jamais un bout de « 06/12/34/56/78 » ni de « 0475/12.34.56 ».
-_DATE = re.compile(
-    r"(?<![0-9/])(?:[0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{2,4})?|20[0-9]{2}-[01][0-9]-[0-3][0-9](?!-))"
-    r"(?![0-9/])"
+# ─── Un numéro, cherché dans la copie que donne `_seen` ───────────────────────
+# Ce qui sépare deux de ses chiffres. Après une virgule et une espace, c'en est un autre.
+_SIGN = r"(?:[ ./:\n-]|,(?!\s))"
+_SIGNS = rf"{_SIGN}{{0,4}}"
+# Français, chiffres deux par deux : le seul dont on sait où il finit.
+_FRENCH = rf"(?:(?:\+|00)33{_SIGNS}(?:0{_SIGNS})?[1-9]|0[1-9])(?:{_SIGNS}[0-9]{{2}}){{4}}"
+_FRENCH_PHONE = re.compile(_FRENCH)
+_PHONE = re.compile(
+    # Autre chose commence après une fin de ligne, après deux signes, ou avec un autre numéro.
+    rf"{_FRENCH}(?=\n|{_SIGN}{{2}}|{_SIGN}{_FRENCH}(?![0-9]))"
+    rf"|\+?[0-9](?:{_SIGNS}[0-9]){{6,}}"
 )
+_MIN_DIGITS = 7
 _LOCAL_PHONE = re.compile(r"[0-9]{7,15}")
 # Plus court, un nombre peut être un prix ou une heure.
 _FULL_PHONE_DIGITS = 9
-_EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+")
-# Un lien, même sans « https » : un nom de site suivi d'une page, ou d'une fin courante.
-_LINK = re.compile(
-    r"(?i:https?:/|www\.)\S*[\w/]"
-    r"|(?<![\w@.-])(?:[\w-]+\.)+"
-    r"(?:[a-z]{2,}/(?:\S*[\w/])?|(?:com|fr|net|org|eu|io|ch|uk|app|info|biz)\b)"
+
+# ─── Ce qui touche un numéro, ou en a l'air ───────────────────────────────────
+_DAY, _MONTH, _YEAR = r"(?:0?[1-9]|[12][0-9]|3[01])", r"(?:0?[1-9]|1[0-2])", r"(?:19|20)[0-9]{2}"
+_HOUR, _MINUTE = r"(?:[01]?[0-9]|2[0-4])", r"[0-5][0-9]"
+# Avec son année entière, une date n'est jamais un bout de numéro.
+_FULL_DATE = re.compile(
+    rf"(?<![0-9])(?<![0-9][./:-])"
+    rf"(?:{_DAY}([/.-]){_MONTH}\1{_YEAR}|{_YEAR}-{_MONTH}-{_DAY})(?![./:-]?[0-9])"
 )
+_MOMENT = re.compile(
+    rf"{_DAY}([/.-]){_MONTH}\1[0-9]{{2}}"
+    rf"|{_HOUR}\.{_MINUTE}|{_HOUR}:{_MINUTE}(?:-{_HOUR}:{_MINUTE})?"
+)
+# « 30/12 » à côté d'un numéro. Seul, « 06/12 » peut en être le début.
+_DAY_AND_MONTH = re.compile(rf"{_DAY}/{_MONTH}")
+_WORD = re.compile(r"\+?[0-9](?:[^\s,]*[0-9])?")
+# « 20 h », « 4 personnes », « 1er janvier » : un petit nombre, et le mot qui va avec.
+_SMALL_NUMBER_CHARS = 3
+_COUNTED_WORD = "|".join(
+    (
+        r"h|heures?|hours?|min|mn|minutes?|[ap]\.?m|jours?|days?|nuits?|nights?",
+        r"janv(?:ier)?|f[ée]v(?:r(?:ier)?)?|mars|avr(?:il)?|mai|juin|juil(?:let)?|ao[uû]t",
+        r"sept(?:embre)?|oct(?:obre)?|nov(?:embre)?|d[ée]c(?:embre)?|jan(?:uary)?|feb(?:ruary)?",
+        "march|april|may|june|july|august|september|october|november|december",
+        "p|pers|personnes?|persons?|people|adultes?|adults?|enfants?|children|kids",
+        "invités?|guests?|places?|couverts?|seats?|billets?|tickets?|euros?",
+        "rue|avenue|boulevard|street",
+    )
+)
+_COUNTED = re.compile(
+    rf"\s?[€$£]|(?:er|e|[èe]me|nde?|st|rd|th|\s?(?:{_COUNTED_WORD}))(?![^\W\d_])", re.IGNORECASE
+)
+
+_HOUR_LETTER = re.compile(r"(?<=[0-9])h(?=[0-9])", re.IGNORECASE)
+_KEPT_SIGNS = "+,./:\n"
+_MIDDLE_DOTS = "\u00b7\u2022\u2027\u2219\u22c5\u30fb"
+_MINUS = "\u2212"
+# Catégorie Unicode de tous les tirets.
+_DASH = "Pd"
+
+# ─── Une adresse, un lien ─────────────────────────────────────────────────────
+_EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+")
+# Le début d'un nom de site : « ...evil.ru » en a un, « 06.12.34.56.78/04… » n'en a pas.
+_SITE_START = r"(?<![\w-])(?<![\w-]\.)"
+_PAGE = r"(?::[0-9]+)?/(?:\S*[\w/])?"
+_TWO_LETTERS_BEFORE = r"(?<=[^\W\d_]{2}\.)"
+_SITE_END = "|".join(
+    (
+        # Suivie d'une page, toute fin compte. « M.Dupont/Julie » n'est pas un site.
+        rf"(?:{_TWO_LETTERS_BEFORE}[^\W\d_]{{2,}}|[a-z]{{2,}}|[A-Z]{{2,}}){_PAGE}",
+        r"(?i:com|org|biz|xyz)\b",
+        # « Demain.Info » commence une phrase : ces mots-là s'écrivent d'un bloc.
+        r"(?=[a-z]+\b|[A-Z]+\b)(?i:net|info|app|dev|pro|shop|store|online|site|website|space|page"
+        r"|blog|tech|cloud|icu|top|vip|club|fun|live|link|click|mobi|fr|eu|io|ch|uk)\b",
+        rf"{_TWO_LETTERS_BEFORE}(?:[a-z]{{2}}|[A-Z]{{2}})\b",
+    )
+)
+_LINK = "|".join(
+    (
+        r"(?i:https?:/|www\.)\S*[\w/]",
+        rf"{_SITE_START}(?!0)(?:[0-9]{{1,3}}\.){{3}}[0-9]{{1,3}}{_PAGE}",
+        rf"{_SITE_START}(?:[\w-]+\.)+(?:{_SITE_END})",
+    )
+)
+# L'adresse d'abord : le début de « jean.li@example.com » a l'air d'un site.
+_ADDRESS = re.compile(rf"({_EMAIL.pattern}|{_LINK})")
 _LINK_START = re.compile(r"(?:https?:/+)?(?:www\.)?", re.IGNORECASE)
-_MARK = re.compile(r"⟦([0-9]{1,3})⟧")
+
+_MARK = re.compile(r"⟦([0-9]{1,4})⟧")
 # À donner à l'IA avec un texte passé par `hide`.
 MARK_RULE = (
     "« ⟦1⟧ » remplace un numéro ou une adresse qu'Iris garde pour elle : recopie ce signe tel quel."
@@ -40,16 +107,23 @@ def texts_of(drafts: Iterable[Action]) -> list[str]:
 
 def private_words(texts: Iterable[str]) -> tuple[str, ...]:
     """Numéros et adresses écrits dans des textes, y compris au milieu d'un message."""
-    found = {word for text in texts for word in (*_phones(text), *_EMAIL.findall(text))}
+    found: set[str] = set()
+    for text in texts:
+        found.update(text[place] for place in _phones(text))
+        found.update(_EMAIL.findall(text))
+        # Un « ⟦1⟧ » écrit par la personne : `show` le prendrait pour un signe d'Iris.
+        found.update(mark[0] for mark in _MARK.finditer(text))
     # Le plus long d'abord : un numéro peut en contenir un autre.
     return tuple(sorted(found, key=lambda word: (-len(word), word)))
 
 
 def hide(text: str, words: tuple[str, ...]) -> str:
     """Met un signe à la place de chaque mot de `words`."""
-    for number, word in enumerate(words, start=1):
-        text = text.replace(word, f"⟦{number}⟧")
-    return text
+    if not words:
+        return text
+    # En un seul passage : un signe déjà posé ne doit pas être caché à son tour.
+    hidden = re.compile("|".join(map(re.escape, words)))
+    return hidden.sub(lambda word: f"⟦{words.index(word[0]) + 1}⟧", text)
 
 
 def show(text: str, words: tuple[str, ...]) -> str:
@@ -72,11 +146,11 @@ def phone_said(value: object, request: str) -> str:
     Returns:
         Le numéro de la demande, sans espaces, sans indicatif deviné (voir `tidy_phone`), ou vide.
     """
-    wanted = _digits(value) if isinstance(value, str) else ""
-    for word in _phones(request):
-        phone = tidy_phone(word, "")
+    wanted = _line(value) if isinstance(value, str) else ""
+    for place in _phones(request):
+        phone = tidy_phone(request[place], "")
         is_valid = is_international(phone) or _LOCAL_PHONE.fullmatch(phone) is not None
-        if is_valid and _digits(phone) == wanted:
+        if is_valid and _line(phone) == wanted:
             return phone
     return ""
 
@@ -99,26 +173,79 @@ def only_given(text: str, written: str) -> str:
         text: Texte de l'IA, déjà sans caractère invisible : il cacherait un lien.
         written: Tout ce que la personne a écrit, nettoyé de même.
     """
-    emails = {email.casefold() for email in _EMAIL.findall(written)}
-    links = {_site(link) for link in _LINK.findall(written)}
-    phones = {_digits(phone) for phone in _phones(written)}
-    text = _EMAIL.sub(lambda found: found[0] if found[0].casefold() in emails else "", text)
-    text = _LINK.sub(lambda found: found[0] if _site(found[0]) in links else "", text)
-    for phone in _phones(text):
-        digits = _digits(phone)
-        if len(digits) >= _FULL_PHONE_DIGITS and digits not in phones:
-            text = text.replace(phone, "")
+    sites = {_site(found[0]) for found in _ADDRESS.finditer(written)}
+    # Ligne par ligne aussi : ce qui commence la suivante n'est pas toujours la fin du numéro.
+    phones = {
+        _line(part[place]) for part in (written, *written.splitlines()) for place in _phones(part)
+    }
+    # Un morceau sur deux est une adresse ou un lien : les chiffres de ceux qui restent aussi.
+    pieces = _ADDRESS.split(text)
+    pieces[::2] = [_without_others(piece, phones) for piece in pieces[::2]]
+    pieces[1::2] = [piece if _site(piece) in sites else "" for piece in pieces[1::2]]
+    return "".join(pieces)
+
+
+def _without_others(text: str, phones: set[str]) -> str:
+    """Retire les numéros qui ne sont pas parmi `phones`, sans l'heure qui les suit."""
+    for place in reversed([*_phones(text)]):
+        phone = _line(text[place])
+        if len(phone.removeprefix("+")) >= _FULL_PHONE_DIGITS and phone not in phones:
+            text = text[: place.start] + text[place.stop :]
     return text
 
 
-def _phones(text: str) -> Iterator[str]:
-    """Numéros écrits dans un texte. Une date n'en fait jamais partie."""
-    for part in _DATE.split(text):
-        yield from _PHONE.findall(part)
+def _phones(text: str) -> Iterator[slice]:
+    """Place de chaque numéro, sans la date, l'heure ou le petit nombre qui le touche.
+
+    Dans le doute, tout ce qui se suit y est : un bout de numéro serait celui de quelqu'un d'autre.
+    """
+    seen = _seen(text)
+    for found in _PHONE.finditer(seen):
+        words = [*_WORD.finditer(seen, *found.span())]
+        is_counted = _COUNTED.match(text, found.end()) and len(words[-1][0]) <= _SMALL_NUMBER_CHARS
+        if is_counted and not _FRENCH_PHONE.fullmatch(found[0]):
+            words.pop()
+        if all(_MOMENT.fullmatch(word[0]) for word in words):
+            continue
+        while words and not _FRENCH_PHONE.fullmatch(seen, words[0].start(), words[-1].end()):
+            if _is_beside(words[-1][0]):
+                words.pop()
+            elif _is_beside(words[0][0]):
+                words.pop(0)
+            else:
+                break
+        if words:
+            alone = slice(words[0].start(), words[-1].end())
+            is_long = sum(map(str.isdecimal, seen[alone])) >= _MIN_DIGITS
+            yield alone if is_long else slice(*found.span())
 
 
-def _digits(phone: str) -> str:
-    return tidy_phone(phone, "").removeprefix("+")
+def _is_beside(word: str) -> bool:
+    """Une date ou une heure : elle touche un numéro sans en faire partie."""
+    return any(kind.fullmatch(word) for kind in (_MOMENT, _DAY_AND_MONTH))
+
+
+def _seen(text: str) -> str:
+    """Copie signe pour signe où un numéro ne s'écrit plus que d'une façon ou presque.
+
+    Une place y est la même que dans le texte. Les dates entières y sont des lettres.
+    """
+    signs = "".join(map(_plain_sign, with_plain_digits(text)))
+    signs = _HOUR_LETTER.sub(":", signs)
+    return _FULL_DATE.sub(lambda date: "x" * len(date[0]), signs)
+
+
+def _plain_sign(sign: str) -> str:
+    if sign.isalnum() or sign in _KEPT_SIGNS:
+        return sign
+    if sign == _MINUS or unicodedata.category(sign) == _DASH:
+        return "-"
+    return "." if sign in _MIDDLE_DOTS else " "
+
+
+def _line(phone: str) -> str:
+    """La ligne au bout du numéro, la même pour « 06… » et « +336… ». À comparer, pas à garder."""
+    return tidy_phone(phone, "FR")
 
 
 def _site(link: str) -> str:

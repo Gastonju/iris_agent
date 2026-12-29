@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import replace
 from datetime import date, time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QUrl, qInstallMessageHandler, qWarning
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from modules.autonomous_actions.adapters.desktop import QtDesktop
@@ -256,6 +257,35 @@ def test_iris_says_when_nothing_opens(monkeypatch: pytest.MonkeyPatch) -> None:
     """Aucune appli de mail sur ce PC."""
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda _url: False)
     assert not QtDesktop().open("mailto:a@b.fr")
+
+
+@pytest.fixture
+def written_by_qt() -> Iterator[list[str]]:
+    """Ce que Qt écrit sur la console, ou au canal de débogage de Windows."""
+    messages: list[str] = []
+    before = qInstallMessageHandler(lambda _kind, _context, message: messages.append(message))
+    yield messages
+    qInstallMessageHandler(before)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_qt_never_writes_the_link(
+    monkeypatch: pytest.MonkeyPatch, written_by_qt: list[str], fails: bool
+) -> None:
+    """Quand rien ne s'ouvre, il l'écrirait en entier : destinataire, numéro et texte."""
+
+    def open_url(url: QUrl) -> bool:
+        qWarning(f"Rien n'ouvre {url.toString()}")
+        if fails:
+            raise RuntimeError
+        return False
+
+    monkeypatch.setattr(QDesktopServices, "openUrl", open_url)
+    with suppress(RuntimeError):
+        assert not QtDesktop().open(whatsapp_link(PHONE, "Salut").address)
+    # Le reste de l'appli garde ses messages.
+    qWarning("La suite")
+    assert written_by_qt == ["La suite"]
 
 
 def test_a_text_goes_to_the_clipboard(monkeypatch: pytest.MonkeyPatch) -> None:

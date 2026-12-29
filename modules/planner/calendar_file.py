@@ -24,7 +24,7 @@ from icalendar.prop import vRecur
 
 from modules.planner.task_list import Task
 from modules.planner.task_title import title_elsewhere
-from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Agenda, Event
+from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, OWN_AGENDA, Agenda, Event
 from shared.clean_text import one_line
 
 logger = logging.getLogger(__name__)
@@ -70,6 +70,9 @@ def read_agendas(path: Path, today: date, own_uids: Collection[str] = ()) -> tup
     for file_name, text in _calendar_texts(path):
         for calendar in Calendar.from_ical(text, multiple=True):
             name = _clean(calendar.get("X-WR-CALNAME"), MAX_NAME_CHARS) or file_name
+            if name.strip().casefold() == OWN_AGENDA.casefold():
+                # Sous ce nom, il effacerait les évènements ajoutés par Iris.
+                name = f"{name.strip()} (2)"
             for event in _events(calendar, window, own_uids):
                 found[name].append(event)
                 if sum(map(len, found.values())) > _MAX_EVENTS:
