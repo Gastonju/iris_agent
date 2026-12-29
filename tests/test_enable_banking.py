@@ -234,6 +234,9 @@ def test_from_the_bank_to_its_accounts(api: EnableBanking, server: FakeBank) -> 
         (f"{RETURN_ADDRESS}?code=c-1", BankProblem.WRONG_ADDRESS),
         (f"{RETURN_ADDRESS}?state=autre&code=c-1", BankProblem.WRONG_ADDRESS),
         (f"{RETURN_ADDRESS}?state=hasard", BankProblem.WRONG_ADDRESS),
+        # Un demi-caractère, que rien ne sait envoyer.
+        (f"{RETURN_ADDRESS}?state=\ud83d&code=c-1", BankProblem.WRONG_ADDRESS),
+        (f"{RETURN_ADDRESS}?state=hasard&code=\ud83d", BankProblem.WRONG_ADDRESS),
         (f"{RETURN_ADDRESS}?state=hasard&error=access_denied", BankProblem.DECLINED),
         (f"{RETURN_ADDRESS}?state=hasard&error=access_denied&code=c", BankProblem.DECLINED),
     ],
@@ -250,6 +253,7 @@ def test_another_address_is_refused(address: str, problem: BankProblem) -> None:
         ({"active": False, "redirect_urls": [RETURN_ADDRESS]}, BankProblem.NOT_ACTIVE),
         ({"active": True, "redirect_urls": []}, BankProblem.RETURN_ADDRESS),
         ({"active": True, "redirect_urls": "https://exemple.fr"}, BankProblem.RETURN_ADDRESS),
+        ({"redirect_urls": ["http://exemple.fr/retour"]}, BankProblem.RETURN_ADDRESS),
     ],
 )
 def test_an_application_not_ready(
@@ -259,6 +263,12 @@ def test_an_application_not_ready(
     with pytest.raises(BankError) as refused:
         api.return_address()
     assert refused.value.problem is problem
+
+
+def test_the_bank_only_sends_back_to_a_safe_address(api: EnableBanking, server: FakeBank) -> None:
+    addresses = ["http://exemple.fr/retour", 12, RETURN_ADDRESS, "https://exemple.fr/autre"]
+    server.answers["GET /application"] = {"redirect_urls": addresses}
+    assert api.return_address() == RETURN_ADDRESS
 
 
 def test_a_page_that_is_not_safe_is_never_opened(api: EnableBanking, server: FakeBank) -> None:

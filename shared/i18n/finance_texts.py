@@ -399,8 +399,10 @@ FINANCE_TEXTS: dict[str, str] = {
     "La clé de ce PC n'est plus acceptée. Enregistre la nouvelle, puis redémarre Iris.": (
         "This PC's key is no longer accepted. Save the new one, then restart Iris."
     ),
-    "Ton application Enable Banking n'a pas d'adresse de retour. Ajoutes-en une sur leur site.": (
-        "Your Enable Banking application has no return address. Add one on their website."
+    "Ton application Enable Banking n'a pas d'adresse de retour en « https:// ». Ajoutes-en une "
+    "sur leur site.": (
+        "Your Enable Banking application has no “https://” return address. Add one on their "
+        "website."
     ),
     "Ta banque ne donne plus les jours les plus anciens. S'il manque des opérations, importe un "
     "relevé de cette période.": (

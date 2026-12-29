@@ -178,7 +178,8 @@ BANK_PROBLEM_TEXTS = {
         "La clé de ce PC n'est plus acceptée. Enregistre la nouvelle, puis redémarre Iris."
     ),
     "return_address": (
-        "Ton application Enable Banking n'a pas d'adresse de retour. Ajoutes-en une sur leur site."
+        "Ton application Enable Banking n'a pas d'adresse de retour en « https:// ». Ajoutes-en "
+        "une sur leur site."
     ),
     "period": (
         "Ta banque ne donne plus les jours les plus anciens. S'il manque des opérations, importe "
