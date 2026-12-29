@@ -108,7 +108,7 @@ DOUBT_TEXTS = {
     ),
     NO_SIGN: "Le relevé ne dit pas clairement si cet argent entre ou sort.",
     "no_currency": (
-        "Ta banque ne dit pas dans quelle devise est ce montant. Coche cette ligne seulement s'il "
+        "Ta banque ne dit pas dans quelle devise est ce montant. Active cette ligne seulement s'il "
         "est dans celle du compte."
     ),
     "later": "Sa date n'est pas encore arrivée : vérifie-la.",
@@ -134,9 +134,9 @@ KNOWN_TEXTS = {
         "seulement si c'en est une autre."
     ),
     CHANGED: (
-        "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si ta banque l'a "
-        "corrigée, garde celle-ci, puis efface l'ancienne dans « Opérations ». Si c'en est une "
-        "autre, garde les deux."
+        "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si tu actives "
+        "celle-ci, elle s'ajoute, et l'ancienne reste. Si ta banque a seulement corrigé le "
+        "montant, efface ensuite l'ancienne dans « Opérations »."
     ),
     REFUSED: "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.",
 }

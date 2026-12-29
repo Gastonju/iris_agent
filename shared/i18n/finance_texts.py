@@ -659,10 +659,10 @@ FINANCE_TEXTS: dict[str, str] = {
     "Le relevé ne dit pas clairement si cet argent entre ou sort.": (
         "The statement doesn't clearly say whether this money comes in or goes out."
     ),
-    "Ta banque ne dit pas dans quelle devise est ce montant. Coche cette ligne seulement s'il est "
+    "Ta banque ne dit pas dans quelle devise est ce montant. Active cette ligne seulement s'il est "
     "dans celle du compte.": (
-        "Your bank doesn't say which currency this amount is in. Tick this line only if it is in "
-        "the account's currency."
+        "Your bank doesn't say which currency this amount is in. Turn this line on only if it is "
+        "in the account's currency."
     ),
     "Sa date n'est pas encore arrivée : vérifie-la.": "Its date hasn't come yet: check it.",
     "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
@@ -670,12 +670,12 @@ FINANCE_TEXTS: dict[str, str] = {
         "A transaction of the same amount, on a nearby date, is already saved. Turn this one on "
         "only if it is a different one."
     ),
-    "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si ta banque l'a "
-    "corrigée, garde celle-ci, puis efface l'ancienne dans « Opérations ». Si c'en est une autre, "
-    "garde les deux.": (
-        "This transaction may already be saved, with another amount. If your bank corrected it, "
-        "keep this one, then erase the old one in “Transactions”. If it is a different one, keep "
-        "both."
+    "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si tu actives "
+    "celle-ci, elle s'ajoute, et l'ancienne reste. Si ta banque a seulement corrigé le montant, "
+    "efface ensuite l'ancienne dans « Opérations ».": (
+        "This transaction may already be saved, with another amount. If you turn this one on, it "
+        "is added and the old one stays. If your bank only corrected the amount, then erase the "
+        "old one in “Transactions”."
     ),
     "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.": (
         "You already left this transaction out. Turn it on if you want to keep it this time."

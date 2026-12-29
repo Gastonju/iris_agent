@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -20,6 +21,7 @@ from modules.finance_tracker.entities.bank_statement import (
     LineDoubt,
 )
 from shared.bookkeeping import PartChoice
+from shared.i18n.finance_texts import FINANCE_TEXTS
 from shared.launcher import finance_draft, finance_import, finance_words
 from shared.launcher.finance_page import ROWS_SHOWN
 from shared.launcher.finance_screen import FinanceScreen
@@ -157,10 +159,12 @@ class TestDestination:
         pick(screen, "Compte", "Nouveau compte")
         field = named(screen, QLineEdit, "Nom du nouveau compte")
         assert field.text() == "Joint"
-        type_in(field, "   ", is_done=False)
-        assert finance_draft.NO_NAME in shown_text(screen)
-        assert not _save_button(screen).isEnabled()
-        type_in(field, " Compte joint ", is_done=False)
+        # Le second est un caractère invisible, copié d'une page Internet.
+        for empty in ("   ", "\u200b"):
+            type_in(field, empty, is_done=False)
+            assert finance_draft.NO_NAME in shown_text(screen)
+            assert not _save_button(screen).isEnabled()
+        type_in(field, " Compte\u200b joint ", is_done=False)
         # Le champ n'est pas refait à chaque lettre : la personne y tape encore.
         assert named(screen, QLineEdit, "Nom du nouveau compte") is field
         assert _saved(screen) == (PartChoice("", "Compte joint", "EUR", {0: Decimal("-3.20")}),)
@@ -507,6 +511,12 @@ class TestLines:
         assert "CINEMA\n4 décembre 2026\n−9,00 €\nCette opération a changé." in said
         assert "1 ligne à vérifier est sans réponse" in said
         assert not named(screen, ToggleSwitch, "Garder CINEMA").isChecked()
+
+    def test_no_text_speaks_of_a_box_to_tick(self) -> None:
+        """Chaque ligne a un interrupteur."""
+        for text, english in FINANCE_TEXTS.items():
+            assert "coch" not in text.lower(), text
+            assert not re.search(r"\btick(ed)?\b", english.lower()), english
 
     def test_a_line_left_out_before_is_not_to_check_again(self) -> None:
         finance = two_months()

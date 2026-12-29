@@ -324,6 +324,21 @@ class TestLines:
         bottom = save.mapTo(page.viewport(), QPoint(0, save.height())).y()
         assert bottom <= page.viewport().height()
 
+    def test_an_amount_corrected_by_the_bank_does_not_replace_the_old_one(self, desk: Desk) -> None:
+        saved = operation(date(2026, 11, 13), "GARAGE VULCAIN", "-75.00")
+        finance = desk.open(ledger(saved))
+        window = _open(finance)
+        desk.give(finance, ONE_GARAGE)
+        pick(window, "Compte", "Compte courant (EUR)")
+        said = shown_text(window)
+        assert "Si tu actives celle-ci, elle s'ajoute, et l'ancienne reste." in said
+        assert "efface ensuite l'ancienne dans « Opérations »." in said
+        assert _save_text(window) == "Enregistrer 0 opérations"
+        _tick(window, "GARAGE VULCAIN")
+        _press(desk, window, "Enregistrer 1 opération")
+        amounts = [line.amount for line in finance.ledger.operations]
+        assert amounts == [Decimal("-75.00"), Decimal("-80.50")]
+
 
 class TestBalance:
     """Ce que les soldes du relevé prouvent, et ce qu'ils apprennent à Iris."""

@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 
 from shared.bookkeeping import PartChoice
+from shared.clean_text import one_line
 from shared.i18n import tr
 from shared.launcher.finance_controls import (
     AccountItem,
@@ -13,7 +14,7 @@ from shared.launcher.finance_controls import (
     FinanceControls,
     StatementPartItem,
 )
-from shared.launcher.finance_page import UNANSWERED
+from shared.launcher.finance_page import LONGEST_NAME, UNANSWERED
 from shared.launcher.finance_words import (
     CURRENCIES,
     MAYBE_BALANCE,
@@ -360,7 +361,7 @@ class PartDraft:
             return tr(NO_ACCOUNT)
         if self.account == NEW_ACCOUNT and not self.currency:
             return tr(NO_CURRENCY)
-        if self.account == NEW_ACCOUNT and not self.name.strip():
+        if self.account == NEW_ACCOUNT and not one_line(self.name, LONGEST_NAME):
             return tr(NO_NAME)
         return ""
 
@@ -371,7 +372,8 @@ class PartDraft:
             return PartChoice(NEW_ACCOUNT, "", self.currency, {})
         account = self._chosen()
         if account is None:
-            return PartChoice(NEW_ACCOUNT, self.name.strip(), self.currency, self.kept())
+            name = one_line(self.name, LONGEST_NAME)
+            return PartChoice(NEW_ACCOUNT, name, self.currency, self.kept())
         return PartChoice(account.key, account.name, account.currency, self.kept())
 
     @property
