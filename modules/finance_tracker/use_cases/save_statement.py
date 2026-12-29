@@ -13,6 +13,7 @@ from modules.finance_tracker.entities.bank_statement import (
     BankStatement,
     FoundOperation,
     Known,
+    LineDoubt,
     Match,
     StatementPart,
 )
@@ -234,6 +235,21 @@ def _opening(part: StatementPart) -> tuple[Decimal, date] | None:
     return part.closing - sum(amounts, Decimal(0)) + part.uncounted, days[0]
 
 
+def _as_said(part: StatementPart, kept: Mapping[int, Decimal]) -> StatementPart:
+    """Le même compte, avec les montants que la personne a gardés pour ses lignes douteuses.
+
+    Celle qu'elle a laissée de côté n'en a plus : rien ne dit si la banque l'a comptée. Une ligne à
+    venir ne l'est jamais, et n'y change rien.
+    """
+    lines = tuple(
+        replace(line, amount=kept.get(rank)) if {*line.doubts} - {LineDoubt.LATER} else line
+        for rank, line in enumerate(part.operations)
+    )
+    # Ce que le solde ne compte pas encore a été additionné avec les montants lus.
+    is_lost = part.uncounted and lines != part.operations
+    return replace(part, operations=lines, closing=None if is_lost else part.closing)
+
+
 def _is_before(day: date | None, other: date) -> bool:
     return day is not None and day <= other
 
@@ -270,7 +286,7 @@ def _open_account(
         period = Period(part.first_day, part.last_day)
         if not part.bank_ids:
             # Rien ne dit quelles opérations compte le solde d'une banque : il ne prouverait rien.
-            opening, _day = _opening(part) or (None, None)
+            opening, _day = _opening(_as_said(part, choice.kept)) or (None, None)
             # S'il en reste à compter, ce n'est pas le solde du dernier jour.
             closing = None if part.uncounted else part.closing
             period = replace(period, opening=opening, closing=closing)
@@ -291,9 +307,11 @@ def _add_lines(
     require(all(0 <= rank < len(part.operations) for rank in kept), "ligne absente")
     added = []
     for rank, amount in sorted(kept.items()):
-        line = _operation(part.operations[rank], account)
-        # La personne peut corriger le sens, jamais la somme.
-        require(is_possible(amount) and abs(amount) == abs(line.amount), "montant différent")
+        found = part.operations[rank]
+        line = _operation(found, account)
+        # La personne peut corriger le sens, ou choisir l'autre lecture : jamais une autre somme.
+        is_read = abs(amount) in map(abs, found.amounts)
+        require(is_possible(amount) and is_read, "montant différent")
         if matches[rank].known is not Known.SAVED:
             added.append(replace(line, amount=amount))
     # Une ligne déjà refusée, puis gardée cette fois, ne l'est plus.

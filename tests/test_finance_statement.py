@@ -563,6 +563,28 @@ def test_thousandths_among_cents_are_not_sure(others: tuple[str, str]) -> None:
 
 
 @pytest.mark.parametrize(
+    ("rent", "read", "other"),
+    [
+        ("-1,050;0", "-1050", "-1.050"),
+        ("-1.650;0", "-1.650", "-1650"),
+        # Des frais, peut-être déjà dans le montant : lui n'a qu'une lecture.
+        ("-1500;5", "-1505", "-1500"),
+        ("-12.50;0.50", "-13.00", "-12.50"),
+        # Le montant a deux lectures, et ses frais s'ajoutent à chacune.
+        ("-1.650;0.50", "-2.150", "-1650.50"),
+        ("-650;0", "-650", "None"),
+    ],
+)
+def test_both_amounts_are_given_when_one_is_not_sure(rent: str, read: str, other: str) -> None:
+    salary = "1,234" if "," in rent else "1850.00"
+    part = _only_part(
+        f"Date;Libellé;Montant;Frais\n03/12/2026;SALAIRE;{salary};0\n14/12/2026;LOYER;{rent}"
+    )
+    line = part.operations[1]
+    assert (str(line.amount), str(line.other)) == (read, other)
+
+
+@pytest.mark.parametrize(
     ("title", "salary"),
     [("Montant (KWD)", "1850.00"), ("Montant", "1850.000"), ("Montant", "0.500")]
     + [("Montant", "0.000")],
@@ -1006,7 +1028,7 @@ def test_fees_that_nothing_explains_are_doubtful() -> None:
     )
     first = _read(text)
     assert _amounts(first.parts[0]) == ["100.00", "-51.00"]
-    assert _doubts(first.parts[0]) == [(), (LineDoubt.TWO_READINGS,)]
+    assert _doubts(first.parts[0]) == [(), (LineDoubt.FEES,)]
     # Une disposition retenue ne le prouve pas plus ; la personne, si.
     assert any(_doubts(_only_part(text, layouts=(first.layout,))))
     assert not any(_doubts(_only_part(text, roles=first.layout.roles)))

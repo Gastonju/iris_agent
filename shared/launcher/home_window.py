@@ -54,6 +54,7 @@ from shared.launcher.calendar_page import AccountControls, CalendarControls, Cal
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.email_coach_screen import build_email_coach_screen
 from shared.launcher.finance_controls import BankControls, FinanceControls
+from shared.launcher.finance_draft import StatementDraft
 from shared.launcher.finance_screen import FinanceScreen, build_due_card, finance_tile
 from shared.launcher.finance_words import (
     BANK_AGREEMENT,
@@ -747,6 +748,8 @@ class HomeWindow(QMainWindow):
         self._todo_start: date | TodoItem | None = None
         self._article_reader, self._tutor = article_reader, tutor
         self._portfolio, self._finance = portfolio, finance
+        # Avant tout écran : changer de page ou de thème n'efface pas ce qu'elle a répondu.
+        self._statement_draft = None if finance is None else StatementDraft(finance)
         self._ai_modules: dict[str, AiModuleControls] = {}
         if writing_coach is not None:
             self._ai_modules[WRITING_COACH_KEY] = writing_coach
@@ -1337,7 +1340,10 @@ class HomeWindow(QMainWindow):
             )
         if self._active_screen == SCREEN_FINANCE_DETAIL and self._finance is not None:
             return FinanceScreen(
-                theme, self._finance, on_back=lambda: self._navigate(SCREEN_MODULES)
+                theme,
+                self._finance,
+                on_back=lambda: self._navigate(SCREEN_MODULES),
+                draft=self._statement_draft,
             )
         return self._build_home_screen(theme)
 

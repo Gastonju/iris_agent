@@ -1679,7 +1679,7 @@ def test_the_whole_screen_in_english(theme: str, monkeypatch: pytest.MonkeyPatch
             asks_day_order=True,
         )
     )
-    shown_button(screen, "Are the columns wrong?").click()
+    shown_button(screen, "Did Iris misread it?").click()
     assert "Is 03/04 the 3rd of April or the 4th of March?" in shown_text(screen)
     # Le fil d'Ariane, commun à tous les modules : le même mot en anglais.
     assert catalogue.missing == {"Modules"}

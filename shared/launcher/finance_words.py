@@ -79,15 +79,21 @@ PROBLEM_TEXTS = {
     **holdings_import.PROBLEM_TEXTS,
     "too_long": (
         "Ce fichier est trop long pour être lu en entier, et une opération oubliée fausserait "
-        "tout. Exporte une période plus courte."
+        "tout. Télécharge moins de mois à la fois."
+    ),
+    "protected": (
+        "Ce fichier est protégé par un mot de passe. Ouvre-le, choisis « Imprimer », puis "
+        "« Enregistrer au format PDF » : ce nouveau fichier n'en aura plus."
     ),
     "unreadable": (
         "Iris n'arrive pas à lire ce fichier : il est abîmé, ou c'est la photo d'un relevé en "
-        "papier. Sur le site de ta banque, exporte tes opérations en CSV ou en Excel."
+        "papier. Sur le site de ta banque, cherche « Télécharger » ou « Exporter », et prends un "
+        "fichier tableau (Excel ou CSV)."
     ),
     NOTHING_FOUND: (
-        "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, exporte la "
-        "liste des opérations de ton compte en CSV ou en Excel, puis réessaie."
+        "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, ouvre ton "
+        "compte, cherche « Télécharger » ou « Exporter », et prends un fichier tableau (Excel ou "
+        "CSV)."
     ),
 }
 
@@ -100,9 +106,13 @@ DOUBT_TEXTS = {
         "Ce montant se lit de deux façons : « 1,234 » vaut 1 234 dans un pays, et un peu plus de 1 "
         "dans un autre. Compare avec ton relevé."
     ),
+    "fees": (
+        "Des frais sont écrits à part pour cette ligne. Ils sont peut-être déjà comptés dans son "
+        "montant : compare avec ton relevé."
+    ),
     NO_SIGN: "Le relevé ne dit pas clairement si cet argent entre ou sort.",
     "no_currency": (
-        "Ta banque ne dit pas dans quelle devise est ce montant. Coche cette ligne seulement s'il "
+        "Ta banque ne dit pas dans quelle devise est ce montant. Active cette ligne seulement s'il "
         "est dans celle du compte."
     ),
     "later": "Sa date n'est pas encore arrivée : vérifie-la.",
@@ -124,13 +134,13 @@ NEW, SAVED, MAYBE, CHANGED, REFUSED = "new", "saved", "maybe", "changed", "refus
 # Pourquoi une ligne lisible n'est quand même pas gardée d'office.
 KNOWN_TEXTS = {
     MAYBE: (
-        "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
+        "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
         "seulement si c'en est une autre."
     ),
     CHANGED: (
-        "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si ta banque l'a "
-        "corrigée, garde celle-ci, puis efface l'ancienne dans « Opérations ». Si c'en est une "
-        "autre, garde les deux."
+        "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si tu actives "
+        "celle-ci, elle s'ajoute, et l'ancienne reste. Si ta banque a seulement corrigé le "
+        "montant, efface ensuite l'ancienne dans « Opérations »."
     ),
     REFUSED: "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.",
 }
@@ -144,8 +154,8 @@ CHECK_TEXTS = {
         "Compare avec ton relevé."
     ),
     IMPOSSIBLE: (
-        "Impossible à vérifier : ce relevé ne donne pas à la fois son solde de départ et son solde "
-        "d'arrivée. Compare toi-même ces totaux avec ceux de ta banque."
+        "Ce relevé ne donne pas à la fois son solde de départ et son solde d'arrivée. Compare "
+        "toi-même ces totaux avec ceux de ta banque."
     ),
 }
 

@@ -449,34 +449,49 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     # Opérations données par la banque, à vérifier.
     "Solde": "Balance",
+    "Solde au {day}": "Balance on {day}",
+    "Deux comptes de ta banque iraient dans « {name} ». Choisis un compte différent pour chacun.": (
+        "Two accounts of your bank would go into “{name}”. Choose a different account for each."
+    ),
     "Ta banque a donné ces opérations, et Iris ne les range pas sans toi.": (
         "Your bank gave these transactions, and Iris won't file them without you."
     ),
     "Compte donné par ta banque : {name}": "Account given by your bank: {name}",
-    "Compare avec le site de ta banque, et coche celles qui sont justes.": (
-        "Compare with your bank's website, and tick the ones that are right."
+    "Compare avec le site de ta banque, et active-la si elle est juste.": (
+        "Compare with your bank's website, and turn it on if it's right."
     ),
-    "{n} ligne à vérifier n'est pas cochée : Iris ne te la montrera plus.": (
-        "{n} line to check isn't ticked: Iris won't show it to you again."
+    "Compare avec le site de ta banque, et active celles qui sont justes.": (
+        "Compare with your bank's website, and turn on the ones that are right."
     ),
-    "{n} lignes à vérifier ne sont pas cochées : Iris ne te les montrera plus.": (
-        "{n} lines to check aren't ticked: Iris won't show them to you again."
+    "{n} ligne à vérifier est sans réponse : Iris ne te la montrera plus.": (
+        "{n} line to check has no answer: Iris won't show it to you again."
+    ),
+    "{n} lignes à vérifier sont sans réponse : Iris ne te les montrera plus.": (
+        "{n} lines to check have no answer: Iris won't show them to you again."
     ),
     "Ne pas garder ce compte": "Don't keep this account",
     "Terminer": "Finish",
     # Relevé qui ne donne rien.
     "Choisir un autre fichier": "Choose another file",
     "Ce fichier est trop long pour être lu en entier, et une opération oubliée fausserait tout. "
-    "Exporte une période plus courte.": (
+    "Télécharge moins de mois à la fois.": (
         "This file is too long to be read in full, and one missed transaction would make "
-        "everything wrong. Export a shorter period."
+        "everything wrong. Download fewer months at a time."
     ),
-    "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, exporte la liste "
-    "des opérations de ton compte en CSV ou en Excel, puis réessaie.": (
-        "Iris found no transactions in this file. On your bank's website, export the list of your "
-        "account's transactions as CSV or Excel, then try again."
+    "Ce fichier est protégé par un mot de passe. Ouvre-le, choisis « Imprimer », puis "
+    "« Enregistrer au format PDF » : ce nouveau fichier n'en aura plus.": (
+        "This file is protected by a password. Open it, choose “Print”, then “Save as PDF”: the "
+        "new file won't have one."
+    ),
+    "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, ouvre ton compte, "
+    "cherche « Télécharger » ou « Exporter », et prends un fichier tableau (Excel ou CSV).": (
+        "Iris found no transactions in this file. On your bank's website, open your account, look "
+        "for “Download” or “Export”, and take a spreadsheet file (Excel or CSV)."
     ),
     # Relevé à vérifier : comprendre ses colonnes.
+    "Iris n'est pas sûr des colonnes : vérifie-les": (
+        "Iris isn't sure about the columns: check them"
+    ),
     "Rien n'est encore enregistré.": "Nothing is saved yet.",
     "La page {pages} de ce fichier est une image : Iris ne l'a pas lue.": (
         "Page {pages} of this file is a picture: Iris didn't read it."
@@ -490,8 +505,10 @@ FINANCE_TEXTS: dict[str, str] = {
     "S'il y a des opérations sur ces pages, elles manquent ici.": (
         "If there are transactions on these pages, they are missing here."
     ),
-    "Dans ce cas, télécharge ton relevé en CSV ou en Excel, si ta banque le propose.": (
-        "In that case, download your statement as CSV or Excel, if your bank offers it."
+    "Dans ce cas, prends plutôt un fichier tableau (Excel ou CSV) sur le site de ta banque : "
+    "cherche « Télécharger » ou « Exporter ».": (
+        "In that case, take a spreadsheet file (Excel or CSV) from your bank's website instead: "
+        "look for “Download” or “Export”."
     ),
     "03/04, c'est le 3 avril ou le 4 mars ?": "Is 03/04 the 3rd of April or the 4th of March?",
     "Ton relevé ne le dit pas. Voici des dates qui y sont écrites : {dates}": (
@@ -508,6 +525,21 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "De l'argent reçu": "Money received",
     "Des achats": "Purchases",
+    "Ce fichier a {total} comptes : Iris ne montre que les {shown} premiers.": (
+        "This file has {total} accounts: Iris only shows the first {shown}."
+    ),
+    "{n} compte ne sera donc pas enregistré. Importe plutôt un relevé par compte.": (
+        "So {n} account won't be saved. Import one statement per account instead."
+    ),
+    "{n} comptes ne seront donc pas enregistrés. Importe plutôt un relevé par compte.": (
+        "So {n} accounts won't be saved. Import one statement per account instead."
+    ),
+    "{n} autre colonne n'est pas montrée ici : Iris ne s'en sert pas.": (
+        "{n} other column isn't shown here: Iris doesn't use it."
+    ),
+    "{n} autres colonnes ne sont pas montrées ici : Iris ne s'en sert pas.": (
+        "{n} other columns aren't shown here: Iris doesn't use them."
+    ),
     "Montants positifs de ce relevé": "Positive amounts on this statement",
     "Sur ce relevé, 03/04, c'est :": "On this statement, 03/04 is:",
     "Le 4 mars": "4 March",
@@ -519,8 +551,8 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "Colonne {n}": "Column {n}",
     "Rôle de la colonne : {name}": "Role of the column: {name}",
-    "Relire": "Read again",
-    "Les colonnes ne vont pas ?": "Are the columns wrong?",
+    "Lire avec ces colonnes": "Read with these columns",
+    "Iris a mal lu ?": "Did Iris misread it?",
     "Description": "Description",
     "Suite de la description": "Rest of the description",
     "Montant": "Amount",
@@ -555,10 +587,14 @@ FINANCE_TEXTS: dict[str, str] = {
     "du {first} au {last}": "from {first} to {last}",
     "Argent entré": "Money in",
     "Argent sorti": "Money out",
-    "Contrôle du solde": "Balance check",
-    "Juste": "Correct",
-    "Écart de solde": "Balance gap",
+    "Le compte est bon ?": "Does it add up?",
+    "Impossible à dire": "Can't tell",
+    "Il manque": "Missing",
+    "Réponds pour les lignes à vérifier : Iris pourra alors dire si le compte est bon.": (
+        "Answer for the lines to check: Iris can then tell whether it adds up."
+    ),
     "Solde final : {amount}": "Final balance: {amount}",
+    "Solde au {day} : {amount}": "Balance on {day}: {amount}",
     "Le solde de départ et ces opérations donnent le solde d'arrivée, au centime près.": (
         "The opening balance and these transactions give the closing balance, to the cent."
     ),
@@ -567,10 +603,16 @@ FINANCE_TEXTS: dict[str, str] = {
         "This is the gap with the balance your bank wrote: a line is missing, or misread. Compare "
         "with your statement."
     ),
-    "Impossible à vérifier : ce relevé ne donne pas à la fois son solde de départ et son solde "
-    "d'arrivée. Compare toi-même ces totaux avec ceux de ta banque.": (
-        "Impossible to check: this statement doesn't give both its opening and its closing "
-        "balance. Compare these totals with your bank's yourself."
+    "Ce relevé ne donne pas à la fois son solde de départ et son solde d'arrivée. Compare toi-même "
+    "ces totaux avec ceux de ta banque.": (
+        "This statement doesn't give both its opening and its closing balance. Compare these "
+        "totals with the ones your bank gives."
+    ),
+    "{n} ligne n'est pas comptée ici : c'est peut-être un solde.": (
+        "{n} line isn't counted here: it may be a balance."
+    ),
+    "{n} lignes ne sont pas comptées ici : ce sont peut-être des soldes.": (
+        "{n} lines aren't counted here: they may be balances."
     ),
     "{n} ligne n'est pas comptée ici : le relevé ne dit pas si l'argent entre ou sort.": (
         "{n} line isn't counted here: the statement doesn't say whether the money comes in or goes "
@@ -579,6 +621,12 @@ FINANCE_TEXTS: dict[str, str] = {
     "{n} lignes ne sont pas comptées ici : le relevé ne dit pas si l'argent entre ou sort.": (
         "{n} lines aren't counted here: the statement doesn't say whether the money comes in or "
         "goes out."
+    ),
+    "{n} ligne n'est pas comptée ici : elle a deux montants possibles.": (
+        "{n} line isn't counted here: it has two possible amounts."
+    ),
+    "{n} lignes ne sont pas comptées ici : elles ont deux montants possibles.": (
+        "{n} lines aren't counted here: they have two possible amounts."
     ),
     "{n} montant illisible n'est pas compté dans ces totaux.": (
         "{n} unreadable amount isn't counted in these totals."
@@ -599,17 +647,30 @@ FINANCE_TEXTS: dict[str, str] = {
     # Relevé à vérifier : ses lignes.
     "{n} ligne à vérifier": "{n} line to check",
     "{n} lignes à vérifier": "{n} lines to check",
-    "Compare avec ton relevé, et coche celles qui sont justes.": (
-        "Compare with your statement, and tick the ones that are right."
+    "{n} ligne vérifiée": "{n} line checked",
+    "{n} lignes vérifiées": "{n} lines checked",
+    "{n} ligne illisible": "{n} unreadable line",
+    "{n} lignes illisibles": "{n} unreadable lines",
+    "{n} ligne déjà écartée": "{n} line already left out",
+    "{n} lignes déjà écartées": "{n} lines already left out",
+    "Choisis le bon montant.": "Choose the right amount.",
+    "Dis si cet argent entre ou sort.": "Say whether this money comes in or goes out.",
+    "Compare avec ton relevé, et active-la si elle est juste.": (
+        "Compare with your statement, and turn it on if it's right."
+    ),
+    "Compare avec ton relevé, et active celles qui sont justes.": (
+        "Compare with your statement, and turn on the ones that are right."
     ),
     "Tout cet argent sort": "All this money goes out",
     "Tout cet argent entre": "All this money comes in",
     "L'argent sort": "Money goes out",
     "L'argent entre": "Money comes in",
     "Iris n'arrive pas à lire ce fichier : il est abîmé, ou c'est la photo d'un relevé en papier. "
-    "Sur le site de ta banque, exporte tes opérations en CSV ou en Excel.": (
+    "Sur le site de ta banque, cherche « Télécharger » ou « Exporter », et prends un fichier "
+    "tableau (Excel ou CSV).": (
         "Iris can't read this file: it's damaged, or it's a photo of a paper statement. On your "
-        "bank's website, export your transactions as CSV or Excel."
+        "bank's website, look for “Download” or “Export”, and take a spreadsheet file (Excel or "
+        "CSV)."
     ),
     "Sans libellé": "No description",
     "date illisible": "unreadable date",
@@ -637,46 +698,60 @@ FINANCE_TEXTS: dict[str, str] = {
         "This amount can be read in two ways: “1,234” is over a thousand in one country, and a "
         "little over 1 in another. Compare with your statement."
     ),
+    "Des frais sont écrits à part pour cette ligne. Ils sont peut-être déjà comptés dans son "
+    "montant : compare avec ton relevé.": (
+        "Fees are written separately for this line. They may already be included in its amount: "
+        "compare with your statement."
+    ),
     "Le relevé ne dit pas clairement si cet argent entre ou sort.": (
         "The statement doesn't clearly say whether this money comes in or goes out."
     ),
-    "Ta banque ne dit pas dans quelle devise est ce montant. Coche cette ligne seulement s'il est "
+    "Ta banque ne dit pas dans quelle devise est ce montant. Active cette ligne seulement s'il est "
     "dans celle du compte.": (
-        "Your bank doesn't say which currency this amount is in. Tick this line only if it is in "
-        "the account's currency."
+        "Your bank doesn't say which currency this amount is in. Turn this line on only if it is "
+        "in the account's currency."
     ),
     "Sa date n'est pas encore arrivée : vérifie-la.": "Its date hasn't come yet: check it.",
-    "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
+    "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
     "seulement si c'en est une autre.": (
-        "A transaction of the same amount, on a nearby date, is already saved. Tick this one only "
-        "if it is a different one."
+        "A transaction of the same amount, on a nearby date, is already saved. Turn this one on "
+        "only if it is a different one."
     ),
-    "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si ta banque l'a "
-    "corrigée, garde celle-ci, puis efface l'ancienne dans « Opérations ». Si c'en est une autre, "
-    "garde les deux.": (
-        "This transaction may already be saved, with another amount. If your bank corrected it, "
-        "keep this one, then erase the old one in “Transactions”. If it is a different one, keep "
-        "both."
+    "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si tu actives "
+    "celle-ci, elle s'ajoute, et l'ancienne reste. Si ta banque a seulement corrigé le montant, "
+    "efface ensuite l'ancienne dans « Opérations ».": (
+        "This transaction may already be saved, with another amount. If you turn this one on, it "
+        "is added and the old one stays. If your bank only corrected the amount, then erase the "
+        "old one in “Transactions”."
     ),
     "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.": (
         "You already left this transaction out. Turn it on if you want to keep it this time."
     ),
     "{n} ligne bien lue": "{n} line read correctly",
     "{n} lignes bien lues": "{n} lines read correctly",
-    "Elles seront enregistrées. Décoche celles dont tu ne veux pas.": (
-        "They will be saved. Untick the ones you don't want."
+    "Elle sera enregistrée. Désactive-la si tu n'en veux pas.": (
+        "It will be saved. Turn it off if you don't want it."
     ),
-    "{n} ligne à vérifier n'est pas cochée : elle ne sera pas enregistrée.": (
-        "{n} line to check isn't ticked: it won't be saved."
+    "Elles seront enregistrées. Désactive celles dont tu ne veux pas.": (
+        "They will be saved. Turn off the ones you don't want."
     ),
-    "{n} lignes à vérifier ne sont pas cochées : elles ne seront pas enregistrées.": (
-        "{n} lines to check aren't ticked: they won't be saved."
+    "{n} ligne à vérifier est sans réponse : elle ne sera pas enregistrée.": (
+        "{n} line to check has no answer: it won't be saved."
     ),
+    "{n} lignes à vérifier sont sans réponse : elles ne seront pas enregistrées.": (
+        "{n} lines to check have no answer: they won't be saved."
+    ),
+    "{n} ligne illisible ne sera pas enregistrée.": "{n} unreadable line won't be saved.",
+    "{n} lignes illisibles ne seront pas enregistrées.": "{n} unreadable lines won't be saved.",
     "Réponds d'abord à la question sur les dates.": "Answer the question about dates first.",
     "Réponds d'abord à la question sur les montants positifs.": (
         "Answer the question about positive amounts first."
     ),
     "Aucune opération à enregistrer.": "No transaction to save.",
+    "Tu as déjà tout ce relevé : rien à ajouter.": (
+        "You already have this whole statement: nothing to add."
+    ),
     "Enregistrer {n} opération": "Save {n} transaction",
     "Enregistrer {n} opérations": "Save {n} transactions",
+    "Enregistrer le solde": "Save the balance",
 }

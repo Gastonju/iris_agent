@@ -152,7 +152,7 @@ def test_an_erased_transaction_does_not_come_back(person: Person) -> None:
     person.imports("releve.csv", FIRST_FILE.encode())
     assert "2 opérations déjà enregistrées" in person.sees
     assert "Tu as déjà écarté cette opération." in person.sees
-    assert "Aucune opération à enregistrer." in person.sees
+    assert "Tu as déjà tout ce relevé : rien à ajouter." in person.sees
 
 
 @pytest.mark.parametrize("budgets", [{}, {"Transport": "80"}])

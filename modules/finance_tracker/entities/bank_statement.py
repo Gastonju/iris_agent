@@ -77,6 +77,8 @@ class LineDoubt(StrEnum):
     NO_AMOUNT = "no_amount"
     # « 1,234 » vaut 1 234 dans un pays, et un peu plus de 1 dans un autre.
     TWO_READINGS = "two_readings"
+    # Des frais écrits à part : peut-être déjà comptés dans le montant.
+    FEES = "fees"
     # Rien ne dit si l'argent entre ou sort.
     NO_SIGN = "no_sign"
     # La banque ne dit pas dans quelle devise.
@@ -101,6 +103,7 @@ class FoundOperation:
         amount: Son montant, négatif quand l'argent sort, `None` s'il est illisible.
         doubts: Ce qui empêche d'en être sûr.
         reference: Référence donnée par la banque, vide sans elle.
+        other: L'autre montant possible s'il se lit de deux façons, `None` s'il n'y en a qu'un.
     """
 
     day: date | None
@@ -108,6 +111,12 @@ class FoundOperation:
     amount: Decimal | None = field(repr=False)
     doubts: tuple[LineDoubt, ...] = ()
     reference: str = field(default="", repr=False)
+    other: Decimal | None = field(default=None, repr=False)
+
+    @property
+    def amounts(self) -> tuple[Decimal, ...]:
+        """Tous ses montants possibles, le plus probable en premier. Vide s'il est illisible."""
+        return tuple(amount for amount in (self.amount, self.other) if amount is not None)
 
     @property
     def is_complete(self) -> bool:
@@ -145,6 +154,7 @@ class StatementPart:
         was_left_out: Vrai si la personne n'en avait pas voulu : rien n'y est gardé d'avance.
         uncounted: Somme des opérations que `closing` ne compte pas encore : les plus récentes n'ont
             parfois pas de solde, et celles à venir n'en ont jamais.
+        opening: Solde de départ écrit à part, `None` si le relevé ne le dit pas.
     """
 
     name: str = field(repr=False)
@@ -160,6 +170,7 @@ class StatementPart:
     bank_ids: tuple[str, ...] = field(default=(), repr=False)
     was_left_out: bool = False
     uncounted: Decimal = field(default=Decimal(0), repr=False)
+    opening: Decimal | None = field(default=None, repr=False)
 
 
 class Known(StrEnum):

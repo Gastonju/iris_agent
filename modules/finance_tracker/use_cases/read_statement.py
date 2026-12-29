@@ -63,6 +63,8 @@ _SUMS = (ColumnRole.AMOUNT, ColumnRole.DEBIT, ColumnRole.CREDIT, ColumnRole.BALA
 # Un trimestre sans aucune opération se peut. « Taux du 01/01 au 31/12 » parle d'autre chose.
 _LONGEST_GAP = timedelta(days=100)
 _NEXT_DAY = timedelta(days=1)
+# Celles de « 1,234 », là où la virgule précède les décimales. Ailleurs, c'est mille fois plus.
+_DECIMALS = 3
 # Un compte et une devise.
 _Key = tuple[str, str | None]
 
@@ -376,6 +378,7 @@ def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> St
         last_day=last_day,
         skipped=group.skipped,
         uncounted=_total(map(_amount, lines)) - _total(amounts),
+        opening=opening.amount if opening else None,
     )
 
 
@@ -435,12 +438,16 @@ def _with_signs(lines: Sequence[Line]) -> Sequence[Line]:
 
 def _finish(line: Line, proven: Set[LineDoubt], are_fees_sure: bool) -> FoundOperation:
     """L'opération, ses frais compris, sans les doutes que les soldes ont levés."""
+    read, other = line.operation.amount, None
     doubts = tuple(doubt for doubt in line.operation.doubts if doubt not in proven)
-    if line.fee and not are_fees_sure and LineDoubt.TWO_READINGS not in doubts:
-        doubts = (*doubts, LineDoubt.TWO_READINGS)
-    if not line.fee and doubts == line.operation.doubts:
+    if read is not None and LineDoubt.TWO_READINGS in doubts:
+        is_small = read.as_tuple().exponent == -_DECIMALS
+        other = read.scaleb(_DECIMALS if is_small else -_DECIMALS) - line.fee
+    elif read is not None and line.fee and not are_fees_sure:
+        doubts, other = (*doubts, LineDoubt.FEES), read
+    if not line.fee and other is None and doubts == line.operation.doubts:
         return line.operation
-    return replace(line.operation, amount=_amount(line), doubts=doubts)
+    return replace(line.operation, amount=_amount(line), doubts=doubts, other=other)
 
 
 def _in_order(operations: Sequence[FoundOperation]) -> Iterable[FoundOperation]:

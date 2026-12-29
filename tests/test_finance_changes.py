@@ -365,6 +365,63 @@ def test_only_the_sign_of_an_amount_can_be_corrected() -> None:
         )
 
 
+@pytest.mark.parametrize("amount", ["-1234", "-1.234"])
+def test_an_amount_read_in_two_ways_is_saved_as_the_person_chose(amount: str) -> None:
+    rent = found(date(2026, 12, 20), "LOYER", "-1234", LineDoubt.TWO_READINGS)
+    unsure = StatementPart("", "EUR", (replace(rent, other=_D("-1.234")),))
+    kept = [PartChoice("", "Compte", "EUR", {0: _D(amount)})]
+    after = add_statement(Ledger(), statement(unsure), kept)
+    assert after.operations[0].amount == _D(amount)
+    key = after.accounts[0].key
+    assert [match.known for match in compare(after, unsure, key)] == [Known.SAVED]
+    with pytest.raises(ValueError):
+        add_statement(
+            Ledger(), statement(unsure), [PartChoice("", "Compte", "EUR", {0: _D("-12.34")})]
+        )
+
+
+@pytest.mark.parametrize(
+    ("kept", "opening"),
+    [
+        ({0: "-10", 1: "-1234"}, "1341.50"),
+        ({0: "10", 1: "-1.234"}, "88.734"),
+        # Une ligne laissée de côté : rien ne dit si la banque l'a comptée, ni comment.
+        ({0: "-10"}, None),
+        ({1: "-1234"}, None),
+    ],
+    ids=["elles sortent", "autres réponses", "un montant tu", "un sens tu"],
+)
+def test_the_opening_balance_follows_the_answers_of_the_person(
+    kept: dict[int, str], opening: str | None
+) -> None:
+    first, last = date(2026, 12, 1), date(2026, 12, 28)
+    rent = found(last, "LOYER", "-1234", LineDoubt.TWO_READINGS)
+    lines = (
+        found(first, "MARCHE", "10", LineDoubt.NO_SIGN),
+        replace(rent, other=_D("-1.234")),
+        # Pas voulue, mais bien lue : la banque l'a comptée.
+        found(last, "CAFE", "-2.50"),
+    )
+    part = StatementPart("", "EUR", lines, closing=_D("95"), first_day=first, last_day=last)
+    amounts = {rank: _D(amount) for rank, amount in kept.items()}
+    choices = [PartChoice("main", "", "EUR", amounts)]
+    (account, _savings) = add_statement(ledger(), statement(part), choices).accounts
+    expected = None if opening is None else _D(opening)
+    assert account.known == (Period(first, last, expected, _D("95")),)
+
+
+def test_an_opening_balance_is_not_guessed_when_an_answer_changes_what_is_not_counted_yet() -> None:
+    day = date(2026, 12, 28)
+    line = found(day, "MARCHE", "10", LineDoubt.NO_SIGN)
+    part = StatementPart(
+        "", "EUR", (line,), closing=_D("95"), first_day=day, last_day=day, uncounted=_D("10")
+    )
+    for answer, opening in (("-10", None), ("10", _D("95"))):
+        choices = [PartChoice("main", "", "EUR", {0: _D(answer)})]
+        (account, _savings) = add_statement(ledger(), statement(part), choices).accounts
+        assert account.known == (Period(day, day, opening, None),)
+
+
 def test_a_currency_given_by_the_person_is_remembered() -> None:
     silent = replace(_PART, currency=None)
     after = add_statement(Ledger(), statement(silent), [_keep(silent, currency="CHF")])

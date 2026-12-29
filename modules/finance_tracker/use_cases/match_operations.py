@@ -35,7 +35,7 @@ class _Wanted:
     Attributes:
         at: Son rang dans le relevé.
         day: Son jour, compté depuis l'an 1.
-        amounts: Son montant, et son opposé si le relevé ne dit pas le sens.
+        amounts: Ses montants possibles, et leurs opposés si le relevé ne dit pas le sens.
         label: Son libellé, prêt à être comparé.
         reference: Sa référence, vide si elle n'est pas unique.
     """
@@ -102,11 +102,12 @@ def _all_wanted(found: Sequence[FoundOperation]) -> list[_Wanted]:
     wanted = []
     # Les lignes sûres d'abord : une douteuse prendrait la place de sa jumelle déjà enregistrée.
     for at, operation in sorted(enumerate(found), key=lambda pair: bool(pair[1].doubts)):
-        day, amount, reference = operation.day, operation.amount, operation.reference
-        if day is None or amount is None:
+        day, amounts, reference = operation.day, operation.amounts, operation.reference
+        if day is None or not amounts:
             continue
-        # La personne a peut-être corrigé le sens la fois d'avant.
-        amounts = (amount, -amount) if LineDoubt.NO_SIGN in operation.doubts else (amount,)
+        if LineDoubt.NO_SIGN in operation.doubts:
+            # La personne a peut-être corrigé le sens la fois d'avant.
+            amounts = (*amounts, *(-amount for amount in amounts))
         reference = reference if count[reference] == 1 else ""
         label = comparable(operation.label)
         wanted.append(_Wanted(at, day.toordinal(), amounts, label, reference))

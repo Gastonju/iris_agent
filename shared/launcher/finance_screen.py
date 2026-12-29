@@ -15,6 +15,7 @@ from shared.launcher.finance_accounts import AccountsPage
 from shared.launcher.finance_budget import BudgetPage
 from shared.launcher.finance_connection import build_bank_card
 from shared.launcher.finance_controls import FinanceControls
+from shared.launcher.finance_draft import StatementDraft
 from shared.launcher.finance_dues import DuesPage
 from shared.launcher.finance_import import ImportPage
 from shared.launcher.finance_operations import OperationsPage
@@ -68,16 +69,24 @@ _DUES_SHOWN = 3
 class FinanceScreen(QWidget):
     """L'état du module, ses réglages, et une page à la fois."""
 
-    def __init__(self, theme: Theme, finance: FinanceControls, on_back: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        theme: Theme,
+        finance: FinanceControls,
+        on_back: Callable[[], None],
+        draft: StatementDraft | None = None,
+    ) -> None:
         """Construit l'écran, sur son premier onglet.
 
         Args:
             theme: Thème actif.
             finance: Le module.
             on_back: Appelé au clic sur « Modules », dans le fil d'Ariane.
+            draft: Réponses déjà données sur un relevé, gardées par la fenêtre d'une fois à l'autre.
         """
         super().__init__()
         self._theme, self._finance = theme, finance
+        self._draft = draft or StatementDraft(finance)
         style_frame(self, "ui-finance-screen", f"background-color: {theme.bg_app};")
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(32, 20, 32, 32)
@@ -171,7 +180,7 @@ class FinanceScreen(QWidget):
         if view == LOCKED:
             return _LockedPage(theme, finance)
         if view == _IMPORT:
-            return ImportPage(theme, finance, on_saved=lambda: self._open(OVERVIEW))
+            return ImportPage(theme, finance, self._draft, on_saved=lambda: self._open(OVERVIEW))
         if view == EMPTY:
             return _WelcomePage(theme, finance)
         if view == OVERVIEW:
