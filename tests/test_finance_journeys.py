@@ -1,0 +1,158 @@
+"""Parcours d'une personne dans le Finance Tracker : le vrai module, la vraie page, de vrais clics.
+
+Rien n'est faux ici, sauf les relevés, qui sont inventés, et le coffre à mots de passe. Le reste de
+l'écran s'essaie avec un faux module, plus vite, dans `test_finance_screen.py`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QWidget
+
+from modules.finance_tracker.entities.ledger import Ledger
+from shared.launcher import (
+    finance_accounts,
+    finance_operations,
+    finance_overview,
+    finance_screen,
+)
+from shared.launcher.finance_words import PROBLEM_TEXTS
+from shared.launcher.widgets import ToggleSwitch
+from tests._finance_desk import FIRST_FILE, SECOND_FILE, Desk
+from tests._finance_screen import button_texts, click, named, open_screen, settle
+from tests._portfolio import pick, shown_button, shown_text
+
+_WELCOME = "Vois où part ton argent"
+_BAKERY = "Catégorie de CARTE 11/11 BOULANGERIE DU PORT"
+_NEXT_BAKERY = "Catégorie de CARTE 13/12 BOULANGERIE DU PORT"
+
+
+class Person:
+    """Une personne devant l'écran, avec ses relevés. Elle dit oui à chaque question."""
+
+    def __init__(self, folder: Path) -> None:
+        self.desk, self.file = Desk(folder), ""
+        self.questions: list[str] = []
+
+    def open(self, saved: Ledger | None = None) -> None:
+        """Ouvre Iris. L'écran est montré en entier : tout s'y clique sans défiler."""
+        self.finance = self.desk.open(saved)
+        self.screen = open_screen(self.finance)
+        self.screen.resize(900, 2400)
+        self.screen.show()
+        settle()
+
+    @property
+    def sees(self) -> str:
+        """Tout ce qui est écrit à l'écran."""
+        return shown_text(self.screen)
+
+    def clicks(self, text: str) -> None:
+        """Clique sur ce bouton, puis attend la fin de ce qui est lent."""
+        click(shown_button(self.screen, text))
+        self.desk.later.go()
+        settle()
+
+    def picks(self, name: str, choice: str) -> None:
+        """Prend un choix dans le bouton déroulant qui porte ce nom."""
+        pick(self.screen, name, choice)
+        settle()
+
+    def saves(self, content: str) -> None:
+        """Importe un relevé et l'enregistre, en répondant à ce qu'Iris demande."""
+        self.imports("releve.csv", content.encode())
+        if "Choisir" in "".join(button_texts(self.screen)):
+            self.picks("Devise", "Euro")
+        save = next(text for text in button_texts(self.screen) if text.startswith("Enregistrer "))
+        self.clicks(save)
+
+    def imports(self, name: str, content: bytes) -> None:
+        """Choisit ce fichier dans la fenêtre de Windows."""
+        path = self.desk.folder / name
+        path.write_bytes(content)
+        self.file = str(path)
+        self.clicks("Importer un relevé")
+
+    def agrees(
+        self, _parent: QWidget, _title: str, question: str, _action: str, *, is_final: bool = False
+    ) -> bool:
+        """Accepte ce qu'Iris demande."""
+        del is_final
+        self.questions.append(question)
+        return True
+
+
+@pytest.fixture
+def person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, qt_app: QApplication
+) -> Iterator[Person]:
+    del qt_app
+    someone = Person(tmp_path)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (someone.file, ""))
+    for page in (finance_accounts, finance_operations, finance_overview, finance_screen):
+        monkeypatch.setattr(page, "confirm", someone.agrees)
+    someone.open()
+    yield someone
+    someone.screen.close()
+
+
+def test_a_statement_is_checked_saved_then_taken_back(person: Person) -> None:
+    assert _WELCOME in person.sees
+    person.saves(FIRST_FILE)
+    assert "3 opérations ajoutées" in person.sees
+    # 600 de loyer et 4,10 de pain, pour 1 500 reçus.
+    assert "Novembre 2026" in person.sees and "Dépensé\n604,10 €" in person.sees
+    person.clicks("Retirer")
+    assert "tout ce que ton dernier relevé a ajouté" in person.questions[0]
+    assert _WELCOME in person.sees
+
+
+@pytest.mark.parametrize(
+    ("answer", "next_month"),
+    [("Celle-ci et les suivantes", "Santé"), ("Seulement celle-ci", "Courses")],
+)
+def test_the_last_choice_for_a_merchant_is_found_the_next_month(
+    person: Person, answer: str, next_month: str
+) -> None:
+    """Iris range le pain dans « Courses ». La personne le corrige, puis change d'avis."""
+    person.saves(FIRST_FILE)
+    person.clicks("Opérations")
+    person.picks(_BAKERY, "Sorties et restaurants")
+    person.clicks("Celle-ci et les suivantes")
+    person.picks(_BAKERY, "Santé")
+    person.clicks(answer)
+    assert _chosen(person, _BAKERY) == "Santé"
+    person.saves(SECOND_FILE)
+    person.clicks("Opérations")
+    assert (_chosen(person, _BAKERY), _chosen(person, _NEXT_BAKERY)) == ("Santé", next_month)
+
+
+def _chosen(person: Person, name: str) -> str:
+    """Ce qui est écrit sur un bouton de choix."""
+    return named(person.screen, QPushButton, name).text().removesuffix("  ▾")
+
+
+def test_the_module_forgets_when_it_pauses_and_finds_everything_again(person: Person) -> None:
+    person.saves(FIRST_FILE)
+    before = person.sees
+    click(named(person.screen, ToggleSwitch, "Module activé"))
+    assert "Finance Tracker est en pause" in person.sees and "604,10" not in person.sees
+    click(shown_button(person.screen, "Activer"))
+    assert "Iris ouvre tes comptes…" in person.sees
+    person.desk.later.go()
+    settle()
+    # Seul le relevé de tout à l'heure ne peut plus être retiré.
+    assert person.sees == before.replace(
+        "3 opérations ajoutées\nTu peux les retirer tant qu'Iris reste ouvert.\n", ""
+    )
+
+
+def test_an_old_excel_file_says_what_to_do(person: Person) -> None:
+    # Le début de tout fichier d'Excel 97 à 2003.
+    person.imports("releve.xls", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(512))
+    assert PROBLEM_TEXTS["unsupported"] in person.sees
+    person.clicks("Fermer")
+    assert _WELCOME in person.sees

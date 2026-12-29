@@ -377,6 +377,8 @@ class FinanceTracker(QObject):
     def count_alike(self, key: str, category: str) -> int:
         """Nombre d'opérations qui prendraient cette catégorie si elle valait pour le marchand.
 
+        0 si ce choix n'apprend rien : il ne vaudra que pour elle.
+
         Args:
             key: Numéro de l'opération choisie.
             category: Catégorie choisie.

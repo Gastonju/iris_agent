@@ -231,7 +231,7 @@ class FakeFinance(QObject):
         chosen = next(shown for shown in self.lines if shown.key == key)
         is_income = category == "income"
         if not chosen.merchant or (is_income and chosen.amount <= 0):
-            return [key]
+            return []
         return [
             shown.key
             for shown in self.lines
@@ -252,7 +252,7 @@ class FakeFinance(QObject):
 
     def choose_category(self, key: str, category: str, *, for_all: bool) -> bool:
         def classify() -> None:
-            alike = self._alike(key, category) if for_all else [key]
+            alike = [key, *(self._alike(key, category) if for_all else ())]
             self.lines = [
                 replace(shown, category=category, is_chosen=True) if shown.key in alike else shown
                 for shown in self.lines
@@ -466,7 +466,7 @@ def connected(**changes: object) -> ConnectedBank:
 # ─── L'écran, et ce qu'une personne y fait ───────────────────────────────────
 
 
-def open_screen(finance: FakeFinance, tab: str = "") -> FinanceScreen:
+def open_screen(finance: FinanceControls, tab: str = "") -> FinanceScreen:
     """L'écran, ouvert sur cet onglet, ou sur ce qu'il montre d'abord."""
     screen = FinanceScreen(theme_manager.current, finance, lambda: None)
     if tab:
@@ -509,6 +509,18 @@ def settle() -> None:
     for _turn in range(3):
         QApplication.processEvents()
         QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def click(button: QWidget) -> None:
+    """Un vrai clic dans la fenêtre affichée : Iris travaille entre l'appui et le relâchement.
+
+    Un bouton refait entre-temps n'en reçoit que la moitié, comme sous le doigt d'une personne.
+    """
+    window = button.window()
+    place = button.mapTo(window, button.rect().center())
+    for act in (QTest.mousePress, QTest.mouseRelease):
+        act(window.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), place)
+        settle()
 
 
 def _follows_the_contract() -> FinanceControls:

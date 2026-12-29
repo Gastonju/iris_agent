@@ -36,7 +36,6 @@ from shared.launcher.finance_words import (
     counted,
     month_title,
 )
-from shared.launcher.ideas_page import number
 from shared.launcher.widgets import (
     Card,
     fill_card,
@@ -249,13 +248,14 @@ class OperationsPage(FinancePage):
         return row
 
     def _choose(self, line: BankLine, category: str) -> None:
-        if self._finance.count_alike(line.key, category) > 1:
+        alike = self._finance.count_alike(line.key, category)
+        # Seule de son marchand et encore à classer : Iris retient ce choix pour les suivantes sans
+        # rien demander, comme dans la vue d'ensemble.
+        if alike > 1 or (alike and line.category != TO_SORT):
             self._asked = (line.key, category)
             self.refresh()
             return
-        # Seule de son marchand et encore à classer : Iris retient ce choix pour les suivantes,
-        # comme dans la vue d'ensemble.
-        self._classify(line, category, for_all=line.category == TO_SORT)
+        self._classify(line, category, for_all=bool(alike))
 
     def _question(self, line: BankLine, category: str) -> QWidget:
         """Demande si la catégorie choisie vaut pour tout le marchand."""
@@ -264,13 +264,14 @@ class OperationsPage(FinancePage):
         column = make_column(box, 6)
         text = tr("Ranger dans « {category} » :").format(category=category_name(category))
         column.addWidget(make_label(text, color=theme.slate_700, size=12, bold=True))
-        all_alike = (
-            tr("Les {n} entrées d'argent de ce marchand, et les suivantes")
+        all_alike = counted(
+            self._finance.count_alike(line.key, category),
+            "Celle-ci et les suivantes",
+            "Les {n} entrées d'argent de ce marchand, et les suivantes"
             if category == INCOME
-            else tr("Les {n} opérations de ce marchand, et les suivantes")
+            else "Les {n} opérations de ce marchand, et les suivantes",
         )
-        count = number(self._finance.count_alike(line.key, category), 0)
-        every = make_button(all_alike.format(n=count), bg=theme.teal, fg=theme.white)
+        every = make_button(all_alike, bg=theme.teal, fg=theme.white)
         every.clicked.connect(lambda: self._classify(line, category, for_all=True))
         alone = quiet_button(theme, tr("Seulement celle-ci"))
         alone.clicked.connect(lambda: self._classify(line, category, for_all=False))

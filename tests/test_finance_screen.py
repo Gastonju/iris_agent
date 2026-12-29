@@ -336,6 +336,9 @@ class TestTabs:
             _press(button)
         else:
             pick(screen, button.accessibleName(), "Divers")
+            settle()
+            assert area.verticalScrollBar().value() == before
+            _press(shown_button(screen, "Seulement celle-ci"))
         settle()
         assert len(finance.asked) == 1 and area.verticalScrollBar().value() == before
         area.close()
@@ -783,21 +786,36 @@ class TestOperations:
         sent_back = "2026-12-09-CARTE ZORGLUB--45.00"
         assert finance.asked[-1] == ("choose_category", sent_back, "income", False)
 
-    def test_an_operation_alone_is_sorted_at_once(self) -> None:
-        finance = FakeFinance(
-            [
-                line(date(2026, 12, 2), "PISCINE", "-4.00"),
-                line(date(2026, 12, 1), "BOUQUINISTE", "-6.00", "other"),
-            ]
-        )
+    def test_an_operation_alone_to_sort_is_sorted_at_once(self) -> None:
+        finance = FakeFinance([line(date(2026, 12, 2), "PISCINE", "-4.00")])
         screen = open_screen(finance, "Opérations")
         pick(screen, "Catégorie de PISCINE", "Santé")
+        # Le choix vaut aussi pour les suivantes, comme dans la vue d'ensemble.
+        key = "2026-12-02-PISCINE--4.00"
+        assert finance.asked == [("choose_category", key, "health", True)]
+
+    @pytest.mark.parametrize(
+        ("answer", "for_all"), [("Celle-ci et les suivantes", True), ("Seulement celle-ci", False)]
+    )
+    def test_correcting_an_operation_alone_asks_how_far_it_goes(
+        self, answer: str, for_all: bool
+    ) -> None:
+        """Iris l'avait déjà classée : sans question, il oublierait la correction en silence."""
+        finance = FakeFinance([line(date(2026, 12, 1), "BOUQUINISTE", "-6.00", "other")])
+        screen = open_screen(finance, "Opérations")
         pick(screen, "Catégorie de BOUQUINISTE", "Études")
-        assert finance.asked == [
-            # Encore à classer : le choix vaut aussi pour les suivantes, comme en vue d'ensemble.
-            ("choose_category", "2026-12-02-PISCINE--4.00", "health", True),
-            ("choose_category", "2026-12-01-BOUQUINISTE--6.00", "education", False),
-        ]
+        assert "Ranger dans « Études » :" in shown_text(screen) and finance.asked == []
+        _press(shown_button(screen, answer))
+        key = "2026-12-01-BOUQUINISTE--6.00"
+        assert finance.asked == [("choose_category", key, "education", for_all)]
+
+    def test_a_label_that_names_nobody_promises_nothing(self) -> None:
+        cheque = line(date(2026, 12, 1), "CHEQUE 0012", "-6.00", "other", merchant="")
+        finance = FakeFinance([cheque])
+        screen = open_screen(finance, "Opérations")
+        pick(screen, "Catégorie de CHEQUE 0012", "Santé")
+        assert finance.asked == [("choose_category", cheque.key, "health", False)]
+        assert named(screen, QPushButton, "Catégorie de CHEQUE 0012").text().startswith("Santé")
 
     def test_a_refused_choice_is_said_and_not_shown(self) -> None:
         finance = FakeFinance([line(date(2026, 12, 2), "PISCINE", "-4.00")])
