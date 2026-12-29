@@ -7,6 +7,7 @@ import unicodedata
 from collections.abc import Iterable, Iterator
 
 from shared.actions import MAX_SHORT_CHARS, Action
+from shared.clean_text import one_line
 from shared.phone_number import is_international, tidy_phone, with_plain_digits
 
 # ─── Un numéro, cherché dans la copie que donne `_seen` ───────────────────────
@@ -18,6 +19,8 @@ _PLUS = r"(?:\+ ?(?=33)|\+)?"
 # Français, chiffres deux par deux : le seul dont on sait où il finit.
 _FRENCH = rf"(?:(?:\+ ?|00)33{_SIGNS}(?:0{_SIGNS})?[1-9]|0[1-9])(?:{_SIGNS}[0-9]{{2}}){{4}}"
 _FRENCH_PHONE = re.compile(_FRENCH)
+# Même contre un autre nombre : « code 4512 06 12 34 56 78 ».
+_FRENCH_ALONE = re.compile(rf"(?<![0-9]){_FRENCH}(?![0-9])")
 _PHONE = re.compile(
     # Autre chose commence après une fin de ligne, après deux signes, ou avec un autre numéro.
     rf"{_FRENCH}(?=\n|{_SIGN}{{2}}|{_SIGN}{_FRENCH})"
@@ -65,7 +68,22 @@ _MIDDLE_DOTS = "\u00b7\u2022\u2027\u2219\u22c5\u30fb"
 _DASH = "Pd"
 
 # ─── Une adresse, un lien ─────────────────────────────────────────────────────
-_EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+")
+_NAME, _HOST = r"[\w.%+-]+", r"[\w-]+(?:\.[\w-]+)+"
+_EMAIL = re.compile(rf"{_NAME}@{_HOST}")
+_GAP = r"\s{0,4}"
+# La même, écrite autrement. Cherchée dans la copie que donne `_typed_sign`.
+_LOOSE_EMAIL = re.compile(
+    "|".join(
+        (
+            _EMAIL.pattern,
+            # « ada @ exemple.fr », ou coupée par la fin d'une ligne.
+            rf"{_NAME}{_GAP}@{_GAP}{_HOST}(?![\w.%+-]*@)",
+            # « ada@exemple. Fr » : un clavier de téléphone ajoute l'espace et la majuscule.
+            rf"{_NAME}@[\w-]+{_GAP}\.{_GAP}[a-zA-Z]{{2,6}}\b",
+        )
+    )
+)
+_WIDE_SIGNS = {**dict.fromkeys("\uff20\ufe6b", "@"), **dict.fromkeys("\uff0e\u3002\uff61", ".")}
 # Le début d'un nom de site : « ...evil.ru » en a un, « 06.12.34.56.78/04… » n'en a pas.
 _SITE_START = r"(?<![\w-])(?<![\w-]\.)"
 _PAGE = r"(?::[0-9]+)?/(?:\S*[\w/])?"
@@ -109,8 +127,7 @@ def private_words(texts: Iterable[str]) -> tuple[str, ...]:
     """Numéros et adresses écrits dans des textes, y compris au milieu d'un message."""
     found: set[str] = set()
     for text in texts:
-        found.update(text[place] for place in _phones(text))
-        found.update(_EMAIL.findall(text))
+        found.update(text[place] for place in (*_phones(text), *_emails(text)))
         # Un « ⟦1⟧ » écrit par la personne : `show` le prendrait pour un signe d'Iris.
         found.update(mark[0] for mark in _MARK.finditer(text))
     # Le plus long d'abord : un numéro peut en contenir un autre.
@@ -157,9 +174,9 @@ def phone_said(value: object, request: str) -> str:
 
 def email_said(value: object, request: str) -> str:
     """Adresse e-mail donnée par l'IA, seulement si la personne l'a écrite. Sinon vide."""
-    wanted = value.strip().casefold() if isinstance(value, str) else ""
-    for match in _EMAIL.finditer(request):
-        email = match.group()
+    wanted = _tight(value).casefold() if isinstance(value, str) else ""
+    for place in _emails(request):
+        email = _tight(request[place])
         # Une adresse avec un accent est presque toujours mal écrite : mieux vaut la redemander.
         if email.casefold() == wanted and email.isascii() and len(email) <= MAX_SHORT_CHARS:
             return email
@@ -182,8 +199,17 @@ def is_address_lost(request: str, emails: Iterable[object], cards: Iterable[Acti
 
 
 def addresses_in(texts: Iterable[str]) -> set[str]:
-    """Numéros et adresses écrits dans des textes, sous une seule forme. À comparer."""
-    return {_line(word) or word.casefold() for word in private_words(texts)}
+    """Numéros et adresses écrits dans des textes, sous une seule forme. À comparer.
+
+    « Insta @ada.b » n'est pas une adresse : seules celles écrites d'un bloc comptent ici.
+    """
+    found: set[str] = set()
+    for text in texts:
+        found.update(email.casefold() for email in _EMAIL.findall(text))
+        for place in _phones(text):
+            line = _line(text[place])
+            found |= {line} if is_international(line) else _french_in(text[place]) or {line}
+    return found
 
 
 def only_given(text: str, written: str) -> str:
@@ -194,8 +220,9 @@ def only_given(text: str, written: str) -> str:
         written: Tout ce que la personne a écrit, nettoyé de même.
     """
     sites = {_site(found[0]) for found in _ADDRESS.finditer(written)}
+    sites |= {_site(_tight(written[place])) for place in _emails(written)}
     # Ligne par ligne aussi : ce qui commence la suivante n'est pas toujours la fin du numéro.
-    phones = {
+    phones = _french_in(written) | {
         _line(part[place]) for part in (written, *written.splitlines()) for place in _phones(part)
     }
     # Un morceau sur deux est une adresse ou un lien : les chiffres de ceux qui restent aussi.
@@ -240,6 +267,11 @@ def _phones(text: str) -> Iterator[slice]:
             yield alone if is_long else slice(*found.span())
 
 
+def _french_in(text: str) -> set[str]:
+    """La ligne de chaque numéro français, même contre un autre nombre."""
+    return {_line(found) for found in _FRENCH_ALONE.findall(_seen(text))}
+
+
 def _is_beside(word: str) -> bool:
     """Une date ou une heure : elle touche un numéro sans en faire partie."""
     return any(kind.fullmatch(word) for kind in (_MOMENT, _DAY_AND_MONTH))
@@ -261,6 +293,27 @@ def _plain_sign(sign: str) -> str:
     if unicodedata.category(sign) == _DASH:
         return "-"
     return "." if sign in _MIDDLE_DOTS else " "
+
+
+def _emails(text: str) -> Iterator[slice]:
+    """Place de chaque adresse e-mail, même coupée par des espaces ou des signes invisibles."""
+    for found in _LOOSE_EMAIL.finditer("".join(map(_typed_sign, text))):
+        yield slice(*found.span())
+
+
+def _typed_sign(sign: str) -> str:
+    """Le signe d'une adresse, tel qu'un clavier l'écrit. Invisible, il compte pour une lettre."""
+    kind = unicodedata.category(sign)
+    if kind == _DASH:
+        return "-"
+    # Un accent posé après sa lettre aussi : il est au milieu d'un mot.
+    is_inside = kind[0] in "CM" and not sign.isspace()
+    return "_" if is_inside else _WIDE_SIGNS.get(sign, sign)
+
+
+def _tight(email: str) -> str:
+    """L'adresse d'un bloc, comme une messagerie l'attend."""
+    return one_line(email, len(email)).replace(" ", "")
 
 
 def _line(phone: str) -> str:

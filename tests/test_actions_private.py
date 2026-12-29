@@ -166,6 +166,51 @@ def test_only_the_number_is_hidden(text: str, hidden: str) -> None:
     assert show(hidden, words) == text
 
 
+@pytest.mark.parametrize(
+    "email",
+    [
+        "ada.b@example.com",
+        "Ada.B@Example.co.uk",
+        # Écrite pour tromper les robots, collée d'une page, ou coupée par la fin d'une ligne.
+        "ada.b @ example.com",
+        "ada.b  @\u00a0example.com",
+        "ada.b@\nexample.com",
+        "ada.b@\u200bexample.com",
+        "\u200eada.b@example.com\u200e",
+        "ada.b\u2060@\u2060example.com",
+        "ada.b@exam\u00adple.com",
+        "a\u200bda.b@example\u200b.com",
+        "ada\u2011b@example.com",
+        "ada.b\uff20example\uff0ecom",
+        "ade\u0301.b@example.com",
+        # Un clavier de téléphone ajoute une espace et une majuscule après le point.
+        "ada.b@example. com",
+        "ada.b@example. Com",
+        "ada.b@example.\ncom",
+    ],
+)
+def test_an_email_never_leaves_however_it_is_written(email: str) -> None:
+    """L'écran, le README et l'accord le promettent."""
+    text = f"Mon adresse : {email}, ou {PHONE}."
+    words = private_words([text])
+    assert re.fullmatch("Mon adresse : ⟦[12]⟧, ou ⟦[12]⟧.", hide(text, words))
+    assert show(hide(text, words), words) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        ("Ada @ ada.b@example.com", "Ada @ ⟦1⟧"),
+        ("écris à ada@example.com. Merci !", "écris à ⟦1⟧. Merci !"),
+        ("20 h @ la gare, Thomas @ midi.", "20 h @ la gare, Thomas @ midi."),
+        ("Mon compte : @ada.b", "Mon compte : @ada.b"),
+    ],
+)
+def test_only_the_email_is_hidden(text: str, hidden: str) -> None:
+    """Le reste sert à l'IA pour comprendre la fiche."""
+    assert hide(text, private_words([text])) == hidden
+
+
 def test_a_sign_written_by_the_person_comes_back() -> None:
     """« ⟦1⟧ » tapé par elle passerait pour celui d'Iris, et deviendrait un numéro."""
     text = "Voir ⟦1⟧, ⟦2⟧ et le 06 12 34 56 78"
@@ -187,7 +232,7 @@ def test_more_numbers_than_a_message_can_hold_all_come_back() -> None:
 _AWKWARD = st.lists(
     st.one_of(
         st.sampled_from(
-            ["⟦1⟧", "⟦", "⟧", "ada@example.com", "06 12 34 56 78", "30/12/2026", "20h"]
+            ["⟦1⟧", "⟦", "⟧", "ada@example.com", "ada @\u200bexample.com", "06 12 34 56 78", "20h"]
         ),
         st.text("0123456789 .,/-+:h\n\u2013\u200b\u0663", max_size=12),
         st.text(max_size=5),
@@ -420,6 +465,10 @@ def test_a_number_given_by_the_person_stays_however_it_is_spaced(sign: str) -> N
         ("Voici :\n06 12 34 56 78\n04 76 12 34 56", "0612345678 ou 0476123456"),
         ("Appelle le 06 12 34 56 78, ou le 04 76 12 34 56", "06.12.34.56.78/04.76.12.34.56"),
         ("Voici 612 345 678", "je suis au 612 345 678\n38000 Grenoble"),
+        # Un autre nombre touche celui de la personne : il est à elle quand même.
+        ("Le code est 4512, et mon 06 12 34 56 78", "code 4512 06 12 34 56 78"),
+        ("Rappelle le 06 12 34 56 78 deux fois", "rappelle le 06 12 34 56 78 2 fois"),
+        ("Au 14 rue Neuve 75011, 06 12 34 56 78", "14 rue Neuve 75011 +33 6 12 34 56 78"),
         # Des points et une barre : ni l'adresse d'un serveur, ni une page.
         ("Voici 06.12.34.56.78/04.76.12.34.56", "0612345678 et 0476123456"),
         ("Rendez-vous le 30.12.2026 19h30", ""),
@@ -432,6 +481,11 @@ def test_a_number_given_by_the_person_stays_however_it_is_spaced(sign: str) -> N
 )
 def test_what_the_person_gave_and_what_is_not_a_number_stay(text: str, written: str) -> None:
     assert only_given(text, written) == text
+
+
+@pytest.mark.parametrize("written", ["réf 90612345678", "réf 06123456789", "06 12 34 56 7"])
+def test_digits_inside_a_longer_number_are_not_a_number(written: str) -> None:
+    assert only_given("Appelle le 06 12 34 56 78.", written) == "Appelle le ."
 
 
 @pytest.mark.parametrize(
@@ -504,6 +558,9 @@ def test_words_with_a_dot_are_not_links(text: str) -> None:
         ("Écris à paul0699999999@example.com", "l'adresse de Paul0699999999@Example.com"),
         # « jean.li » a l'air d'un site.
         ("Écris à jean.li-dupont@example.com", "écris à jean.li-dupont@example.com"),
+        # L'IA l'écrit d'un bloc.
+        ("Écris à ada@example.com", "donne-lui ada @ Example.com"),
+        ("Écris à ada@example.com", "donne-lui ada@example. Com"),
     ],
 )
 def test_a_given_link_or_email_stays_whole(text: str, written: str) -> None:

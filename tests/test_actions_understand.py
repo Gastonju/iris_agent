@@ -662,6 +662,10 @@ def test_a_phone_is_kept_only_if_the_person_wrote_it(
     [
         ("écris à Thomas@Example.com.", "thomas@example.com", "Thomas@Example.com"),
         ("l'adresse d'ada@example.com", "ada@example.com", "ada@example.com"),
+        ("un mail à thomas @ example.com demain", EMAIL, EMAIL),
+        ("un mail à thomas@example. Com demain", EMAIL, "thomas@example.Com"),
+        (f"un mail à {EMAIL}", "thomas @ example.com", EMAIL),
+        ("un mail à jean thomas @ example.com", "jeanthomas@example.com", ""),
         ("écris à Thomas", EMAIL, ""),
         ("écris à jean.thomas@example.com", EMAIL, ""),
         ("écris à thomas@example.com.fr", EMAIL, ""),
@@ -992,12 +996,15 @@ def test_a_thing_to_do_at_a_given_hour_is_an_appointment() -> None:
             NewTask("Acheter du pain chez Paul, Lyon"),
         ),
         (_card("task", what="Réviser", minutes=90), NewTask("Réviser, 1 h 30")),
+        (_card("task", what="Réviser", minutes=3_000), NewTask("Réviser")),
         (_card("task", what="Appeler Ada", phone=TYPED_PHONE), NewTask(f"Appeler Ada, {PHONE}")),
+        (_card("task", what="Écrire à Ada", email=EMAIL), NewTask(f"Écrire à Ada, {EMAIL}")),
         (
             _card("task", what=f"Appeler le {TYPED_PHONE}", phone=PHONE),
             NewTask(f"Appeler le {TYPED_PHONE}"),
         ),
         (_card("event", what="Écrire à Ada", email=EMAIL), NewEvent(f"Écrire à Ada, {EMAIL}")),
+        (_card("event", what="Appeler Ada", phone=PHONE), NewEvent(f"Appeler Ada, {PHONE}")),
         # La durée d'une réservation se dit au téléphone, avec le reste.
         (
             _card("other", what="court de tennis", minutes=120),
@@ -1007,6 +1014,9 @@ def test_a_thing_to_do_at_a_given_hour_is_an_appointment() -> None:
             _card("other", what="court de tennis, 2 h", minutes=120),
             Booking(BookingKind.OTHER, "court de tennis, 2 h"),
         ),
+        # Celle d'un film ou d'un dîner n'a rien à faire dans leur nom.
+        (_card("cinema", what="Dune", minutes=155), Booking(BookingKind.CINEMA, "Dune")),
+        (_card("table", what="en terrasse", minutes=90), Booking(BookingKind.TABLE, "en terrasse")),
         # Sans titre, la fiche le demande.
         (_card("task", place="Paul"), NewTask()),
         (_card("event", phone=PHONE), NewEvent()),
@@ -1104,6 +1114,7 @@ def test_iris_says_when_something_could_not_be_read(card: dict[str, Any]) -> Non
         _card("event", what="Dentiste", day="2027-01-01"),
         _card("event", what="Dentiste", day="2027-01-01", time="-"),
         _card("task", what="Lire"),
+        _card("task", what="Lire", place="Rue Hoche"),
         _card("exam", day="2027-01-04", time="-"),
         _card("event", place="Rue Hoche", day="2027-01-01", time="09:00"),
         # Un champ qui ne sert pas à cette fiche.
@@ -1129,13 +1140,22 @@ def test_iris_says_nothing_when_everything_was_read(card: dict[str, Any]) -> Non
         ("un mail à thomas@example", {"email": "thomas@example"}, True),
         ("un mail à rené@example.com", {"email": "rené@example.com"}, True),
         ("un mail à thomas arobase example point com", {"email": EMAIL}, True),
+        ("un mail à thomas Arobase example point com", {"email": EMAIL}, True),
+        # L'un des deux seulement.
+        (f"donne {EMAIL} et le {TYPED_PHONE} à Thomas", {"text": f"Son mail : {EMAIL}"}, True),
+        # Le « 2 » le touche : est-il à lui ? Pour envoyer un message, Iris redemande.
+        (f"écris à Thomas au {TYPED_PHONE} 2 fois", {"phone": PHONE}, True),
         # À sa place, ou dans le message.
         (f"écris à Thomas au {TYPED_PHONE}", {"phone": PHONE}, False),
         (f"un mail à {EMAIL}", {"email": EMAIL}, False),
         (f"donne le {TYPED_PHONE} à Thomas", {"text": "Son numéro : 06 12 34 56 78"}, False),
+        (f"qu'il appelle 2 fois {TYPED_PHONE} 2 fois", {"text": f"Appelle {TYPED_PHONE}"}, False),
+        ("donne Thomas@Example.com à Ada", {"text": f"Son mail : {EMAIL}"}, False),
+        ("un mail à thomas @ example.com", {"email": EMAIL}, False),
         # Inventé par l'IA.
         ("écris à Thomas", {"phone": PHONE, "email": EMAIL}, False),
         ("écris à @Thomas", {}, False),
+        ("dis-lui de suivre mon compte @thomas.b", {"text": "Suis @thomas.b"}, False),
     ],
 )
 def test_a_number_that_no_card_has_is_said(
@@ -1145,6 +1165,13 @@ def test_a_number_that_no_card_has_is_said(
     card = _card("message", **{"recipient": "Thomas", "text": "Salut", "way": "copy", **fields})
     reading = _read(FakeAi(card), request_text)
     assert (reading.is_partial, reading.is_address_lost) == (is_lost, is_lost)
+
+
+def test_a_number_on_a_card_left_out_is_lost() -> None:
+    """La sixième fiche n'est pas gardée, et son numéro avec elle."""
+    cards = [_card("task", what=f"tâche {number}") for number in range(MAX_CARDS)]
+    call = _card("task", what="Rappeler Ada", phone=PHONE)
+    assert _read(FakeAi(*cards, call), f"… et rappeler le {TYPED_PHONE}").is_address_lost
 
 
 def test_a_number_is_never_cut_to_fit_a_title() -> None:
