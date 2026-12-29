@@ -342,6 +342,7 @@ class Cell(QWidget):
             field.setAccessibleName(name)
         if isinstance(field, TextBox):
             field.cut_short.connect(lambda: self._say_too_long(field))
+            field.edited.connect(lambda: self._forget_too_long(field))
         # Ce qui a un bord à colorer : le champ, ou ses morceaux.
         self._outlined: Sequence[QWidget] = getattr(field, "outlined", (field,))
         for part in self._outlined:
@@ -352,6 +353,10 @@ class Cell(QWidget):
     def _say_too_long(self, field: TextBox) -> None:
         self.mark(tr(TOO_LONG).format(n=field.max_chars))
         field.scroll_page(field, self._label)
+
+    def _forget_too_long(self, field: TextBox) -> None:
+        if self._note == tr(TOO_LONG).format(n=field.max_chars):
+            self.mark("")
 
     def mark(self, note: str) -> None:
         """Dit ce qui ne va pas à côté du nom. Vide : tout va bien.
@@ -530,6 +535,7 @@ class Choice(QWidget):
         self.outlined: list[QWidget] = []
         for choice, text in choices.items():
             button = QPushButton(text)
+            button.installEventFilter(_OneClick(button))
             button.setCheckable(True)
             button.setChecked(choice == chosen)
             button.setCursor(Qt.CursorShape.PointingHandCursor)

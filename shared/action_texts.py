@@ -57,7 +57,9 @@ NOTHING_TO_CHANGE = (
 )
 # « Annule la table », une fois qu'elle est dans l'agenda : Iris n'y touche plus.
 ALREADY_NOTED = "Ce qui est déjà noté se change dans « Calendrier » ou « À faire »."
-PARTLY_READ = "Iris n'a peut-être pas tout noté. Relis tes fiches, et redemande ce qui manque."
+PARTLY_READ = (
+    "Iris n'a peut-être pas tout noté. Compare avec ta demande, et redemande ce qui manque."
+)
 TELL_THE_PLACE = "Si tu avais déjà réservé, préviens le lieu toi-même."
 _ASKED = "Je voudrais réserver {wanted}, {when}."
 _ASKED_IN_ITS_WORDS = "Je voudrais faire une réservation : {wanted}, {when}."

@@ -684,8 +684,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce qui est déjà noté se change dans « Calendrier » ou « À faire ».": (
         "What is already noted can be changed in “Calendar” or “To do”."
     ),
-    "Iris n'a peut-être pas tout noté. Relis tes fiches, et redemande ce qui manque.": (
-        "Iris may have missed something. Read your cards again, and ask for what is missing."
+    "Iris n'a peut-être pas tout noté. Compare avec ta demande, et redemande ce qui manque.": (
+        "Iris may have missed something. Compare with your request, and ask for what is missing."
     ),
     "Accepter": "Accept",
     "Autonomous Actions est en pause": "Autonomous Actions is paused",

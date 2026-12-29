@@ -294,7 +294,7 @@ class StepCard(QWidget):
         title, summary = title_of(action), summary_of(action)
         self.setAccessibleName(title)
         self._title.setText(breakable(title))
-        self._summary.setText(summary)
+        self._summary.setText(breakable(summary))
         self._summary.setVisible(bool(summary))
         self._changed.setVisible(self._step.is_corrected and is_correctable(self._step))
 

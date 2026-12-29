@@ -1576,6 +1576,66 @@ def test_everything_ready_is_said_once(show: Show) -> None:
     assert "Tout est prêt" not in shown_text(screen)
 
 
+def test_a_request_read_in_part_stays_in_sight_without_any_card(show: Show) -> None:
+    """« Compare avec ta demande » : dite à voix haute, elle ne serait plus nulle part."""
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    said = "Annule la table, et réserve un voyage"
+    _ask(screen, said)
+    actions.answer(corrected={1: None}, is_partly_read=True)
+    assert said in shown_text(screen)
+    _ask(screen, "Le dentiste, et un voyage")
+    actions.answer(DENTIST, is_partly_read=True)
+    actions.put(2, status=StepStatus.DONE)
+    _click(screen, _HIDE_DONE)
+    assert "Le dentiste, et un voyage" in shown_text(screen)
+
+
+@pytest.mark.parametrize("corrected", [2, 3])
+def test_a_card_removed_above_a_corrected_one_is_in_sight(show: Show, corrected: int) -> None:
+    """La page va à la fiche corrigée : « Retiré … Remettre » resterait au-dessus de l'écran."""
+    actions = FakeActions(TABLE, MESSAGE, DENTIST)
+    screen = show(actions)
+    _ask(screen, "Annule la table, et change le reste")
+    later = {2: replace(MESSAGE, text="À 21 h ?"), 3: replace(DENTIST, time=time(11))}
+    actions.answer(corrected={1: None, corrected: later[corrected]})
+    _settle()
+    assert _is_in_view(shown_button(screen, "Remettre").parentWidget())
+
+
+@pytest.mark.parametrize("status", [StepStatus.DRAFT, StepStatus.OPENED, StepStatus.DONE])
+def test_a_wish_in_one_long_word_does_not_widen_the_page(show: Show, status: StepStatus) -> None:
+    actions = FakeActions(replace(TABLE, what="a" * MAX_SHORT_CHARS))
+    actions.put(1, status=status)
+    screen = show(actions, width=_NARROWEST_PX)
+    area = scroll_area_of(screen)
+    assert area is not None and screen.width() == area.viewport().width()
+    assert _cut(screen) == []
+
+
+def test_the_note_about_a_text_too_long_goes_away_with_it(show: Show) -> None:
+    screen = show(FakeActions(DENTIST))
+    title = _named(screen, "Titre")
+    title.selectAll()
+    title.insertFromMimeData(_pasted("Dentiste " * 20))
+    _settle()
+    assert "Titre · 120 lettres au plus" in shown_text(screen)
+    _write(title, "Dentiste")
+    assert "lettres au plus" not in shown_text(screen)
+    _write(title, "")
+    assert "Titre · à remplir" in shown_text(screen)
+
+
+def test_the_second_click_never_changes_the_card_that_takes_the_place(show: Show) -> None:
+    """« C'est réservé » cliqué deux fois : la fiche se ferme, celle d'en dessous monte."""
+    actions = FakeActions(_EMAIL)
+    screen = show(actions)
+    _press_twice(shown_button(screen, "WhatsApp"))
+    assert actions.changes == [] and actions.steps[0].action == _EMAIL
+    _click(screen, "WhatsApp")
+    assert len(actions.changes) == 1
+
+
 @pytest.mark.parametrize("problem", [None, AiProblem.OFFLINE])
 def test_nothing_is_said_ready_when_the_last_request_gave_nothing(
     show: Show, problem: AiProblem | None

@@ -176,7 +176,9 @@ class AskPage(QWidget):
         # Encore dans le champ, ou sans réponse : ces fiches n'en viennent pas.
         is_in_field = isinstance(self._top, _RequestCard) and self._top.holds_request
         is_unanswered = is_in_field or actions.problem or actions.is_not_understood
-        said = "" if is_paused or is_unanswered or not steps else on_one_line(actions.request)
+        # Lue en partie, elle se compare aux fiches, même s'il n'en reste aucune.
+        is_said = bool(steps or actions.is_partly_read) and not (is_paused or is_unanswered)
+        said = on_one_line(actions.request) if is_said else ""
         self._said.setText(tr("Ta demande : « {request} »").format(request=breakable(said)))
         self._said.setVisible(bool(said))
         is_dropped = self._show_dropped(actions.dropped)
@@ -186,7 +188,10 @@ class AskPage(QWidget):
         self._ready.setVisible(can_put_away and is_ready)
         self._hide_done.setVisible(can_put_away and not is_ready)
         if first_told is not None and self._was_thinking and not is_thinking:
-            self._reveal(first_told)
+            # « Annule la table, et le reste à 21 h » : ce qui est retiré au-dessus se voit aussi.
+            line, column = self._dropped, self._column
+            is_above = is_dropped and column.indexOf(line) < column.indexOf(first_told)
+            self._reveal(line if is_above else first_told)
         elif is_dropped:
             self._reveal(self._dropped)
         self._was_thinking = is_thinking
