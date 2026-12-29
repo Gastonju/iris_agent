@@ -39,6 +39,7 @@ class Account:
         statement_name: Nom ou numéro écrit par la banque dans ses relevés, vide s'il n'y est pas :
             le relevé suivant du même compte se reconnaît ainsi.
         bank_id: Le même compte chez le prestataire de la connexion directe, vide sans elle.
+        bank_day: Dernier jour lu chez sa banque sans que rien n'y attende, `None` avant cela.
         known: Les jours que ses relevés couvrent, du plus ancien au plus récent : entre deux, il
             manque peut-être un relevé (voir `known_days.py`).
     """
@@ -50,6 +51,7 @@ class Account:
     balance_day: date | None = None
     statement_name: str = field(default="", repr=False)
     bank_id: str = field(default="", repr=False)
+    bank_day: date | None = None
     known: tuple[Period, ...] = ()
 
 

@@ -762,7 +762,7 @@ def _read_account(
     if not (account.name or mine):
         account = replace(account, name=service.name_of(account))
     starts = [day for known in mine.values() if (day := follow_bank.first_day(known, today))]
-    since = min(starts, default=None)
+    since = min(starts) if len(starts) == len(mine) > 0 else None
     try:
         return service.read(account, since, followed), None
     except BankError as error:

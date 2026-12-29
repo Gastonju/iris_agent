@@ -22,7 +22,7 @@ from modules.finance_tracker.entities.bank_statement import (
 )
 from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.entities.operation import Account
-from modules.finance_tracker.use_cases.known_days import OVERLAP, REACH
+from modules.finance_tracker.use_cases.known_days import OVERLAP
 from modules.finance_tracker.use_cases.save_statement import (
     add_part,
     add_statement,
@@ -90,17 +90,16 @@ def is_due(link: BankLink, now: int, *, has_forgotten: bool) -> bool:
 def first_day(account: Account, today: date) -> date | None:
     """Premier jour à demander pour un compte, `None` pour tout ce que la banque donne.
 
-    Dix jours avant le dernier connu. S'il manque des jours que la banque donne encore, dix jours
-    avant ceux-là : une question y attend peut-être, qu'un relevé plus récent a laissée derrière.
+    Dix jours avant le dernier qu'elle a donné sans que rien n'y attende. Un relevé plus récent n'y
+    change rien : il ne dit pas ce qu'elle a ajouté depuis, et une question attend peut-être
+    derrière lui.
 
     Args:
         account: Le compte.
         today: Date du jour.
     """
     # Un jour à venir vient d'une horloge remise à l'heure depuis.
-    starts = [min(period.last, today) - OVERLAP for period in account.known]
-    within_reach = (start for start in starts if start >= today - REACH)
-    return next(within_reach, starts[-1] if starts else None)
+    return min(account.bank_day, today) - OVERLAP if account.bank_day else None
 
 
 def _day(moment: int) -> date:

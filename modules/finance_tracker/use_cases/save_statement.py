@@ -280,8 +280,6 @@ def _open_account(
         linked = linked_account(ledger, part)
         require(linked is None or linked.key == account.key, "compte déjà relié ailleurs")
         require(account.bank_id in ("", *part.bank_ids), "compte relié à un autre")
-        if account.bank_id and part.first_day and part.last_day:
-            account = forget_unsure_days(account, Period(part.first_day, part.last_day))
         account = replace(account, bank_id=part.bank_ids[0])
     elif part.name and (has_a_number(part.name) or not has_a_number(account.statement_name)):
         # Un nom prouve moins qu'un numéro : il ne prend jamais sa place.
@@ -292,7 +290,9 @@ def _open_account(
         account = replace(account, balance=part.closing, balance_day=day)
     if part.first_day and part.last_day:
         period = Period(part.first_day, part.last_day)
-        if not part.bank_ids:
+        if part.bank_ids:
+            account = replace(forget_unsure_days(account, period), bank_day=part.last_day)
+        else:
             # Rien ne dit quelles opérations compte le solde d'une banque : il ne prouverait rien.
             opening, _day = _opening(_as_said(part, choice.kept)) or (None, None)
             # S'il en reste à compter, ce n'est pas le solde du dernier jour.
@@ -360,5 +360,6 @@ def _with_balance_of(old: Account, account: Account) -> Account:
         balance=old.balance,
         balance_day=old.balance_day,
         statement_name=old.statement_name,
+        bank_day=old.bank_day,
         known=old.known,
     )

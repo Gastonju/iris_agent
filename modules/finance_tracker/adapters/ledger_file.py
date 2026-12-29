@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Iterable
+from collections.abc import Hashable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,8 @@ from shared.typed_json import plain, require, require_different, typed
 
 _KEY_NAME = "finance_ledger_key"
 _MAGIC = b"IRIS-BUDGET-1\n"
+# Par liste, ce que les premiers livres n'écrivaient pas encore, et ce que cela y vaut.
+_ADDED_SINCE: Mapping[str, Mapping[str, object]] = {"accounts": {"bank_day": None}}
 
 
 def finance_dir() -> Path:
@@ -37,6 +39,7 @@ class LedgerFile(SealedFile[Ledger]):
 
 
 def _ledger(content: Any) -> Ledger:
+    content = _completed(content)
     ledger: Ledger = typed(Ledger, content)
     # Un champ ou un code écrit par un Iris plus récent serait perdu au prochain enregistrement.
     require(plain(ledger) == content, "contenu inattendu")
@@ -54,6 +57,18 @@ def _ledger(content: Any) -> Ledger:
     require(all(budget.amount > 0 for budget in ledger.budgets), "budget")
     require(all(due.amount is None or due.amount > 0 for due in ledger.dues), "échéance")
     return ledger
+
+
+def _completed(content: Any) -> Any:
+    """Le même contenu, avec les champs qu'un Iris plus ancien n'écrivait pas."""
+    if not isinstance(content, Mapping):
+        return content
+    lists = {
+        name: [{**added, **each} if isinstance(each, Mapping) else each for each in content[name]]
+        for name, added in _ADDED_SINCE.items()
+        if isinstance(content.get(name), list)
+    }
+    return {**content, **lists}
 
 
 def _each_once(found: Iterable[Hashable], what: str) -> None:

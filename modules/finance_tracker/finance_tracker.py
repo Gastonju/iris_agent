@@ -838,7 +838,8 @@ def _open_statement(path: Path, today: date) -> _Reading:
 
 def _given(ledger: Ledger) -> tuple[object, ...]:
     """Ce qu'une banque a changé, sauf les jours où elle n'avait rien : elle les redonnera."""
-    return ledger.operations, [replace(account, known=()) for account in ledger.accounts]
+    accounts = [replace(account, known=(), bank_day=None) for account in ledger.accounts]
+    return ledger.operations, accounts
 
 
 def _in_thread(work: Callable[[], None]) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -1090,6 +1091,20 @@ def test_a_question_in_dollars_sends_iris_back_for_the_dollars(site: _Site) -> N
     site.look(connection)
     # Les euros sont connus jusqu'à ce matin, mais la question date d'un mois.
     assert (_LINES, {"date_from": "2026-12-19"}) in site.bank.asked
+
+
+def test_a_currency_never_read_yet_asks_for_everything(site: _Site) -> None:
+    site.bank.answers[_BALANCES] = {
+        "balances": [balance("CLBD", "9.00", "2026-12-28", code) for code in ("EUR", "USD")]
+    }
+    finance, connection = site.connect()
+    euros, dollars = finance.ledger.accounts
+    assert euros.bank_day == dollars.bank_day == date(2026, 12, 29)
+    accounts = (euros, replace(dollars, bank_day=None))
+    _, connection = site.open(replace(finance.ledger, accounts=accounts))
+    site.look(connection)
+    # Les euros n'en ont pas besoin, mais c'est la même demande pour les deux.
+    assert (_LINES, {"strategy": "longest"}) in site.bank.asked
 
 
 def test_nothing_is_read_while_a_statement_is_being_checked(site: _Site) -> None:

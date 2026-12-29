@@ -150,6 +150,20 @@ def test_a_file_that_would_lose_something_is_refused(
         file.load()
 
 
+def test_the_first_ledgers_are_still_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un livre d'avant : ce qui a été ajouté depuis n'y est pas écrit."""
+    file, old = LedgerFile(tmp_path, FakeVault()), plain(_FULL)
+    for name, added in {"accounts": ("bank_day",)}.items():
+        for each in old[name]:
+            for field in added:
+                del each[field]
+    with monkeypatch.context() as patch:
+        patch.setattr(file, "_read", lambda content: content)
+        patch.setattr(sealed_file, "plain", lambda _value: old)
+        file.save(_FULL)
+    assert file.load() == _FULL
+
+
 def test_what_could_not_be_read_again_never_replaces_the_file(tmp_path: Path) -> None:
     file = LedgerFile(tmp_path, FakeVault())
     file.save(_FULL)

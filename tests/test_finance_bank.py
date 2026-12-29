@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -34,9 +35,15 @@ _HOUR = 3600
 _NOW = 1_798_538_400  # 29 décembre 2026, 10 h, temps universel
 _TODAY, _LATER = date(2026, 12, 29), date(2026, 12, 30)
 _LINK = BankLink("session-1", "Banque Imaginaire", "FR", date(2027, 6, 27))
-_LINKED = replace(MAIN, bank_id="compte-1", known=(Period(date(2026, 9, 1), date(2026, 12, 28)),))
+_YESTERDAY = date(2026, 12, 28)
+_KNOWN = (Period(date(2026, 9, 1), _YESTERDAY),)
+_LINKED = replace(MAIN, bank_id="compte-1", bank_day=_YESTERDAY, known=_KNOWN)
+_LINKED_SAVINGS = replace(SAVINGS, bank_id="compte-2", bank_day=_YESTERDAY, known=_KNOWN)
 _DOLLARS = Account(
-    "dollars", "Dollars", "USD", bank_id="compte-1", known=(Period(date(2026, 9, 1), _TODAY),)
+    *("dollars", "Dollars", "USD"),
+    bank_id="compte-1",
+    bank_day=_TODAY,
+    known=(Period(date(2026, 9, 1), _TODAY),),
 )
 
 _BREAD = found(date(2026, 12, 21), "CARTE 21/12 BOULANGERIE DU PORT", "-4.10")
@@ -145,30 +152,40 @@ def test_nothing_is_asked_once_the_agreement_is_over() -> None:
 
 
 @pytest.mark.parametrize(
-    ("known", "asked"),
+    ("last", "asked"),
     [
-        ([], None),
-        ([(date(2026, 9, 1), date(2026, 12, 28))], date(2026, 12, 18)),
-        ([(date(2026, 1, 1), date(2026, 6, 30))], date(2026, 6, 20)),
-        # Il manque des jours, et la banque les donne encore : autant les reprendre.
-        (
-            [(date(2026, 9, 1), date(2026, 11, 30)), (date(2026, 12, 10), date(2026, 12, 28))],
-            date(2026, 11, 20),
-        ),
-        # Trop vieux pour elle : seul un relevé les apportera.
-        (
-            [(date(2026, 1, 1), date(2026, 6, 30)), (date(2026, 9, 1), date(2026, 12, 28))],
-            date(2026, 12, 18),
-        ),
+        # Jamais lu chez elle : tout ce qu'elle donne, même si des relevés en disent déjà.
+        (None, None),
+        (date(2026, 12, 28), date(2026, 12, 18)),
+        # Un accord fini depuis des mois : la banque redonne tout au suivant.
+        (date(2026, 6, 30), date(2026, 6, 20)),
         # Horloge remise à l'heure depuis.
-        ([(date(2026, 9, 1), date(2030, 1, 1))], date(2026, 12, 19)),
+        (date(2030, 1, 1), date(2026, 12, 19)),
     ],
 )
-def test_ten_days_are_read_again_each_time(
-    known: list[tuple[date, date]], asked: date | None
-) -> None:
-    account = replace(_LINKED, known=tuple(Period(*days) for days in known))
+def test_ten_days_are_read_again_each_time(last: date | None, asked: date | None) -> None:
+    account = replace(_LINKED, bank_day=last)
     assert follow_bank.first_day(account, _TODAY) == asked
+
+
+def test_a_statement_never_hides_what_the_bank_adds_later() -> None:
+    """L'accord finit, un relevé dit la suite, puis l'accord est redonné."""
+    december = StatementPart(
+        *("", "EUR", (_BREAD,)), first_day=date(2026, 12, 1), last_day=date(2026, 12, 28)
+    )
+    known = (Period(date(2026, 9, 1), date(2026, 11, 30)),)
+    account = replace(_LINKED, bank_day=date(2026, 11, 30), known=known)
+    book = add_statement(
+        _followed(accounts=(account, SAVINGS)), statement(december), [_keep_all(december, "main")]
+    )
+    assert _known_days(book) == [(date(2026, 9, 1), date(2026, 12, 28))]
+    since = follow_bank.first_day(book.accounts[0], _TODAY)
+    assert since == date(2026, 11, 20)
+    # Payé le 28 novembre, et donné par la banque après sa dernière lecture.
+    late = found(date(2026, 11, 28), "GARAGE DU PORT", "-450")
+    after, left = _read(book, _part(late, _BREAD, first_day=since))
+    assert (_labels(after), left.parts) == ([_BREAD.label, "GARAGE DU PORT"], ())
+    assert after.accounts[0].bank_day == _TODAY
 
 
 # ─── La première lecture ──────────────────────────────────────────────────────
@@ -368,9 +385,8 @@ def test_an_answer_never_makes_a_later_reading_forgotten() -> None:
 
 def test_what_waits_stays_while_its_account_says_nothing() -> None:
     unsure = found(date(2026, 12, 27), "CAFE", "2.50", LineDoubt.NO_SIGN)
-    savings = replace(SAVINGS, bank_id="compte-2", known=_LINKED.known)
     first, second = _part(unsure), _part(_PAY, bank="compte-2")
-    after, left = _read(_followed(accounts=(_LINKED, savings)), first, second)
+    after, left = _read(_followed(accounts=(_LINKED, _LINKED_SAVINGS)), first, second)
     # Le livret, où rien n'attend, avance seul. Il est suivi maintenant.
     until = [(date(2026, 9, 1), _TODAY)]
     assert (_known_days(after), _known_days(after, 1)) == ([*_known_days(_followed())], until)
@@ -400,8 +416,7 @@ def test_a_line_that_cannot_be_kept_is_shown_once() -> None:
     again, left = _read(done, _part(no_day, no_day, no_amount), now=_NOW + 86_400)
     assert follow_bank.count_waiting(again, left) == (0, 1)
     assert follow_bank.left_to_check(again, left).parts[0].operations == (no_day,)
-    savings = replace(SAVINGS, bank_id="compte-2", known=_LINKED.known)
-    both = replace(done, accounts=(done.accounts[0], savings))
+    both = replace(done, accounts=(done.accounts[0], _LINKED_SAVINGS))
     again, left = _read(both, _part(no_day), _part(no_day, bank="compte-2"), now=_NOW + 86_400)
     assert follow_bank.count_waiting(again, left) == (0, 1)
 
@@ -492,18 +507,32 @@ def test_a_missing_account_never_stops_the_others(problem: BankProblem | None) -
 
 
 @pytest.mark.parametrize(
-    ("first", "known"),
+    ("before", "known"),
     [
-        (date(2026, 9, 1), [(date(2026, 9, 1), date(2026, 12, 17))]),
+        (_KNOWN, [(date(2026, 9, 1), date(2026, 12, 17))]),
         # Tous ces jours-là pouvaient encore changer.
-        (date(2026, 12, 18), []),
+        ([Period(date(2026, 12, 18), _YESTERDAY)], []),
+        # Un relevé a dit la suite depuis : ses jours à lui sont sûrs.
+        (
+            [Period(date(2026, 9, 1), date(2027, 1, 31))],
+            [(date(2026, 9, 1), date(2026, 12, 17)), (date(2026, 12, 29), date(2027, 1, 31))],
+        ),
+        (
+            [*_KNOWN, Period(date(2027, 2, 1), date(2027, 2, 10))],
+            [(date(2026, 9, 1), date(2026, 12, 17)), (date(2027, 2, 1), date(2027, 2, 10))],
+        ),
+        # Le même, avec son solde : il va jusqu'à ces jours-là.
+        (
+            [Period(date(2026, 9, 1), date(2027, 1, 31), closing=_D("12"))],
+            [(date(2026, 9, 1), date(2027, 1, 31))],
+        ),
     ],
 )
 def test_days_the_bank_no_longer_gives_leave_a_hole(
-    first: date, known: list[tuple[date, date]]
+    before: Sequence[Period], known: list[tuple[date, date]]
 ) -> None:
     """Elle complète parfois les dix derniers jours : sans les relire, ils ne sont pas sûrs."""
-    account = replace(_LINKED, known=(Period(first, date(2026, 12, 28)),))
+    account = replace(_LINKED, known=tuple(before))
     late = _part(first_day=date(2027, 3, 1), last_day=date(2027, 5, 1))
     after, _ = _read(_followed(accounts=(account,)), late, now=_NOW + 123 * 24 * _HOUR)
     assert _known_days(after) == [*known, (date(2027, 3, 1), date(2027, 5, 1))]
