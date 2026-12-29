@@ -10,6 +10,10 @@ from datetime import timedelta
 
 from modules.finance_tracker.entities.operation import Account, Period
 
+# Une banque ajoute ou corrige parfois une opération quelques jours après.
+OVERLAP = timedelta(days=10)
+# Une heure après l'accord, beaucoup de banques ne donnent plus que ces jours-là.
+REACH = timedelta(days=90)
 _NEXT_DAY = timedelta(days=1)
 
 
@@ -30,6 +34,27 @@ def add_known_days(account: Account, period: Period) -> Account:
         else:
             known.append(each)
     return replace(account, known=tuple(known))
+
+
+def forget_unsure_days(account: Account, reading: Period) -> Account:
+    """Le compte, sans ses derniers jours si la banque ne peut plus les redonner.
+
+    Elle les a peut-être complétés après coup : sans les relire, ils ne sont pas sûrs.
+
+    Args:
+        account: Un compte déjà relié à cette banque.
+        reading: Les jours qu'elle vient de donner.
+    """
+    if not account.known:
+        return account
+    *older, last = account.known
+    start = last.last - OVERLAP
+    # Ceux d'un relevé, qui finit par un solde, ne changent plus.
+    is_sure = last.closing is not None or start >= reading.last - REACH
+    if is_sure or reading.first <= start:
+        return account
+    kept = [replace(last, last=start - _NEXT_DAY)] if last.first < start else []
+    return replace(account, known=(*older, *kept))
 
 
 def is_surely_missing(before: Period, after: Period) -> bool:

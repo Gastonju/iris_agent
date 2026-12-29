@@ -486,12 +486,32 @@ def test_a_missing_account_never_stops_the_others(problem: BankProblem | None) -
     assert _known_days(after) == [(date(2026, 9, 1), _TODAY)]
 
 
-def test_days_the_bank_no_longer_gives_leave_a_hole() -> None:
-    late = _part(_PAY, first_day=date(2027, 3, 1), last_day=date(2027, 5, 1))
-    after, _ = _read(_followed(), late, now=_NOW + 123 * 24 * _HOUR)
-    assert _known_days(after) == [
-        (date(2026, 9, 1), date(2026, 12, 28)),
-        (date(2027, 3, 1), date(2027, 5, 1)),
+@pytest.mark.parametrize(
+    ("first", "known"),
+    [
+        (date(2026, 9, 1), [(date(2026, 9, 1), date(2026, 12, 17))]),
+        # Tous ces jours-là pouvaient encore changer.
+        (date(2026, 12, 18), []),
+    ],
+)
+def test_days_the_bank_no_longer_gives_leave_a_hole(
+    first: date, known: list[tuple[date, date]]
+) -> None:
+    """Elle complète parfois les dix derniers jours : sans les relire, ils ne sont pas sûrs."""
+    account = replace(_LINKED, known=(Period(first, date(2026, 12, 28)),))
+    late = _part(first_day=date(2027, 3, 1), last_day=date(2027, 5, 1))
+    after, _ = _read(_followed(accounts=(account,)), late, now=_NOW + 123 * 24 * _HOUR)
+    assert _known_days(after) == [*known, (date(2027, 3, 1), date(2027, 5, 1))]
+
+
+def test_the_days_of_a_statement_stay_known_when_the_bank_starts_later() -> None:
+    november = replace(MAIN, known=(Period(date(2026, 11, 1), date(2026, 11, 30)),))
+    part = _part(_BREAD, first_day=date(2026, 12, 5))
+    after, left = _read(ledger(links=(_LINK,), accounts=(november,)), part)
+    done = follow_bank.add_answer(after, left, [_keep_all(part, "main")])
+    assert _known_days(done) == [
+        (date(2026, 11, 1), date(2026, 11, 30)),
+        (date(2026, 12, 5), _TODAY),
     ]
 
 

@@ -16,6 +16,7 @@ from modules.finance_tracker.entities.bank_statement import (
 )
 from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.entities.operation import Account
+from modules.finance_tracker.use_cases.known_days import OVERLAP, REACH
 from modules.finance_tracker.use_cases.save_statement import (
     add_part,
     add_statement,
@@ -30,10 +31,6 @@ _EVERY_S = 12 * 3600
 _MOST_READS = 4
 # Le service demande six heures quand cette limite est atteinte.
 _PAUSES_S = {BankProblem.TOO_MANY: 6 * 3600, BankProblem.BANK_DOWN: 4 * 3600}
-# La banque ajoute ou corrige parfois une opération quelques jours après.
-_OVERLAP = timedelta(days=10)
-# Une heure après l'accord, beaucoup de banques ne donnent plus que ces jours-là.
-_REACH = timedelta(days=90)
 _NEXT_DAY = timedelta(days=1)
 _ANSWERED = (Known.SAVED, Known.REFUSED)
 
@@ -95,8 +92,8 @@ def first_day(account: Account, today: date) -> date | None:
         today: Date du jour.
     """
     # Un jour à venir vient d'une horloge remise à l'heure depuis.
-    starts = [min(period.last, today) - _OVERLAP for period in account.known]
-    within_reach = (start for start in starts if start >= today - _REACH)
+    starts = [min(period.last, today) - OVERLAP for period in account.known]
+    within_reach = (start for start in starts if start >= today - REACH)
     return next(within_reach, starts[-1] if starts else None)
 
 

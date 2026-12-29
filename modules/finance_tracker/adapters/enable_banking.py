@@ -283,7 +283,7 @@ class EnableBanking:
 
     def _lines(self, uid: str, since: date | None, today: date) -> list[_Line]:
         params = {"strategy": "longest"} if since is None else {"date_from": since.isoformat()}
-        lines: list[_Line] = []
+        lines: list[tuple[_Line, bool]] = []
         given: Counter[_Line] = Counter()
         for _ in range(_MOST_PAGES):
             page = self._page(uid, params)
@@ -291,16 +291,14 @@ class EnableBanking:
             for item in _items(page, "transactions"):
                 line = _read_line(item, today)
                 here[line] += 1
-                # Des banques redonnent en haut d'une page la fin de la précédente.
-                if not line.operation.reference or here[line] > given[line]:
-                    lines.append(line)
+                lines.append((line, here[line] <= given[line]))
             given |= here
             if len(lines) >= _MOST_LINES:
                 break
             # Une page vide peut annoncer une suite.
             following = page.get("continuation_key")
             if not isinstance(following, str) or not following:
-                return lines
+                return _given_once(lines)
             params = {**params, "continuation_key": following}
         raise BankError(BankProblem.UNREADABLE)
 
@@ -466,6 +464,23 @@ def _name(item: Mapping[str, Any]) -> str:
 
 
 # ─── Des réponses aux opérations ──────────────────────────────────────────────
+
+
+def _given_once(lines: Sequence[tuple[_Line, bool]]) -> list[_Line]:
+    """Enlève ce que des banques redonnent en haut d'une page : la fin de la précédente.
+
+    Seule une référence le prouve, si aucune autre opération ne la porte : tous les achats d'un
+    commerçant ont parfois la même.
+
+    Args:
+        lines: Chaque ligne, et vrai si une autre page l'avait déjà donnée.
+    """
+    carried = Counter(line.operation.reference for line in {line for line, _ in lines})
+    return [
+        line
+        for line, is_given in lines
+        if not (is_given and line.operation.reference and carried[line.operation.reference] == 1)
+    ]
 
 
 def _parts(

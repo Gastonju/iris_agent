@@ -6,6 +6,7 @@ import gzip
 import itertools
 import logging
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from datetime import date, timedelta
 from decimal import Decimal
@@ -290,26 +291,42 @@ def test_an_account_that_never_ends_is_given_up(
 
 def test_an_operation_given_on_two_pages_counts_once(api: EnableBanking, server: FakeBank) -> None:
     coffee = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-1")
-    others = [
-        booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-2"),
-        booked("2026-12-28", "CAFE", "-2.60", entry_reference="r-1"),
-        booked("2026-12-27", "CAFE", "-2.50", entry_reference="r-1"),
-        booked("2026-12-28", "THE", "-2.50", entry_reference="r-1"),
-    ]
+    second = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-2")
     # Sans référence, rien ne dit que ce n'est pas un deuxième café.
     plain = booked("2026-12-28", "CAFE", "-2.50")
     pages = {
         None: {"transactions": [coffee, plain], "continuation_key": "a"},
-        "a": {"transactions": [coffee, plain, *others], "continuation_key": "b"},
+        "a": {"transactions": [coffee, plain, second], "continuation_key": "b"},
         "b": {"transactions": [coffee, coffee], "continuation_key": "c"},
-        "c": {"transactions": [others[0]], "continuation_key": "d"},
-        "d": {"transactions": [coffee, others[0]]},
+        "c": {"transactions": [second], "continuation_key": "d"},
+        "d": {"transactions": [coffee, second]},
     }
     server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
     part = _only(api.read(ACCOUNT, None))
     # Deux fois sur une même page : la banque en compte bien deux.
-    assert len(part.operations) == 2 + 2 + len(others)
-    assert [line.reference for line in part.operations if line.label == "CAFE"].count("r-1") == 4
+    references = [line.reference for line in part.operations]
+    assert Counter(references) == {"r-1": 2, "r-2": 1, "": 2}
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        booked("2026-12-20", "METRO", "-2.15", entry_reference="MANDAT0001"),
+        booked("2026-12-28", "METRO", "-8.60", entry_reference="MANDAT0001"),
+        booked("2026-12-28", "TRAM", "-2.15", entry_reference="MANDAT0001"),
+    ],
+)
+def test_a_reference_shared_by_other_operations_proves_nothing(
+    api: EnableBanking, server: FakeBank, other: dict[str, object]
+) -> None:
+    """Deux tickets pareils le même jour, de part et d'autre d'un changement de page."""
+    ticket = booked("2026-12-28", "METRO", "-2.15", entry_reference="MANDAT0001")
+    pages = {
+        None: {"transactions": [ticket], "continuation_key": "a"},
+        "a": {"transactions": [ticket, other]},
+    }
+    server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
+    assert len(_only(api.read(ACCOUNT, None)).operations) == 3
 
 
 def test_the_sign_the_day_and_the_label(api: EnableBanking, server: FakeBank) -> None:

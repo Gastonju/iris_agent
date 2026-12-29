@@ -23,7 +23,7 @@ from modules.finance_tracker.use_cases.edit_ledger import (
     is_currency,
     is_possible,
 )
-from modules.finance_tracker.use_cases.known_days import add_known_days
+from modules.finance_tracker.use_cases.known_days import add_known_days, forget_unsure_days
 from modules.finance_tracker.use_cases.match_operations import match_operations
 from shared.bookkeeping import PartChoice
 from shared.clean_text import one_line
@@ -248,6 +248,8 @@ def _open_account(
         linked = linked_account(ledger, part)
         require(linked is None or linked.key == account.key, "compte déjà relié ailleurs")
         require(account.bank_id in ("", *part.bank_ids), "compte relié à un autre")
+        if account.bank_id and part.first_day and part.last_day:
+            account = forget_unsure_days(account, Period(part.first_day, part.last_day))
         account = replace(account, bank_id=part.bank_ids[0])
     elif part.name:
         account = replace(account, statement_name=one_line(part.name, LONGEST_TEXT))
