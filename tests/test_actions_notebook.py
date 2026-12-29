@@ -50,6 +50,12 @@ def _writes(notebook: SealedNotebook) -> list[bool]:
     ]
 
 
+def test_the_key_keeps_its_name(file: Path, sealing_vault: FakeVault) -> None:
+    """Rebaptisée, elle ne serait plus trouvée, et les carnets existants ne s'ouvriraient plus."""
+    SealedNotebook(file).keep_contact(THOMAS)
+    assert set(sealing_vault.secrets) == {"autonomous_actions_notebook_key"}
+
+
 def test_a_new_notebook_is_empty_and_not_broken(file: Path, sealing_vault: FakeVault) -> None:
     """Lire ne crée ni fichier ni clé."""
     notebook = SealedNotebook(file)
@@ -183,6 +189,25 @@ def test_a_damaged_file_is_never_replaced(file: Path, damaged: bytes) -> None:
     assert _writes(notebook) == [False] * 5
     assert notebook.is_broken and _is_empty(notebook)
     assert file.read_bytes() == damaged and list(file.parent.iterdir()) == [file]
+
+
+def test_a_file_the_system_holds_is_never_replaced(
+    file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un antivirus ou une sauvegarde le retient : le croire absent effacerait tous les contacts."""
+    SealedNotebook(file).keep_contact(THOMAS)
+    saved = file.read_bytes()
+
+    def refuse(*_: object, **__: object) -> str:
+        raise PermissionError(13, "Access is denied")
+
+    with monkeypatch.context() as held:
+        held.setattr(Path, "read_text", refuse)
+        notebook = SealedNotebook(file)
+    assert notebook.is_broken and _writes(notebook) == [False] * 5
+    assert file.read_bytes() == saved
+    # Il est de nouveau libre : rien n'est mis de côté.
+    assert not notebook.start_over() and notebook.contacts == (THOMAS,)
 
 
 def test_a_mute_vault_loses_nothing(file: Path, sealing_vault: FakeVault) -> None:

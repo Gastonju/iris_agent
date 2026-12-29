@@ -294,6 +294,37 @@ def test_drafts_leave_numbered_without_phone_nor_email() -> None:
 
 
 @pytest.mark.parametrize(
+    ("draft", "texts"),
+    [
+        (Booking(BookingKind.OTHER, *(f"{word} {TYPED_PHONE}" for word in "abc")), 3),
+        (Message(*(f"{word} {TYPED_PHONE}" for word in "abc")), 3),
+        (NewEvent(*(f"{word} {TYPED_PHONE}" for word in "ab")), 2),
+        (NewTask(f"a {TYPED_PHONE}"), 1),
+    ],
+)
+def test_a_number_is_hidden_in_every_text_of_a_card(draft: Action, texts: int) -> None:
+    """Titre, lieu, ville, objet : la personne en écrit partout."""
+    ai = FakeAi()
+    _read(ai, drafts=[draft])
+    sent = ai.texts[0].partition("Brouillons")[2]
+    assert "12 34" not in sent and sent.count("⟦1⟧") == texts
+
+
+def test_the_ai_knows_the_day_of_a_task() -> None:
+    """« Plutôt deux jours après » se compte à partir d'elle."""
+    ai = FakeAi()
+    _read(ai, drafts=[HOMEWORK])
+    assert '"what": "Rendre le devoir", "day": "2027-01-01"}' in ai.texts[0]
+
+
+def test_a_day_is_read_from_the_moment_of_the_request() -> None:
+    """Et non de l'horloge du PC : la demande part parfois juste avant minuit."""
+    ai = FakeAi(_card("table", day="2040-01-05"))
+    asked_later = AiInterpreter("fr", lambda: True, ai).read("x", (), datetime(2040, 1, 1, 9))
+    assert asked_later.added == (Booking(BookingKind.TABLE, day=date(2040, 1, 5)),)
+
+
+@pytest.mark.parametrize(
     "phone",
     [
         "06/12/34/56/78",

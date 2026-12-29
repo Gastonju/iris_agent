@@ -156,7 +156,8 @@ def test_texts_cannot_add_a_recipient_nor_a_header() -> None:
 
 @pytest.mark.parametrize(("letter", "size"), [("a", 1), ("é", 6), ("😀", 12)])
 def test_a_long_text_is_left_out_and_said_so(letter: str, size: int) -> None:
-    """La limite se mesure une fois encodée, au caractère près."""
+    """La limite se mesure une fois encodée, au caractère près. Windows coupe à 2 083."""
+    assert MAX_MESSAGE_CHARS < 2_083
     whatsapp, mail = "https://wa.me/33612345678", "mailto:a@b.fr?subject=Objet"
     for start, mark, write in (
         (whatsapp, "?text=", lambda text: whatsapp_link(PHONE, text)),

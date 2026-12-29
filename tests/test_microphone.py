@@ -97,6 +97,8 @@ def test_what_is_said_reaches_the_ear(plug: type[FakeSource]) -> None:
     mic.start(queue)
     source = plug.opened[0]
     assert (source.format.sampleRate(), source.format.channelCount()) == (SAMPLE_RATE, 1)
+    # L'oreille lit des nombres à virgule : dans un autre format, elle n'entendrait que du bruit.
+    assert source.format.sampleFormat() is QAudioFormat.SampleFormat.Float
     source.sound.give(_HALF * 800)
     # Arrivé juste avant la fin : rien ne se perd.
     source.sound.waiting = _HALF * 100

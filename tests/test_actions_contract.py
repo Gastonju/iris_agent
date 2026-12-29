@@ -13,6 +13,7 @@ from shared.action_texts import (
     FIELD_NAMES,
     booking_request,
     booking_subject,
+    past_moment_text,
     question_about,
     summary_of,
     title_of,
@@ -21,6 +22,7 @@ from shared.actions import (
     Action,
     Booking,
     BookingKind,
+    Contact,
     Field,
     Message,
     NewEvent,
@@ -72,6 +74,8 @@ def _back_to_french() -> Iterator[None]:
         # Hier, puis ce soir mais déjà passé.
         (replace(TABLE, day=date(2026, 12, 28)), (Field.DAY,)),
         (replace(TABLE, day=NOW.date(), time=time(17)), (Field.TIME,)),
+        # Elle commence à l'instant : trop tard pour la réserver.
+        (replace(TABLE, day=NOW.date(), time=NOW.time()), (Field.TIME,)),
         (replace(TABLE, day=NOW.date(), time=time(20)), ()),
         (Message(), (Field.TEXT, Field.WAY)),
         (Message(text="Salut", way=Way.COPY), ()),
@@ -95,8 +99,16 @@ def test_what_is_missing(action: Action, missing: tuple[Field, ...]) -> None:
 
 
 def test_when_it_takes_place() -> None:
-    """Une table dure deux heures ; sans heure, un évènement prend la journée."""
-    assert moment_of(TABLE) == (datetime(2027, 1, 1, 20), datetime(2027, 1, 1, 22), False)
+    """Une table dure deux heures, un film davantage ; sans heure, il prend la journée."""
+    starts = datetime(2027, 1, 1, 20)
+    assert moment_of(TABLE) == (starts, datetime(2027, 1, 1, 22), False)
+    film = replace(TABLE, kind=BookingKind.CINEMA)
+    assert moment_of(film) == (starts, datetime(2027, 1, 1, 22, 30), False)
+    assert moment_of(replace(TABLE, kind=BookingKind.OTHER)) == (
+        starts,
+        datetime(2027, 1, 1, 21),
+        False,
+    )
     all_day = (datetime(2027, 1, 1), datetime(2027, 1, 2), True)
     assert moment_of(NewEvent("Dentiste", day=FRIDAY)) == all_day
     assert moment_of(Message(text="Salut")) is None
@@ -180,6 +192,7 @@ def test_any_other_booking_is_asked_in_the_words_of_the_person() -> None:
     assert f"{asked}, vendredi 1er janvier 2027 à 09:00." in booking_request(haircut, "")
     for_two = replace(haircut, people=2)
     assert f"{asked} pour 2 personnes, vendredi" in booking_request(for_two, "")
+    assert "au nom de Martin." in booking_request(haircut, "Martin")
 
 
 def test_titles_and_summaries() -> None:
@@ -192,6 +205,31 @@ def test_titles_and_summaries() -> None:
     assert summary_of(NewEvent("Dentiste")) == ""
     assert title_of(Message(recipient="Thomas", text="secret")) == "Message à Thomas"
     assert summary_of(Message(text="secret")) == ""
+
+
+def test_the_past_does_not_invent_an_hour() -> None:
+    """Une journée entière commence à minuit, ce que personne n'a dit."""
+    midnight = datetime(2027, 1, 1)
+    assert past_moment_text(midnight, is_all_day=True) == "vendredi 1er janvier 2027"
+    assert past_moment_text(midnight, is_all_day=False) == "vendredi 1er janvier 2027 à 00:00"
+
+
+def test_what_is_wrong_is_said_in_english_too() -> None:
+    """Deux traductions échangées feraient corriger la mauvaise ligne."""
+    translator.set_language("en")
+    too_late = replace(TABLE, day=NOW.date(), time=time(17))
+    no_mail = replace(TABLE, way=Way.EMAIL, email="table@")
+    no_phone = Message("Thomas", "Salut", way=Way.WHATSAPP, phone="0470123456")
+    said = {
+        "This day has passed.": replace(TABLE, day=date(2026, 12, 1)),
+        "This time has passed.": too_late,
+        "Check the email address.": no_mail,
+        "Check the number: it starts with the country code, like +33.": no_phone,
+        "The number of people goes from 1 to 50.": replace(TABLE, people=60),
+        "I still need the day, the time and the number of people.": Booking(BookingKind.TABLE),
+    }
+    for text, action in said.items():
+        assert question_about(action, missing_fields(action, NOW)) == text
 
 
 def test_every_text_exists_in_english() -> None:
@@ -210,7 +248,7 @@ def test_private_words_stay_out_of_repr() -> None:
     message = Message(
         "Thomas", "On se voit ?", "Ce soir", Way.EMAIL, "+33612345678", "t@example.com"
     )
-    shown = repr(message) + repr(TABLE)
+    shown = repr(message) + repr(TABLE) + repr(Contact("Thomas", message.phone, message.email))
     for private in ("Thomas", "On se voit", "Ce soir", "336", "example", "Ada"):
         assert private not in shown
 

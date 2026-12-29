@@ -11,7 +11,7 @@ import gc
 import os
 import sqlite3
 from collections.abc import Callable, Iterator
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -54,8 +54,9 @@ from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared import app_autostart
-from shared.actions import Contact, NewTask, StepStatus
+from shared.actions import Contact, NewEvent, NewTask, StepStatus
 from shared.app_settings import SettingsStore
+from shared.ask_ai import AiError
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -803,7 +804,7 @@ def _actions(window: HomeWindow) -> AutonomousActions:
 
 
 def test_an_evening_goes_from_the_voice_to_the_calendar(
-    launch: _Launch, desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch
+    launch: _Launch, desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Dite, relue, confirmée, puis notée : le parcours entier, par les boutons de la fenêtre."""
     day = date.today() + timedelta(days=2)
@@ -858,6 +859,38 @@ def test_an_evening_goes_from_the_voice_to_the_calendar(
     again = _actions(new_window)
     assert [past.title for past in again.history] == ["Message à Thomas", "Table : Chez Ada"]
     assert again.contacts == actions.contacts and again.steps == ()
+    # Sous un autre nom, les carnets déjà écrits ne seraient plus lus.
+    assert (tmp_path / "actions.txt").is_file()
+
+
+def test_an_event_added_by_the_actions_shows_at_once_in_the_calendar(launch: _Launch) -> None:
+    """La fenêtre et les actions se servent du même agenda : deux se marcheraient dessus."""
+    _iris, window = launch()
+    accounts, told = window._agenda_accounts, list[bool]()
+    assert accounts is not None
+    accounts.changed.connect(lambda: told.append(True))
+    actions, event = _actions(window), NewEvent("Dentiste", day=date.today() + timedelta(days=2))
+    assert actions.confirm(actions.add(event), event) and told
+
+
+def test_the_agreement_is_read_again_just_before_a_request_leaves(
+    launch: _Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le dernier contrôle, juste avant l'IA, lit lui aussi le vrai accord."""
+    asked: list[object] = []
+    monkeypatch.setattr(
+        main,
+        "AiInterpreter",
+        partial(AiInterpreter, ask=lambda *_, **__: asked.append(True) or {"cards": []}),
+    )
+    _iris, window = launch()
+    actions = _actions(window)
+    with pytest.raises(AiError):
+        actions._create_interpreter("fr").read("réserve", (), datetime.now())
+    assert asked == []
+    actions.set_ai_consent(True)
+    actions._create_interpreter("fr").read("réserve", (), datetime.now())
+    assert asked == [True]
 
 
 def test_a_confirmed_task_is_in_the_list_of_things_to_do(launch: _Launch) -> None:

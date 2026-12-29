@@ -245,10 +245,33 @@ def test_a_late_answer_is_ignored(
     assert bench.actions.request == ""
 
 
-def test_nothing_leaves_once_the_consent_is_withdrawn(
-    make_bench: MakeBench, monkeypatch: pytest.MonkeyPatch
+def test_withdrawing_the_consent_stops_the_wait_at_once(make_bench: MakeBench) -> None:
+    """Rendu avant la réponse, il ne la fait pas revenir : la demande est oubliée."""
+    bench = make_bench((TASK,))
+    bench.ai.hold()
+    bench.actions.ask("demande")
+    bench.actions.set_ai_consent(False)
+    assert not bench.actions.is_thinking and bench.actions.request == ""
+    bench.actions.set_ai_consent(True)
+    bench.ai.may_answer.set()
+    let_ai_finish()
+    assert bench.shown == ()
+
+
+@pytest.mark.parametrize(
+    "change_mind",
+    [
+        lambda bench: bench.consents.set_consent(ConsentFeature.CLOUD_ACTIONS, granted=False),
+        lambda bench: bench.actions.stop_asking(),
+        lambda bench: bench.actions.set_enabled(False),
+    ],
+)
+def test_nothing_leaves_once_the_person_changed_their_mind(
+    make_bench: MakeBench,
+    monkeypatch: pytest.MonkeyPatch,
+    change_mind: Callable[[ActionsBench], None],
 ) -> None:
-    """Le fil démarre parfois après que la personne a changé d'avis."""
+    """Le fil démarre parfois après."""
     bench = make_bench((TASK,))
     waiting: list[Callable[[], None]] = []
 
@@ -262,7 +285,7 @@ def test_nothing_leaves_once_the_consent_is_withdrawn(
     with monkeypatch.context() as patch:
         patch.setattr(threading, "Thread", LateThread)
         bench.actions.ask("demande")
-    bench.consents.set_consent(ConsentFeature.CLOUD_ACTIONS, granted=False)
+    change_mind(bench)
     waiting[0]()
     let_ai_finish()
     assert bench.ai.asked == [] and not bench.actions.is_thinking
@@ -912,9 +935,12 @@ def test_a_card_dropped_during_the_opening_stays_dropped(make_bench: MakeBench) 
     assert bench.step(step_id).status is StepStatus.DONE
 
 
-@pytest.mark.parametrize("action", [TABLE, MESSAGE])
+@pytest.mark.parametrize("action", [TABLE, MESSAGE, replace(MESSAGE, text="é" * 1_000)])
 def test_nothing_opens(make_bench: MakeBench, action: Action) -> None:
-    """La fiche redevient à confirmer, et le second essai efface le problème."""
+    """La fiche redevient à confirmer, et le second essai efface le problème.
+
+    Le presse-papiers ne change pas : rien n'attend d'y être collé.
+    """
     bench = make_bench()
     bench.desktop.can_open = False
     step_id = bench.confirm(action)
@@ -956,14 +982,19 @@ def test_a_text_too_long_for_a_link_is_copied(make_bench: MakeBench, way: Way) -
 
 
 def test_an_event_goes_into_the_diary(make_bench: MakeBench) -> None:
-    """Avec son lieu et sa durée."""
+    """Avec son lieu et sa durée. Sans heure, il prend la journée, là-bas comme ici."""
     bench = make_bench()
     step_id = bench.confirm(EVENT)
-    starts = datetime(2027, 1, 1, 9)
+    bench.confirm(NewEvent("Fête", day=FRIDAY))
+    starts, midnight = datetime(2027, 1, 1, 9), datetime(2027, 1, 1)
     assert bench.diary.events == [
-        Event("Dentiste", "Rue Hoche", starts, starts + timedelta(minutes=45), False)
+        Event("Dentiste", "Rue Hoche", starts, starts + timedelta(minutes=45), False),
+        Event("Fête", "", midnight, midnight + timedelta(days=1), True),
     ]
-    assert bench.actions.history == (PastAction(NOW, "Dentiste", starts),)
+    assert bench.actions.history == (
+        PastAction(NOW, "Fête", midnight, is_all_day=True),
+        PastAction(NOW, "Dentiste", starts),
+    )
     assert not bench.step(step_id).is_only_on_this_pc
 
 
@@ -997,10 +1028,11 @@ def test_an_old_answer_does_not_settle_a_new_attempt(make_bench: MakeBench) -> N
 
 
 def test_a_card_dropped_before_the_diary_answers(make_bench: MakeBench) -> None:
-    """Elle ne revient pas, et rien n'échoue."""
+    """Elle ne revient pas, et rien n'échoue. Remise, elle attendrait une réponse déjà passée."""
     bench = make_bench()
     bench.diary.saves = None
     bench.actions.drop(bench.confirm(EVENT))
+    assert bench.actions.dropped == ()
     bench.diary.waiting[0](Saved.EVERYWHERE)
     assert bench.actions.steps == () == bench.actions.history
 
@@ -1032,6 +1064,19 @@ def test_a_finished_booking_goes_into_the_diary(make_bench: MakeBench) -> None:
     assert bench.actions.history == (PastAction(NOW, "Table : Chez Ada", starts),)
     bench.actions.finish(step_id)
     assert len(bench.diary.events) == 1
+
+
+def test_a_booking_is_noted_once_even_if_the_diary_is_slow(make_bench: MakeBench) -> None:
+    """Le second clic arrive avant la réponse du compte en ligne."""
+    bench = make_bench()
+    bench.diary.saves = None
+    step_id = bench.confirm(TABLE)
+    for _ in range(2):
+        bench.actions.finish(step_id)
+        assert bench.step(step_id).status is StepStatus.WORKING
+    assert len(bench.diary.events) == 1
+    bench.diary.waiting[0](Saved.EVERYWHERE)
+    assert bench.step(step_id).status is StepStatus.DONE
 
 
 def test_what_was_agreed_on_an_opened_booking_can_still_change(make_bench: MakeBench) -> None:

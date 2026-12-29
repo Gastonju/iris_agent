@@ -382,7 +382,6 @@ class AutonomousActions(QObject):
         del self._steps[step_id]
         is_over = step.status in (StepStatus.WORKING, StepStatus.DONE)
         self._dropped = {} if is_over else {step_id: step}
-        self._saving.pop(step_id, None)
         self.changed.emit()
 
     @property
