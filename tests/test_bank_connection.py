@@ -20,7 +20,9 @@ from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from shared.bookkeeping import PartChoice
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.module_status import ModuleStatus
 from tests._fake_bank import (
     NOW,
     RETURN_ADDRESS,
@@ -165,6 +167,14 @@ def _raising(error: Exception) -> Callable[[httpx.Request], httpx.Response]:
     return answer
 
 
+# Le service n'a pas dit que c'était fermé : une panne, une erreur imprévue, plus de réseau.
+_NO_CONFIRMATION = [
+    refusal(500),
+    _raising(ArithmeticError("imprévu")),
+    _raising(httpx.ConnectError("pas de réseau")),
+]
+
+
 def _only_recent(request: httpx.Request) -> object:
     """Une banque qui ne remonte pas jusqu'au jour demandé."""
     if "date_from" in request.url.params:
@@ -293,6 +303,25 @@ def test_a_connection_nobody_would_know_is_closed(site: _Site) -> None:
     finance.set_enabled(True)
     site.go()
     assert connection.links == ()
+
+
+def test_a_connection_nobody_would_know_is_closed_later_if_need_be(site: _Site) -> None:
+    finance, connection = site.open()
+    accepted = site.bank.answers["POST /sessions"]
+
+    def give_up(_request: httpx.Request) -> object:
+        connection.cancel()
+        return accepted
+
+    site.ask(connection)
+    site.bank.answers["POST /sessions"] = give_up  # type: ignore[assignment]
+    site.bank.answers[_CLOSE_SESSION] = refusal(500)
+    connection.finish(site.back())
+    site.go()
+    assert (connection.links, connection.problem) == ((), BankProblem.NOT_CLOSED)
+    site.bank.asked.clear()
+    _, connection = site.open()
+    assert (site.bank.names(), connection.links) == ([_CLOSE_SESSION], ())
 
 
 def test_a_connection_given_up_in_time_is_never_opened(site: _Site) -> None:
@@ -1034,6 +1063,162 @@ def test_taking_back_the_agreement_closes_everything(site: _Site) -> None:
     assert len(site.bank.asked) == 1
 
 
+def test_taking_back_the_agreement_closes_the_banks_with_the_module_off(site: _Site) -> None:
+    finance, connection = site.connect()
+    finance.set_enabled(False)
+    connection.set_allowed(False)
+    site.go()
+    assert (site.bank.names(), connection.problem) == ([_CLOSE_SESSION], None)
+    # Le livre s'est ouvert le temps de les fermer, et rien n'en reste en mémoire.
+    assert (finance.status, finance.accounts) == (ModuleStatus.PAUSED, ())
+    finance.set_enabled(True)
+    site.go()
+    assert (connection.links, len(finance.operations())) == ((), 3)
+    assert site.bank.names() == [_CLOSE_SESSION]
+
+
+def test_the_agreement_can_be_taken_back_after_a_start_with_the_module_off(site: _Site) -> None:
+    finance, _ = site.connect()
+    finance.set_enabled(False)
+    finance = site.desk.open()
+    assert finance.agreement is not None and finance.agreement.is_allowed
+    assert (site.bank.asked, finance.accounts) == ([], ())
+    finance.agreement.set_allowed(False)
+    site.go()
+    assert site.bank.names() == [_CLOSE_SESSION]
+    assert (site.desk.file.load().links, finance.accounts) == ((), ())
+    # La ligne ne disparaît pas sous la main de la personne.
+    assert finance.agreement is not None and not finance.agreement.is_allowed
+
+
+@pytest.mark.parametrize("is_on", [True, False], ids=["allumé", "éteint"])
+def test_an_agreement_taken_back_while_the_vault_is_shut_waits_for_it(
+    site: _Site, is_on: bool
+) -> None:
+    finance, _ = site.connect()
+    finance.set_enabled(is_on)
+    site.desk.vault.is_answering = False
+    finance = site.desk.open()
+    agreement = finance.agreement
+    assert agreement is not None
+    agreement.set_allowed(False)
+    site.go()
+    # Le retrait est retenu tout de suite, et la personne sait que la suite attend.
+    assert not site.consents.is_granted(ConsentFeature.BANK_CONNECTION)
+    assert (site.bank.asked, agreement.problem) == ([], BankProblem.NOT_CLOSED)
+    assert finance._retry.isActive()
+    site.desk.vault.is_answering = True
+    finance._retry.timeout.emit()
+    site.go()
+    assert (site.bank.names(), agreement.problem) == ([_CLOSE_SESSION], None)
+    assert (site.desk.file.load().links, len(finance.accounts)) == ((), int(is_on))
+
+
+def test_an_agreement_given_again_too_soon_does_not_keep_the_old_banks(site: _Site) -> None:
+    finance, connection = site.connect()
+    finance.set_enabled(False)
+    connection.set_allowed(False)
+    connection.set_allowed(True)
+    site.go()
+    assert (site.bank.names(), site.desk.file.load().links) == ([_CLOSE_SESSION], ())
+
+
+@pytest.mark.parametrize("is_on", [True, False], ids=["allumé", "éteint"])
+def test_an_agreement_revoked_by_the_script_closes_the_banks_at_the_next_start(
+    site: _Site, is_on: bool
+) -> None:
+    finance, _ = site.connect()
+    finance.set_enabled(is_on)
+    site.consents.set_consent(ConsentFeature.BANK_CONNECTION, granted=False)
+    finance = site.desk.open()
+    assert site.bank.names() == [_CLOSE_SESSION]
+    assert (site.desk.file.load().links, len(finance.accounts)) == ((), int(is_on))
+
+
+def test_taking_back_the_agreement_closes_the_banks_even_if_the_pc_cannot_save(
+    site: _Site,
+) -> None:
+    finance, connection = site.connect()
+    site.desk.vault.is_answering = False
+    connection.set_allowed(False)
+    site.go()
+    assert (site.bank.names(), connection.problem) == ([_CLOSE_SESSION], BankProblem.NOT_CLOSED)
+    # Fermée chez le service, mais encore dans le livre : Iris recommence jusqu'à l'y effacer.
+    site.desk.vault.is_answering = True
+    site.bank.answers[_CLOSE_SESSION] = refusal(404, "SESSION_DOES_NOT_EXIST")
+    site.look(connection, hours=0.5)
+    assert (connection.links, connection.problem) == ((), None)
+    assert site.desk.file.load() == finance.ledger
+
+
+@pytest.mark.parametrize("answer", _NO_CONFIRMATION, ids=["panne", "surprise", "coupure"])
+def test_a_bank_the_service_did_not_close_is_closed_later(site: _Site, answer: object) -> None:
+    _, connection = site.connect()
+    site.bank.answers[_CLOSE_SESSION] = answer  # type: ignore[assignment]
+    connection.disconnect_from(SESSION)
+    site.go()
+    assert (connection.links, connection.problem) == ((), BankProblem.NOT_CLOSED)
+    # Jamais relue, mais encore à fermer : avec les relectures, puis au lancement suivant.
+    site.look(connection)
+    assert site.bank.names() == [_CLOSE_SESSION] * 2
+    _, connection = site.open()
+    assert site.bank.names() == [_CLOSE_SESSION] * 3
+    assert (connection.links, connection.problem) == ((), BankProblem.NOT_CLOSED)
+    site.bank.answers[_CLOSE_SESSION] = {"message": "OK"}
+    site.look(connection, times=3, hours=0.5)
+    assert (len(site.bank.asked), connection.problem) == (4, None)
+
+
+def test_a_bank_that_stays_open_is_closed_later_with_the_module_off(site: _Site) -> None:
+    finance, connection = site.connect()
+    site.bank.answers[_CLOSE_SESSION] = refusal(500)
+    connection.set_allowed(False)
+    site.go()
+    finance.set_enabled(False)
+    assert (finance.accounts, connection.problem) == ((), BankProblem.NOT_CLOSED)
+    finance._retry.timeout.emit()
+    site.go()
+    assert (len(site.bank.asked), finance.accounts) == (2, ())
+    finance = site.desk.open()
+    assert (len(site.bank.asked), finance.status) == (3, ModuleStatus.PAUSED)
+    site.bank.answers[_CLOSE_SESSION] = {"message": "OK"}
+    finance._retry.timeout.emit()
+    site.go()
+    assert (len(site.bank.asked), site.desk.file.load().to_close) == (4, ())
+    assert not finance._retry.isActive()
+
+
+def test_quitting_right_after_disconnecting_loses_nothing(site: _Site) -> None:
+    _, connection = site.connect()
+    connection.disconnect_from(SESSION)
+    site.desk.later.works.clear()
+    assert site.bank.asked == []
+    _, connection = site.open()
+    assert (site.bank.names(), connection.links) == ([_CLOSE_SESSION], ())
+    site.open()
+    assert len(site.bank.asked) == 1
+
+
+def test_a_bank_is_no_longer_closed_once_its_agreement_is_over(site: _Site) -> None:
+    _, connection = site.connect()
+    site.bank.answers[_CLOSE_SESSION] = refusal(500)
+    connection.disconnect_from(SESSION)
+    site.go()
+    site.look(connection, hours=24 * 181)
+    assert (len(site.bank.asked), connection.problem) == (2, None)
+    site.look(connection, times=3)
+    assert len(site.bank.asked) == 2
+
+
+def test_switching_off_while_a_bank_is_closing_forgets_nothing(site: _Site) -> None:
+    finance, connection = site.connect()
+    connection.set_allowed(False)
+    finance.set_enabled(False)
+    site.go()
+    assert (site.bank.names(), connection.problem) == ([_CLOSE_SESSION], None)
+    assert (site.desk.file.load().to_close, finance.accounts) == ((), ())
+
+
 @pytest.mark.parametrize(
     ("answer", "problem"),
     [
@@ -1053,6 +1238,14 @@ def test_erasing_everything_closes_the_banks_too(
     site.go()
     assert site.bank.names() == [f"DELETE /sessions/{SESSION}"]
     assert connection.problem == problem
+
+
+def test_quitting_right_after_erasing_everything_still_closes_the_banks(site: _Site) -> None:
+    finance, _ = site.connect()
+    assert finance.erase_all()
+    site.desk.later.works.clear()
+    finance, _ = site.open()
+    assert (site.bank.names(), finance.ledger) == ([_CLOSE_SESSION], Ledger())
 
 
 def test_erasing_everything_during_a_reading_leaves_nothing(site: _Site) -> None:

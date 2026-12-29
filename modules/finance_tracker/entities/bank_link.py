@@ -44,8 +44,10 @@ class BankProblem(StrEnum):
     NOT_ALLOWED = "not_allowed"
     # Le PC a refusé d'enregistrer la réponse.
     NOT_SAVED = "not_saved"
-    # Le service n'a pas confirmé la déconnexion : l'accord court encore chez la banque.
+    # La déconnexion n'est pas finie : Iris recommencera.
     NOT_CLOSED = "not_closed"
+    # Elle est impossible : la clé n'est plus sur ce PC.
+    NO_KEY = "no_key"
     UNREADABLE = "unreadable"
 
 
@@ -77,6 +79,19 @@ class ShownLine:
 
     account: str
     line: FoundOperation = field(repr=False)
+
+
+@dataclass(frozen=True)
+class BankToClose:
+    """Une connexion dont la personne ne veut plus, pas encore fermée par le service.
+
+    Attributes:
+        session: Son numéro.
+        until: Jour où l'accord finit : après, il n'y a plus rien à fermer.
+    """
+
+    session: str = field(repr=False)
+    until: date
 
 
 @dataclass(frozen=True)

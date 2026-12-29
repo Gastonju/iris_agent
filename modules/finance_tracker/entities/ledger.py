@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
-from modules.finance_tracker.entities.bank_link import BankLink
+from modules.finance_tracker.entities.bank_link import BankLink, BankToClose
 from modules.finance_tracker.entities.bank_statement import Layout
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.operation import Account, Operation
@@ -81,6 +81,7 @@ class Ledger:
             marchands dont il ne doit plus en annoncer aucun.
         layouts: Dispositions des relevés déjà lus.
         links: Les banques connectées.
+        to_close: Celles qui ne le sont plus, tant que le service ne l'a pas confirmé.
         refused: Opérations que la personne a effacées, ou pas voulu garder. La banque les redonne à
             chaque lecture, et le relevé suivant les contient parfois aussi : elles ne doivent pas
             revenir d'elles-mêmes.
@@ -94,6 +95,7 @@ class Ledger:
     hidden_dues: tuple[str, ...] = field(default=(), repr=False)
     layouts: tuple[Layout, ...] = ()
     links: tuple[BankLink, ...] = ()
+    to_close: tuple[BankToClose, ...] = ()
     refused: tuple[Operation, ...] = field(default=(), repr=False)
 
     def account(self, key: str) -> Account | None:

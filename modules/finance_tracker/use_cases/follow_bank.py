@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
-from modules.finance_tracker.entities.bank_link import BankLink, BankProblem, ShownLine
+from modules.finance_tracker.entities.bank_link import (
+    BankLink,
+    BankProblem,
+    BankToClose,
+    ShownLine,
+)
 from modules.finance_tracker.entities.bank_statement import (
     BankStatement,
     FoundOperation,
@@ -107,6 +112,8 @@ def _day(moment: int) -> date:
 def add_link(ledger: Ledger, link: BankLink) -> Ledger:
     """Retient une connexion. Celle d'une banque déjà connectée la remplace, et garde sa suite.
 
+    L'ancienne reste à fermer.
+
     Args:
         ledger: Le livre.
         link: La nouvelle connexion.
@@ -116,7 +123,8 @@ def add_link(ledger: Ledger, link: BankLink) -> Ledger:
         return replace(ledger, links=(*ledger.links, link))
     # L'ancienne pause aussi : la limite est celle de la banque, pas de la connexion.
     link = replace(old, session=link.session, until=link.until)
-    return replace(ledger, links=tuple(link if known is old else known for known in ledger.links))
+    links = tuple(link if known is old else known for known in ledger.links)
+    return leave(replace(ledger, links=links), {old.session: old.until})
 
 
 def same_bank(ledger: Ledger, bank: str, country: str) -> BankLink | None:
@@ -126,15 +134,40 @@ def same_bank(ledger: Ledger, bank: str, country: str) -> BankLink | None:
     )
 
 
-def remove_links(ledger: Ledger, sessions: Sequence[str]) -> Ledger:
-    """Oublie des connexions. Les comptes et leurs opérations restent.
+def leave(ledger: Ledger, leaving: Mapping[str, date]) -> Ledger:
+    """Ne suit plus des connexions, et retient qu'il faut les fermer.
+
+    Args:
+        ledger: Le livre.
+        leaving: Leurs numéros, et le jour où finit l'accord de chacune.
+    """
+    to_close = [BankToClose(session, until) for session, until in leaving.items()]
+    ledger = remove_links(ledger, leaving)
+    return replace(ledger, to_close=(*ledger.to_close, *to_close))
+
+
+def remove_links(ledger: Ledger, sessions: Collection[str]) -> Ledger:
+    """Oublie des connexions, suivies ou à fermer. Les comptes et leurs opérations restent.
 
     Args:
         ledger: Le livre.
         sessions: Leurs numéros.
     """
-    links = tuple(link for link in ledger.links if link.session not in sessions)
-    return replace(ledger, links=links)
+    return replace(
+        ledger,
+        links=tuple(link for link in ledger.links if link.session not in sessions),
+        to_close=tuple(known for known in ledger.to_close if known.session not in sessions),
+    )
+
+
+def list_over(ledger: Ledger, now: int) -> list[str]:
+    """Connexions à fermer dont l'accord est fini : il n'y a plus rien à demander.
+
+    Args:
+        ledger: Le livre.
+        now: Heure, en secondes depuis 1970.
+    """
+    return [known.session for known in ledger.to_close if known.until < _day(now)]
 
 
 def count_reading(ledger: Ledger, session: str, now: int) -> Ledger:
