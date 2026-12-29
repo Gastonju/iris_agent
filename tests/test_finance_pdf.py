@@ -446,7 +446,9 @@ def test_a_sum_written_unlike_the_others_keeps_its_operation(
 
     assert _labels(operations) == ["VIR SALAIRE", "REMBOURSEMENT", "BOULANGERIE"]
     assert _amounts(operations) == _sums(f"1850 {amount} -4.10")
-    assert operations[1].doubts == ((LineDoubt.NO_AMOUNT,) if amount == "?" else ())
+    # Parmi des centimes, « 650,000 » vaut peut-être six cent cinquante mille.
+    doubts = {"?": (LineDoubt.NO_AMOUNT,), "650,000": (LineDoubt.TWO_READINGS,)}
+    assert operations[1].doubts == doubts.get(written, doubts.get(amount, ()))
 
 
 @pytest.mark.parametrize("space", [12, 20, 30])
