@@ -235,7 +235,7 @@ class AskPage(QWidget):
     def _order_tabs(self) -> None:
         """Remet la touche Tab dans l'ordre de la page : Qt met les nouvelles cartes à la fin."""
         cards = [self._cards[one.id] for one in self._actions.steps if one.id in self._cards]
-        parts = (self, self._top, self._blanks, self._dropped, *cards, self._ready)
+        parts = (self, self._top, self._blanks, self._dropped, *cards)
         stops = [stop for part in parts for stop in _tab_stops(part, is_alone=part is self)]
         for before, after in pairwise(stops):
             QWidget.setTabOrder(before, after)
