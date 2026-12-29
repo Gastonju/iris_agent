@@ -479,7 +479,7 @@ def test_an_encoding_that_could_hide_definitions_is_refused(tmp_path: Path, enco
 def test_a_sheet_that_would_fill_the_memory_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(table_file, "_LARGEST_SHEET", 1_000)
+    monkeypatch.setattr(table_file, "_LARGEST_BOOK", 1_000)
     path = _workbook(tmp_path / "bombe.xlsx", "<row/>" * 1_000)
     with pytest.raises(TableFileError) as caught:
         read_table_file(path)

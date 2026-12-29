@@ -5,7 +5,10 @@ from __future__ import annotations
 import re
 
 # Caractères invisibles qui changent l'ordre des lettres ou cachent du texte.
-_HIDDEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+_HIDDEN = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff"
+    r"\U000e0000-\U000e007f]"
+)
 
 
 def without_hidden(text: str) -> str:

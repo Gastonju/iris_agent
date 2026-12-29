@@ -30,6 +30,8 @@ _WRITTEN_DATE = re.compile(
     r"\b(\d{1,2})(?:er|st|nd|rd|th|\.)?\s+([a-z]{3,})\.?,?\s+(\d{4}|\d{2})\b"
 )
 _WRITTEN_DATE_US = re.compile(r"\b([a-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})\b")
+# « 03 Dec 14:30 » n'est pas en 2014.
+_HOUR = re.compile(r"\b\d{1,2}(?:(?:[:.]\d{2})+|\s?h(?:\s?\d{2})?)\b", re.IGNORECASE)
 # Assez de lettres pour séparer juin de juillet, en français, en anglais et en allemand, puis dans
 # les autres langues où un mois commence autrement.
 _MONTHS = {
@@ -39,6 +41,8 @@ _MONTHS = {
     **{"ene": 1, "gen": 1, "jaa": 1, "vee": 2, "mrt": 3, "maa": 3, "mae": 3, "abr": 4, "mei": 5},
     **{"mag": 5, "maj": 5, "giu": 6, "juun": 6, "lug": 7, "juul": 7, "ago": 8, "set": 9},
     **{"ott": 10, "out": 10, "dic": 12, "des": 12, "det": 12},
+    **{"tammi": 1, "helmi": 2, "huhti": 4, "touko": 5, "kesa": 6, "heina": 7, "elo": 8},
+    **{"syys": 9, "loka": 10, "marras": 11, "joulu": 12},
 }
 _MONTHS_IN_YEAR = 12
 _LETTER = re.compile(r"[^\W\d_]")
@@ -61,7 +65,8 @@ CURRENCY_CODES = frozenset(
 )
 # Une somme peut commencer par ses décimales : « -.50 ». Le point de « Rs.12 » n'en est pas un.
 _SUM = re.compile(r"(?:(?<![^\W\d_])[.,])?\d[\d\s.,'’]*")
-_MINUS = re.compile(r"[-−–]")
+# Le trait d'union insécable d'un traitement de texte, ou le signe large d'un clavier japonais.
+_MINUS = re.compile(r"[-−–‐‑－﹣]")
 # « 12,50 euros » : une devise écrite en entier, mais pas une phrase.
 _MOST_LETTERS_BY_A_SUM = 5
 _MOST_DECIMALS = 8
@@ -272,7 +277,7 @@ def _day_candidates(text: str, month_first: bool) -> Iterable[tuple[int, int, in
         day, month = (second, first) if month_first else (first, second)
         yield year, month, day
         yield year, day, month
-    plain = simple_text(text)
+    plain = simple_text(_HOUR.sub(" ", text))
     for pattern, day_at, month_at in ((_WRITTEN_DATE, 1, 2), (_WRITTEN_DATE_US, 2, 1)):
         if found := pattern.search(plain):
             if (written := month_number(found[month_at])) is not None:
@@ -289,7 +294,9 @@ def month_number(name: str) -> int | None:
     Args:
         name: Le mois, en minuscules et sans accent (`simple_text`).
     """
-    return next((month for start, month in _MONTHS.items() if name.startswith(start)), None)
+    # Le plus long l'emporte : « marraskuu » est novembre en Finlande, et « mars » est mars.
+    starts = [start for start in _MONTHS if name.startswith(start)]
+    return _MONTHS[max(starts, key=len)] if starts else None
 
 
 def find_currency(cell: Cell, known: Iterable[str]) -> tuple[str, float] | None:

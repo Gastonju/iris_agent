@@ -18,15 +18,16 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import date, timedelta
 from enum import StrEnum
-from itertools import chain, islice
+from itertools import islice
 from pathlib import Path
+from posixpath import join, normpath
 from typing import TypeVar
 from xml.etree import ElementTree
 
 from shared.pdf_text.pdf_file import PdfError, PdfProblem, read_pdf
 from shared.pdf_text.pdf_table import read_pdf_table
 from shared.pdf_text.pdf_words import TooManyPagesError
-from shared.table_cells import Cell
+from shared.table_cells import Cell, Habits
 
 _AnyCell = TypeVar("_AnyCell", bound=Cell)
 
@@ -57,22 +58,37 @@ SUFFIXES = (".csv", ".txt", ".tsv", ".xls", ".xlsx", ".pdf")
 # le nom d'un vieux classeur à un simple texte.
 _OLD_WORKBOOK, _WORKBOOK = b"\xd0\xcf\x11\xe0", b"PK\x03\x04"
 _LARGEST_FILE = 20_000_000
-_LARGEST_SHEET = 50_000_000
+# Un classeur entier, une fois déplié.
+_LARGEST_BOOK = 50_000_000
 _MOST_ROWS = 50_000
 # Un classeur de 30 Ko peut se déplier en millions de cellules vides.
 _MOST_CELLS = 1_000_000
+# Un texte est rangé une seule fois : cité par un million de cellules, il remplirait la mémoire.
+_LONGEST_TEXT = 2_000
 _MOST_PARTS_OF_A_ROW = 100_000
 # Une cellule placée très loin à droite obligerait à créer toutes celles d'avant.
 _MOST_COLUMNS = 200
 _MOST_PAGES = 60
 _DELIMITERS = (";", "\t", ",", "|")
+# Assez de lignes pour reconnaître le séparateur, et de signes pour écrire un jour.
+_ROWS_SEEN = 300
+_LONGEST_DAY = 40
+_OTHER_CELLS = re.compile(r"[;\t|]")
 _MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_LINK = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+_LINKED = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
+_BOOK, _LINKS, _SHEETS = "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/"
+_TEXTS, _STYLES = "xl/sharedStrings.xml", "xl/styles.xml"
+# Les seules façons dont Excel range ses feuilles.
+_COMPRESSIONS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 _REFERENCE = re.compile(r"([A-Z]{1,3})\d+")
-# Excel compte les jours depuis le 30 décembre 1899.
-_EXCEL_START = date(1899, 12, 30)
+# Excel compte les jours depuis le 30 décembre 1899, et depuis 1904 dans des classeurs nés sur Mac.
+_EXCEL_START, _MAC_START = date(1899, 12, 30), date(1904, 1, 1)
 _DATE_FORMATS = frozenset((*range(14, 18), 22))
 _DATE_LETTERS = re.compile(r"[dy]", re.IGNORECASE)
 _NOT_A_FORMAT = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
+# Excel n'en écrit pas de plus long, et le lire prendrait des minutes.
+_LONGEST_FORMAT = 255
 
 
 def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
@@ -81,7 +97,8 @@ def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
     Args:
         path: Fichier choisi par la personne.
         today: Pour un relevé de compte, la date du jour : les colonnes d'un PDF sont retrouvées, et
-            ses dates sans année reçoivent la leur. Sans elle, une ligne d'un PDF est un seul texte.
+            ses dates sans année reçoivent la leur ; le nom de chaque feuille d'un classeur est
+            écrit au-dessus d'elle. Sans elle, une ligne d'un PDF est un seul texte.
 
     Raises:
         TableFileError: Il est trop gros, trop long, protégé, abîmé ou d'une autre sorte.
@@ -100,7 +117,7 @@ def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
             is_locked = suffix == ".xlsx"
             raise TableFileError(FileProblem.PROTECTED if is_locked else FileProblem.UNSUPPORTED)
         if suffix == ".xlsx" or data.startswith(_WORKBOOK):
-            return _read_workbook(path)
+            return _read_workbook(path, with_names=today is not None)
         return _read_text(data)
     except OSError as error:
         raise TableFileError(FileProblem.UNREADABLE) from error
@@ -108,23 +125,58 @@ def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
 
 def _read_text(data: bytes) -> list[list[Cell]]:
     """Lit un CSV, quel que soit son séparateur."""
-    text = _decode(data)
-    tables = []
-    for delimiter in _DELIMITERS:
-        try:
-            # Un libellé entre guillemets peut tenir sur plusieurs lignes : le fichier est donné
-            # entier, sinon ses mots seraient collés.
-            lines = io.StringIO(text, newline="")
-            rows = _all_rows(csv.reader(lines, delimiter=delimiter))
-        except csv.Error:
-            continue
-        widths = Counter(len(row) for row in rows if len(row) > 1)
-        width, count = max(widths.items(), key=lambda item: item[0] * item[1], default=(0, 0))
-        tables.append((width * count, rows))
-    if not tables:
-        raise TableFileError(FileProblem.UNREADABLE)
-    best = max(tables, key=lambda table: table[0])[1]
-    return [list(row) for row in best]
+    # Un saut de page sépare deux lignes, lui aussi.
+    text = _decode(data).replace("\f", "\n")
+    tables = [_split(text, delimiter) for delimiter in _DELIMITERS]
+    return [list(row) for row in max(tables, key=_likeness)]
+
+
+def _split(text: str, delimiter: str) -> list[list[str]]:
+    """Lignes et cellules d'un texte, avec ce séparateur."""
+    if text.count(delimiter) > _MOST_CELLS:
+        raise TableFileError(FileProblem.TOO_LONG)
+    # Un libellé entre guillemets peut tenir sur plusieurs lignes : le texte est donné entier, sinon
+    # ses mots seraient collés.
+    try:
+        rows = _cut(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+    except csv.Error:
+        rows = []
+    holds_lines = any("\n" in cell and delimiter in cell for row in rows for cell in row)
+    if (rows and not holds_lines) or _are_quotes_closed(text, delimiter):
+        return rows
+    # Un guillemet jamais refermé avale les lignes du dessous, jusqu'au guillemet suivant.
+    lines = io.StringIO(text, newline="")
+    unquoted = _cut(csv.reader(lines, delimiter=delimiter, quoting=csv.QUOTE_NONE))
+    return max(rows, [[cell.strip('"') for cell in row] for row in unquoted], key=_likeness)
+
+
+def _cut(rows: Iterable[list[str]]) -> list[list[str]]:
+    return _all_rows(row[:_MOST_COLUMNS] for row in rows)
+
+
+def _are_quotes_closed(text: str, delimiter: str) -> bool:
+    try:
+        for _ in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True):
+            pass
+    except csv.Error:
+        return False
+    return True
+
+
+def _likeness(rows: Sequence[Sequence[str]]) -> tuple[int, int]:
+    """De quoi choisir un séparateur : les lignes où un jour a sa propre cellule, puis la taille.
+
+    Des libellés pleins de virgules feraient de « , » le séparateur d'un fichier qui n'en a pas.
+    """
+    wide = [row for row in rows if len(row) > 1]
+    days = sum(any(map(_is_a_day, row)) for row in wide[:_ROWS_SEEN])
+    widths = Counter(map(len, wide))
+    return days, max((width * count for width, count in widths.items()), default=0)
+
+
+def _is_a_day(cell: str) -> bool:
+    is_alone = len(cell) <= _LONGEST_DAY and not _OTHER_CELLS.search(cell)
+    return is_alone and Habits().day(cell) is not None
 
 
 def _all_rows(rows: Iterable[list[_AnyCell]]) -> list[list[_AnyCell]]:
@@ -167,84 +219,132 @@ def _read_pdf(path: Path, today: date | None) -> list[list[Cell]]:
     return [[line] for page in pages for line in page.splitlines() if line.strip()]
 
 
-def _read_workbook(path: Path) -> list[list[Cell]]:
+def _read_workbook(path: Path, with_names: bool) -> list[list[Cell]]:
     """Lit toutes les feuilles d'un classeur Excel, l'une après l'autre."""
     try:
-        with zipfile.ZipFile(path) as book:
-            names = book.namelist()
-            texts = _shared_texts(book) if "xl/sharedStrings.xml" in names else []
-            dates = _date_styles(book) if "xl/styles.xml" in names else frozenset()
-            sheets = sorted(name for name in names if name.startswith("xl/worksheets/sheet"))
-            found = chain.from_iterable(_elements(book, name, "row") for name in sheets)
-            return _all_rows(_sheet_rows(found, texts, dates))
-    except (zipfile.BadZipFile, zlib.error, ElementTree.ParseError, ValueError, KeyError) as error:
+        with zipfile.ZipFile(path) as archive:
+            return _all_rows(_Workbook(archive).rows(with_names))
+    except (
+        *(zipfile.BadZipFile, zlib.error, EOFError),
+        *(ElementTree.ParseError, ValueError, KeyError),
+    ) as error:
         raise TableFileError(FileProblem.UNREADABLE) from error
     except RuntimeError as error:  # Un classeur protégé par un mot de passe.
         raise TableFileError(FileProblem.PROTECTED) from error
 
 
-def _elements(book: zipfile.ZipFile, name: str, tag: str) -> Iterator[ElementTree.Element]:
-    """Éléments de cette sorte, l'un après l'autre : chacun est oublié avant le suivant."""
-    parts = 0
-    # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
-    content = io.StringIO(_safe_xml(book, name))
-    for _, element in ElementTree.iterparse(content):  # noqa: S314  # nosec B314
-        parts += 1
-        if parts > _MOST_PARTS_OF_A_ROW:
-            raise ValueError("une seule ligne trop longue")
-        if element.tag == f"{_MAIN}{tag}":
-            yield element
-            element.clear()
-            parts = 0
+class _Workbook:
+    """Un classeur Excel ouvert, dont rien n'est cru sur parole."""
 
+    def __init__(self, archive: zipfile.ZipFile) -> None:
+        self._archive, self._names = archive, set(archive.namelist())
+        self._room, self._count = _LARGEST_BOOK, 0
+        self._texts = self._shared_texts()
+        self._dates = self._date_styles()
+        self._start, self._sheets = self._describe()
 
-def _safe_xml(book: zipfile.ZipFile, name: str) -> str:
-    """Une partie du classeur, sans rien de caché.
+    def rows(self, with_names: bool) -> Iterator[list[Cell]]:
+        """Lignes de toutes les feuilles, dans l'ordre où la personne les voit.
 
-    Raises:
-        TableFileError: Elle est trop grosse.
-        ValueError: Elle contient des définitions, ou n'est pas en UTF-8.
-    """
-    if book.getinfo(name).file_size > _LARGEST_SHEET:
-        raise TableFileError(FileProblem.TOO_BIG)
-    # Excel écrit en UTF-8. L'UTF-16, que le lecteur XML devinerait seul, cacherait ce qui suit : il
-    # se trahit par ses caractères nuls.
-    content = book.read(name).decode("utf-8-sig")
-    if any(sign in content for sign in ("\0", "<!DOCTYPE", "<!ENTITY")):
-        raise ValueError("définitions refusées")
-    return content
+        Args:
+            with_names: Vrai pour écrire le nom de chacune au-dessus d'elle.
+        """
+        for name, file in self._sheets:
+            if name and with_names:
+                yield [name]
+            for row in self._elements(file, f"{_MAIN}row"):
+                yield self._cells(row)
 
+    def _describe(self) -> tuple[date, list[tuple[str, str]]]:
+        """Premier jour compté par ce classeur, puis nom et fichier de ses feuilles visibles."""
+        files = sorted(name for name in self._names if name.startswith(f"{_SHEETS}sheet"))
+        unnamed = [("", file) for file in files]
+        if not {_BOOK, _LINKS} <= self._names:
+            return _EXCEL_START, unnamed
+        # Leur place est dite depuis « xl/ », ou depuis la racine.
+        places = {
+            link.get("Id"): normpath(join("/xl", link.get("Target", "")))[1:]
+            for link in self._elements(_LINKS, _LINKED)
+        }
+        book = next(self._elements(_BOOK, f"{_MAIN}workbook"), ElementTree.Element(""))
+        properties = book.find(f"{_MAIN}workbookPr")
+        is_from_a_mac = properties is not None and properties.get("date1904") in ("1", "true")
+        sheets = [
+            (sheet.get("name", ""), places.get(sheet.get(_LINK), ""))
+            for sheet in book.iter(f"{_MAIN}sheet")
+            if sheet.get("state", "visible") == "visible"
+        ]
+        # Un onglet peut n'être qu'un graphique.
+        found = [(name, file) for name, file in sheets if file.startswith(_SHEETS)]
+        return _MAC_START if is_from_a_mac else _EXCEL_START, found or unnamed
 
-def _shared_texts(book: zipfile.ZipFile) -> list[str]:
-    return [
-        "".join(part.text or "" for part in item.iter(f"{_MAIN}t"))
-        for item in _elements(book, "xl/sharedStrings.xml", "si")
-    ]
+    def _elements(self, name: str, tag: str) -> Iterator[ElementTree.Element]:
+        """Éléments de cette sorte, l'un après l'autre : chacun est oublié avant le suivant."""
+        parts = count = 0
+        # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
+        content = io.StringIO(self._safe_xml(name))
+        for _, element in ElementTree.iterparse(content):  # noqa: S314  # nosec B314
+            parts += 1
+            if parts > _MOST_PARTS_OF_A_ROW:
+                raise ValueError("une seule ligne trop longue")
+            if element.tag == tag:
+                count += 1
+                if count > _MOST_CELLS:
+                    raise TableFileError(FileProblem.TOO_LONG)
+                yield element
+                element.clear()
+                parts = 0
 
+    def _safe_xml(self, name: str) -> str:
+        """Une partie du classeur, sans rien de caché.
 
-def _date_styles(book: zipfile.ZipFile) -> frozenset[int]:
-    """Numéros des styles qui affichent une date."""
-    custom = {
-        int(known.get("numFmtId", "0"))
-        for known in _elements(book, "xl/styles.xml", "numFmt")
-        if _DATE_LETTERS.search(_NOT_A_FORMAT.sub("", known.get("formatCode", "")))
-    }
-    formats = next(_elements(book, "xl/styles.xml", "cellXfs"), ())
-    return frozenset(
-        index
-        for index, style in enumerate(formats)
-        if int(style.get("numFmtId", "0")) in _DATE_FORMATS | custom
-    )
+        Raises:
+            TableFileError: Le classeur est trop gros.
+            ValueError: Elle contient des définitions, n'est pas en UTF-8, ou est rangée autrement
+                que par Excel.
+        """
+        entry = self._archive.getinfo(name)
+        if entry.compress_type not in _COMPRESSIONS:
+            raise ValueError("rangement inconnu")
+        # La taille annoncée peut mentir : c'est la lecture qui est bornée.
+        with self._archive.open(entry) as part:
+            data = part.read(self._room + 1)
+        self._room -= len(data)
+        if self._room < 0:
+            raise TableFileError(FileProblem.TOO_BIG)
+        # Excel écrit en UTF-8. L'UTF-16, que le lecteur XML devinerait seul, cacherait ce qui
+        # suit : il se trahit par ses caractères nuls.
+        content = data.decode("utf-8-sig")
+        if any(sign in content for sign in ("\0", "<!DOCTYPE", "<!ENTITY")):
+            raise ValueError("définitions refusées")
+        return content
 
+    def _shared_texts(self) -> list[str]:
+        """Les textes que les cellules citent par leur numéro."""
+        items = self._elements(_TEXTS, f"{_MAIN}si") if _TEXTS in self._names else ()
+        return list(map(_text_of, items))
 
-def _sheet_rows(
-    rows: Iterable[ElementTree.Element], texts: Sequence[str], dates: frozenset[int]
-) -> Iterator[list[Cell]]:
-    count = 0
-    for row in rows:
+    def _date_styles(self) -> frozenset[int]:
+        """Numéros des styles qui affichent une date."""
+        if _STYLES not in self._names:
+            return frozenset()
+        custom = {
+            int(known.get("numFmtId", "0"))
+            for known in self._elements(_STYLES, f"{_MAIN}numFmt")
+            if _shows_a_date(known.get("formatCode", ""))
+        }
+        formats = next(self._elements(_STYLES, f"{_MAIN}cellXfs"), ())
+        return frozenset(
+            index
+            for index, style in enumerate(formats)
+            if int(style.get("numFmtId", "0")) in _DATE_FORMATS | custom
+        )
+
+    def _cells(self, row: ElementTree.Element) -> list[Cell]:
+        """Cellules d'une ligne."""
         cells: list[Cell] = []
-        count += len(row)
-        if count > _MOST_CELLS:
+        self._count += len(row)
+        if self._count > _MOST_CELLS:
             raise TableFileError(FileProblem.TOO_LONG)
         for cell in row.iter(f"{_MAIN}c"):
             # Excel n'écrit pas les cellules vides : leur place vient de la référence.
@@ -252,8 +352,33 @@ def _sheet_rows(
             if index >= _MOST_COLUMNS:
                 break
             cells.extend("" for _ in range(index - len(cells)))
-            cells.append(_cell(cell, texts, dates))
-        yield cells
+            cells.append(self._cell(cell))
+        return cells
+
+    def _cell(self, cell: ElementTree.Element) -> Cell:
+        kind = cell.get("t", "n")
+        if kind == "inlineStr":
+            return "".join(map(_text_of, cell.iter(f"{_MAIN}is")))
+        value = cell.findtext(f"{_MAIN}v") or ""
+        if kind == "s":
+            return self._texts[int(value)] if value and 0 <= int(value) < len(self._texts) else ""
+        if kind != "n" or not value:
+            return value
+        number = float(value)
+        if int(cell.get("s", "0")) in self._dates and 0 < number < 100_000:
+            return self._start + timedelta(days=int(number))
+        return number
+
+
+def _text_of(item: ElementTree.Element) -> str:
+    """Texte d'une cellule, sans la prononciation qu'un Excel japonais range à côté."""
+    parts = (*item.findall(f"{_MAIN}t"), *item.findall(f"{_MAIN}r/{_MAIN}t"))
+    return "".join(part.text or "" for part in parts)[:_LONGEST_TEXT]
+
+
+def _shows_a_date(written: str) -> bool:
+    is_a_format = len(written) <= _LONGEST_FORMAT
+    return is_a_format and _DATE_LETTERS.search(_NOT_A_FORMAT.sub("", written)) is not None
 
 
 def _column(reference: str, following: int) -> int:
@@ -264,18 +389,3 @@ def _column(reference: str, following: int) -> int:
     for letter in found[1]:
         index = index * 26 + ord(letter) - ord("A") + 1
     return max(index - 1, following)
-
-
-def _cell(cell: ElementTree.Element, texts: Sequence[str], dates: frozenset[int]) -> Cell:
-    kind = cell.get("t", "n")
-    if kind == "inlineStr":
-        return "".join(part.text or "" for part in cell.iter(f"{_MAIN}t"))
-    value = cell.findtext(f"{_MAIN}v") or ""
-    if kind == "s":
-        return texts[int(value)] if value and int(value) < len(texts) else ""
-    if kind != "n" or not value:
-        return value
-    number = float(value)
-    if int(cell.get("s", "0")) in dates and 0 < number < 100_000:
-        return _EXCEL_START + timedelta(days=int(number))
-    return number
