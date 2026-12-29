@@ -15,33 +15,40 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "Iris ouvre tes comptes…": "Iris is opening your accounts…",
     "Iris n'arrive pas à ouvrir tes comptes": "Iris can't open your accounts",
-    "Rien n'est effacé. Tes comptes sont chiffrés, et leur clé est rangée dans le coffre à mots de "
-    "passe de ce PC, qui ne répond pas. Redémarre ton ordinateur, puis rouvre Iris.": (
-        "Nothing is erased. Your accounts are encrypted, and their key is kept in this PC's "
-        "password vault, which isn't answering. Restart your computer, then open Iris again."
+    "Rien n'est effacé. Soit ton PC ne donne pas la clé qui ouvre tes comptes, soit leur fichier "
+    "est abîmé, soit il vient d'un Iris plus récent. Redémarre ton PC, puis rouvre Iris. Si rien "
+    "ne change, mets Iris à jour. En dernier recours, tu peux repartir de zéro.": (
+        "Nothing is erased. Either your PC won't give the key that opens your accounts, or their "
+        "file is damaged, or it comes from a newer Iris. Restart your PC, then open Iris again. If "
+        "nothing changes, update Iris. As a last resort, you can start from scratch."
     ),
     "Repartir de zéro": "Start from scratch",
     "Repartir de zéro ?": "Start from scratch?",
-    "L'ancien fichier sera mis de côté, pas effacé. Mais sans sa clé, il restera sans doute "
-    "illisible : il faudra importer tes relevés à nouveau.": (
-        "The old file will be set aside, not erased. But without its key, it will probably stay "
-        "unreadable: you'll have to import your statements again."
+    "L'ancien fichier sera mis de côté, pas effacé. Mais Iris ne saura sans doute plus le lire : "
+    "il faudra importer tes relevés à nouveau.": (
+        "The old file will be set aside, not erased. But Iris probably won't be able to read it "
+        "any more: you'll have to import your statements again."
     ),
     "Vois où part ton argent": "See where your money goes",
     "Iris range tes dépenses par catégorie, suit ton budget, et t'annonce ce qui est à payer "
     "bientôt. Il lui faut seulement le relevé de ton compte.": (
-        "Iris sorts your spending by category, follows your budget, and tells you what is due "
-        "soon. All it needs is your account statement."
+        "Iris sorts your spending by category, tracks your budget, and tells you what is due "
+        "soon. All it needs is your bank statement."
     ),
-    "Sur le site de ta banque, ouvre ton compte, puis télécharge la liste de tes opérations, en "
-    "CSV ou en Excel de préférence, sinon en PDF.": (
-        "On your bank's website, open your account, then download the list of your transactions, "
-        "preferably as CSV or Excel, otherwise as PDF."
+    "Sur le site de ta banque, ouvre ton compte et cherche « Télécharger » ou « Exporter ». Prends "
+    "un fichier tableau (Excel ou CSV) si elle en propose un, sinon un PDF.": (
+        "On your bank's website, open your account and look for “Download” or “Export”. Take a "
+        "spreadsheet file (Excel or CSV) if there is one, otherwise a PDF."
     ),
-    "Tout reste sur ton PC, chiffré. Iris ne te demande jamais l'accès à ta banque.": (
-        "Everything stays on your PC, encrypted. Iris never asks for access to your bank."
+    "Tout reste sur ton PC, dans un fichier que seul Iris peut lire. Iris ne te demande jamais "
+    "l'accès à ta banque.": (
+        "Everything stays on your PC, in a file only Iris can read. Iris never asks for access to "
+        "your bank."
     ),
-    "Tout reste sur ton PC, chiffré.": "Everything stays on your PC, encrypted.",
+    "Ce qu'Iris garde reste sur ce PC, dans un fichier que lui seul peut lire, et n'est envoyé à "
+    "personne.": (
+        "What Iris keeps stays on this PC, in a file only Iris can read, and isn't sent to anyone."
+    ),
     "Aucune opération pour l'instant": "No transactions yet",
     "Importe un relevé de ta banque pour voir où part ton argent.": (
         "Import a statement from your bank to see where your money goes."
@@ -171,8 +178,12 @@ FINANCE_TEXTS: dict[str, str] = {
     "Seulement celle-ci": "Only this one",
     "Effacer {name}": "Erase {name}",
     "Effacer cette opération ?": "Erase this transaction?",
-    "{label}, {amount}. Elle disparaîtra d'Iris. Rien ne change dans ta banque.": (
-        "{label}, {amount}. It will disappear from Iris. Nothing changes at your bank."
+    "{label}, {amount}. Iris ne la montrera plus, et ne la reprendra pas d'un prochain relevé. "
+    "Pour la reconnaître, il la garde sur ce PC, dans un fichier que lui seul peut lire. Rien ne "
+    "change dans ta banque.": (
+        "{label}, {amount}. Iris won't show it any more, and won't take it from a future "
+        "statement. To recognise it, Iris keeps it on this PC, in a file only Iris can read. "
+        "Nothing changes at your bank."
     ),
     # Budget.
     "Budget de chaque mois": "Monthly budget",
@@ -277,12 +288,18 @@ FINANCE_TEXTS: dict[str, str] = {
     "Nom du compte": "Account name",
     "Donne un nom à ce compte.": "Give this account a name.",
     "Effacer ce compte ?": "Erase this account?",
-    "Iris effacera « {name} » et toutes ses opérations. Rien ne change dans ta banque.": (
-        "Iris will erase “{name}” and all its transactions. Nothing changes at your bank."
+    "Iris effacera « {name} » et toutes ses opérations.": (
+        "Iris will erase “{name}” and all its transactions."
     ),
-    "Tes comptes sont chiffrés sur ce PC, et ne le quittent jamais.": (
-        "Your accounts are encrypted on this PC, and never leave it."
+    "Si tu as viré de l'argent entre ce compte et un autre, l'autre moitié du virement pourra "
+    "compter comme une dépense ou une rentrée d'argent.": (
+        "If you moved money between this account and another one, the other half of the transfer "
+        "may then count as spending or as money received."
     ),
+    "Il ne le lira plus dans ta banque, sauf si tu choisis « Renouveler ».": (
+        "It won't read it from your bank any more, unless you choose “Renew”."
+    ),
+    "Rien ne change dans ta banque.": "Nothing changes at your bank.",
     "Tout effacer": "Erase everything",
     "Tout effacer ?": "Erase everything?",
     "Iris effacera pour de bon tes comptes, tes opérations, ton budget et tes échéances. Tu ne "

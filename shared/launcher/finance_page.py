@@ -47,6 +47,11 @@ ROWS_SHOWN = 50
 UNANSWERED = "?"
 # Nom d'un compte ou d'une échéance.
 LONGEST_NAME = 60
+# Vrai aussi quand une banque est connectée : ses réponses, elles, passent par un service.
+KEPT_HERE = (
+    "Ce qu'Iris garde reste sur ce PC, dans un fichier que lui seul peut lire, et n'est envoyé à "
+    "personne."
+)
 _BUTTON_GAP_PX = 8
 _FIELD_PX = 37
 _CATEGORY_PX = 184

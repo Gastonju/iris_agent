@@ -29,6 +29,7 @@ from tests._finance_screen import button_texts, click, named, open_screen, settl
 from tests._portfolio import pick, shown_button, shown_text
 
 _WELCOME = "Vois où part ton argent"
+_LOCKED = "Iris n'arrive pas à ouvrir tes comptes"
 _BAKERY = "Catégorie de CARTE 11/11 BOULANGERIE DU PORT"
 _NEXT_BAKERY = "Catégorie de CARTE 13/12 BOULANGERIE DU PORT"
 
@@ -138,6 +139,18 @@ def _chosen(person: Person, name: str) -> str:
     return named(person.screen, QPushButton, name).text().removesuffix("  ▾")
 
 
+def test_an_erased_transaction_does_not_come_back(person: Person) -> None:
+    person.saves(FIRST_FILE)
+    person.clicks("Opérations")
+    click(named(person.screen, QPushButton, "Effacer CARTE 11/11 BOULANGERIE DU PORT"))
+    assert "ne la reprendra pas d'un prochain relevé" in person.questions[0]
+    assert "BOULANGERIE" not in person.sees
+    person.imports("releve.csv", FIRST_FILE.encode())
+    assert "2 opérations déjà enregistrées" in person.sees
+    assert "Tu as déjà écarté cette opération." in person.sees
+    assert "Aucune opération à enregistrer." in person.sees
+
+
 @pytest.mark.parametrize("budgets", [{}, {"Transport": "80"}])
 @pytest.mark.parametrize("elsewhere", ["Importer un relevé", "Les classer →", "Comptes"])
 def test_the_first_click_after_a_budget_is_never_lost(
@@ -183,6 +196,21 @@ def test_everything_can_be_erased_after_the_last_account(person: Person) -> None
     assert not list((person.desk.folder / "finance").iterdir()) and not person.desk.vault.secrets
 
 
+def test_erasing_an_account_changes_its_transfers(person: Person) -> None:
+    person.open(
+        ledger(
+            operation(date(2026, 12, 5), "VIR CAMILLE DUNAND", "-300.00"),
+            operation(date(2026, 12, 5), "VIR CAMILLE DUNAND", "300.00", "savings"),
+        )
+    )
+    assert "Dépensé\n0,00 €" in person.sees
+    person.clicks("Comptes")
+    click(named(person.screen, QPushButton, "Effacer : Livret"))
+    assert "l'autre moitié du virement" in person.questions[0]
+    person.clicks("Vue d'ensemble")
+    assert "Dépensé\n300,00 €" in person.sees
+
+
 def test_the_module_forgets_when_it_pauses_and_finds_everything_again(person: Person) -> None:
     person.saves(FIRST_FILE)
     before = person.sees
@@ -196,6 +224,34 @@ def test_the_module_forgets_when_it_pauses_and_finds_everything_again(person: Pe
     assert person.sees == before.replace(
         "3 opérations ajoutées\nTu peux les retirer tant qu'Iris reste ouvert.\n", ""
     )
+
+
+@pytest.mark.parametrize("cause", ["coffre muet", "fichier abîmé", "Iris plus récent"])
+def test_accounts_that_do_not_open_are_kept_aside(person: Person, cause: str) -> None:
+    person.saves(FIRST_FILE)
+    path = person.desk.folder / "finance" / "mes-comptes.bin"
+    if cause == "coffre muet":
+        person.desk.vault.is_answering = False
+    elif cause == "fichier abîmé":
+        path.write_bytes(path.read_bytes()[:-1] + b"?")
+    else:
+        path.write_bytes(path.read_bytes().replace(b"BUDGET-1", b"BUDGET-2"))
+    before = path.read_bytes()
+    person.open()
+    said = person.sees
+    assert _LOCKED in said and "Rien n'est effacé." in said
+    for reason in ("ton PC ne donne pas la clé", "abîmé", "un Iris plus récent"):
+        assert reason in said, reason
+    person.clicks("Repartir de zéro")
+    assert "mis de côté, pas effacé" in person.questions[0]
+    assert _WELCOME in person.sees
+    (aside,) = (person.desk.folder / "finance").iterdir()
+    assert aside.read_bytes() == before
+    # « Tout effacer » enlève aussi cette copie.
+    person.desk.vault.is_answering = True
+    person.clicks("Comptes")
+    person.clicks("Tout effacer")
+    assert not aside.exists()
 
 
 def test_an_old_excel_file_says_what_to_do(person: Person) -> None:

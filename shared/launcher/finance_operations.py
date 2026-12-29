@@ -293,7 +293,11 @@ class OperationsPage(FinancePage):
             self._list.rebuild()
 
     def _remove(self, line: BankLine) -> None:
-        question = tr("{label}, {amount}. Elle disparaîtra d'Iris. Rien ne change dans ta banque.")
+        question = tr(
+            "{label}, {amount}. Iris ne la montrera plus, et ne la reprendra pas d'un prochain "
+            "relevé. Pour la reconnaître, il la garde sur ce PC, dans un fichier que lui seul peut "
+            "lire. Rien ne change dans ta banque."
+        )
         is_agreed = confirm(
             self,
             tr("Effacer cette opération ?"),

@@ -68,8 +68,10 @@ from tests._finance_screen import (
     DOLLARS,
     NOVEMBER,
     OCTOBER,
+    FakeConnection,
     FakeFinance,
     button_texts,
+    connected,
     found,
     full_year,
     line,
@@ -175,6 +177,7 @@ class TestStates:
         assert "Rien n'est effacé." in said and "1 018,00 €" not in said and not _tabs(screen)
         _press(shown_button(screen, "Repartir de zéro"))
         assert questions.titles == ["Repartir de zéro ?"] and finance.asked == []
+        assert "importer tes relevés à nouveau" in questions.texts[0]
         questions.answer, finance.refuses = True, True
         _press(shown_button(screen, "Repartir de zéro"))
         assert REFUSED in shown_text(screen)
@@ -188,8 +191,9 @@ class TestStates:
         said = shown_text(screen)
         for text in (
             "Vois où part ton argent",
-            "ouvre ton compte, puis télécharge la liste de tes opérations",
-            "Tout reste sur ton PC, chiffré.",
+            "cherche « Télécharger » ou « Exporter »",
+            "Tout reste sur ton PC, dans un fichier que seul Iris peut lire.",
+            "Iris ne te demande jamais l'accès à ta banque.",
         ):
             assert text in said, text
         # Un seul bouton pour importer : celui de l'accueil.
@@ -832,6 +836,8 @@ class TestOperations:
         _press(named(screen, QPushButton, "Effacer QUINCAILLERIE BONVIS"))
         assert questions.titles == ["Effacer cette opération ?"] and finance.asked == []
         assert _plain(questions.texts[0]).startswith("QUINCAILLERIE BONVIS, −60,00 €.")
+        # Elle n'est pas vraiment effacée : sans elle, le prochain relevé la redonnerait.
+        assert "Pour la reconnaître, il la garde sur ce PC" in questions.texts[0]
         questions.answer = True
         _press(named(screen, QPushButton, "Effacer QUINCAILLERIE BONVIS"))
         assert finance.asked == [("remove_operation", "2026-12-20-QUINCAILLERIE BONVIS--60.00")]
@@ -1408,6 +1414,22 @@ class TestAccounts:
         _press(button)
         assert finance.asked == [("remove_account", "savings")]
         assert "Livret" not in shown_text(screen)
+
+    @pytest.mark.parametrize("is_alone", [True, False])
+    @pytest.mark.parametrize("is_linked", [True, False])
+    def test_erasing_an_account_says_what_it_changes(
+        self, is_alone: bool, is_linked: bool, questions: Questions
+    ) -> None:
+        account = replace(MAIN, bank_id="iban" if is_linked else "")
+        finance = two_months(accounts=(account,) if is_alone else (account, SAVINGS))
+        FakeConnection(finance, connected())
+        _press(named(open_screen(finance, "Comptes"), QPushButton, "Effacer : Compte courant"))
+        assert ("l'autre moitié du virement" in questions.texts[0]) is not is_alone
+        assert ("« Renouveler »" in questions.texts[0]) is is_linked
+        # Sans banque connectée, il n'y a rien à renouveler.
+        finance.connection = None
+        _press(named(open_screen(finance, "Comptes"), QPushButton, "Effacer : Compte courant"))
+        assert "Renouveler" not in questions.texts[1]
 
     def test_erasing_everything_asks_first(self, questions: Questions) -> None:
         finance = two_months()

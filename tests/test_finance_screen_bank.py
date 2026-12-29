@@ -120,7 +120,7 @@ class TestBeforeConnecting:
         finance = _new_person()
         FakeConnection(finance)
         said = shown_text(open_screen(finance))
-        assert "Tout reste sur ton PC, chiffré." in said and _KEYLESS not in said
+        assert "Ce qu'Iris garde reste sur ce PC" in said and _KEYLESS not in said
         assert "Importer un relevé" in button_texts(open_screen(finance))
 
     @pytest.mark.parametrize("is_new", [True, False], ids=["accueil", "comptes"])

@@ -15,6 +15,7 @@ from shared.launcher.finance_connection import build_bank_card
 from shared.launcher.finance_controls import AccountItem, FinanceControls
 from shared.launcher.finance_draft import NO_NAME
 from shared.launcher.finance_page import (
+    KEPT_HERE,
     LONGEST_NAME,
     FinanceForm,
     FinancePage,
@@ -102,25 +103,33 @@ class AccountsPage(FinancePage):
         self._open_form(_NameForm(self._theme, self._finance, account))
 
     def _remove(self, account: AccountItem) -> None:
-        question = tr(
-            "Iris effacera « {name} » et toutes ses opérations. Rien ne change dans ta banque."
-        )
-        is_agreed = confirm(
-            self,
-            tr("Effacer ce compte ?"),
-            question.format(name=breakable(account.name)),
-            tr("Effacer"),
-            is_final=True,
-        )
-        if is_agreed:
+        erased = tr("Iris effacera « {name} » et toutes ses opérations.")
+        effects = [erased.format(name=breakable(account.name))]
+        if len(self._finance.accounts) > 1:
+            effects.append(
+                tr(
+                    "Si tu as viré de l'argent entre ce compte et un autre, l'autre moitié du "
+                    "virement pourra compter comme une dépense ou une rentrée d'argent."
+                )
+            )
+        if account.bank_id and self._has_banks():
+            effects.append(
+                tr("Il ne le lira plus dans ta banque, sauf si tu choisis « Renouveler ».")
+            )
+        effects.append(tr("Rien ne change dans ta banque."))
+        title, question = tr("Effacer ce compte ?"), " ".join(effects)
+        if confirm(self, title, question, tr("Effacer"), is_final=True):
             self._change(lambda: self._finance.remove_account(account.key))
+
+    def _has_banks(self) -> bool:
+        connection = self._finance.connection
+        return connection is not None and bool(connection.links)
 
     def _erase(self) -> QWidget:
         theme = self._theme
         erase = make_button(tr("Tout effacer"), bg=theme.bg_card, fg=theme.red, border=theme.red)
         erase.clicked.connect(self._erase_all)
-        note = tr("Tes comptes sont chiffrés sur ce PC, et ne le quittent jamais.")
-        card, layout = make_chart_card(theme, tr("Tes données"), note=note)
+        card, layout = make_chart_card(theme, tr("Tes données"), note=tr(KEPT_HERE))
         layout.addWidget(erase, 0, Qt.AlignmentFlag.AlignLeft)
         return card
 
@@ -129,7 +138,7 @@ class AccountsPage(FinancePage):
             "Iris effacera pour de bon tes comptes, tes opérations, ton budget et tes échéances. "
             "Tu ne pourras pas revenir en arrière. Rien ne change dans ta banque."
         )
-        if self._finance.connection is not None and self._finance.connection.links:
+        if self._has_banks():
             question = f"{question} {tr('Tes banques seront aussi déconnectées.')}"
         is_agreed = confirm(self, tr("Tout effacer ?"), question, tr("Tout effacer"), is_final=True)
         if is_agreed and self._change(self._finance.erase_all):
