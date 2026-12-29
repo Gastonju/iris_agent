@@ -59,9 +59,12 @@ _WHEN = "|".join(
 # Une date avec son année entière ou son heure, deux heures : jamais un bout de numéro.
 _SURE = re.compile(rf"(?<![0-9])(?<![0-9][./:-])(?:{_WHEN})(?![./:-]?[0-9])", re.IGNORECASE)
 _AN_HOUR = re.compile(rf"(?<![0-9:]){_HOUR}:{_MINUTE}(?![0-9:])")
-# « 20 h 30 (06 12… » : ses minutes ne commencent pas le numéro.
+# « 20 h 30 (06 12… » : ses minutes ne commencent pas le numéro. Celles de « 20 h 06 02 34 56 78 »,
+# si : il est entier, et aucune autre paire de chiffres ne le suit.
 _SPACED_HOUR = re.compile(
-    rf"(?<![0-9]){_HOUR}(?: h ?| ?h ){_MINUTE}(?=[ .:/,\n-]{{1,4}}[+0])", re.IGNORECASE
+    rf"(?<![0-9]){_HOUR}(?: h ?| ?h )(?!{_FRENCH}(?![ ./:-]?[0-9]{{2}}(?![0-9])))"
+    rf"{_MINUTE}(?=[ .:/,\n-]{{1,4}}[+0])",
+    re.IGNORECASE,
 )
 _MOMENT = re.compile(rf"{_SHORT_DATE}(?:-{_SHORT_DATE})?|{_CLOCK}")
 # À côté d'un numéro. Seul, « 06/12 » peut en être le début.

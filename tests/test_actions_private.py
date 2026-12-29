@@ -238,6 +238,11 @@ def test_dates_and_hours_stay_readable(text: str) -> None:
         ("à 20 h 30 (06 12 34 56 78 sinon)", "à 20 h 30 (⟦1⟧ sinon)"),
         ("à 20 h 30 06 12 34 56 78", "à 20 h 30 ⟦1⟧"),
         ("à 20h 30. +33 6 12 34 56 78", "à 20h 30. ⟦1⟧"),
+        # Sauf si ce ne sont pas des minutes, mais le début du numéro.
+        ("à 20 h 06 02 34 56 78 pour deux", "à 20 h ⟦1⟧ pour deux"),
+        ("à 20h 06 02 34 56 78 4 personnes", "à 20h ⟦1⟧ 4 personnes"),
+        ("à 20 h 05 06 12 34 56 78", "à 20 h 05 ⟦1⟧"),
+        ("à 20 h 05 02 123 45 67", "à 20 h 05 ⟦1⟧"),
     ],
 )
 def test_only_the_number_is_hidden(text: str, hidden: str) -> None:
