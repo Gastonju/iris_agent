@@ -21,7 +21,7 @@ from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.entities.contract_study import ContractStudy
 from modules.portfolio.entities.currency import Currency, saved_currency
 from modules.portfolio.entities.economy import EconomyBook, Level, Zone
-from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
+from modules.portfolio.entities.idea import Doubt, Idea, IdeaBook, Region, Theme
 from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.trend import Caveat, Topic, TrendBook
 from modules.portfolio.entities.young_company import YoungBook
@@ -323,6 +323,20 @@ class Portfolio(QObject):
                 if (not themes or idea.theme in themes) and (not regions or idea.region in regions)
             ]
         )
+
+    @property
+    def bets(self) -> float | None:
+        """Paris vraiment différents que font les idées montrées, `None` si Iris l'ignore.
+
+        Le robot les compte pour sa propre liste. Un choix de la personne peut en montrer une autre,
+        comme un argument que cet Iris ne connaît pas encore.
+        """
+        if self.book is None:
+            return None
+        found, shown = self.book.ideas, self.ideas
+        hidden = [idea for idea in found if idea not in shown]
+        unknown = any(a.doubt is Doubt.NEEDS_UPDATE for idea in hidden for a in idea.arguments)
+        return None if unknown or shown != choose_ideas(found) else self.book.bets
 
     @property
     def regions(self) -> tuple[Region, ...]:

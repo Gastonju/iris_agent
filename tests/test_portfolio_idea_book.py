@@ -45,6 +45,7 @@ from tests._ideas import (
     FRENCH_DOCUMENT,
     LAST_DAY,
     MICROSOFT,
+    NEW_FIELDS,
     book,
     candidate,
     first_version,
@@ -100,6 +101,13 @@ class TestTracking:
             ("1", False),
             ("2", True),
         ]
+
+    def test_the_number_of_different_bets_goes_with_the_list_of_the_day(self) -> None:
+        heavy = quarters({"receivables": 90 * 1e6}, {"receivables": 40 * 1e6})
+        twins = [candidate(str(n), history=heavy) for n in range(3)]
+        first = _update(None, *twins)
+        assert first.bets == 1.0
+        assert _update(first, twins[0]).bets is None
 
     def test_same_company_is_not_counted_twice_in_a_year(self) -> None:
         first = _update(None, candidate())
@@ -290,7 +298,8 @@ class TestFile:
 
     def test_round_trip(self) -> None:
         uncertain = tracked("3", is_worst_case=True, is_stale=True)
-        full = book(tracked=(tracked(), tracked("2", next_growth=0.2, fund_gain=None), uncertain))
+        many = (tracked(), tracked("2", next_growth=0.2, fund_gain=None), uncertain)
+        full = book(tracked=many, bets=1.6)
         assert self._read(self._content(full), TODAY) == full
         found = _update(None, candidate())
         official = replace(found, ideas=(replace(found.ideas[0], accounts_source=FILING),))
@@ -338,11 +347,15 @@ class TestFile:
             self._read(content, TODAY)
 
     def test_an_edition_from_before_these_fields_is_read(self) -> None:
-        """Le fichier déjà en ligne n'a ni date d'arrêt, ni argent échangé."""
-        content = json.loads(json.dumps(write_books({Currency.EURO: book()})))
-        del content["stopped_on"], content["books"]["EUR"]["ideas"][0]["traded_a_day"]
+        """Le fichier déjà en ligne ne dit rien de l'année, de la date attendue, ni des paris."""
+        content = json.loads(json.dumps(write_books({Currency.EURO: book(bets=1.6)})))
+        old = content["books"]["EUR"]
+        del content["stopped_on"], old["bets"]
+        for name in NEW_FIELDS:
+            del old["ideas"][0][name]
         assert read_stop(content, TODAY) is None
-        assert read_books(content, TODAY)[Currency.EURO].ideas == (idea(traded_a_day=None),)
+        expected = book(ideas=(idea(**dict.fromkeys(NEW_FIELDS)),), bets=None)
+        assert read_books(content, TODAY) == {Currency.EURO: expected}
 
     @pytest.mark.parametrize("stopped_on", ["2027-01-01", "hier", 3, True])
     def test_a_wrong_stop_is_refused(self, stopped_on: object) -> None:
@@ -353,7 +366,8 @@ class TestFile:
     def test_first_version_keeps_every_idea(self) -> None:
         """Les idées publiées avant la recherche hors des États-Unis restent dans le bilan."""
         answered = tracked("2", next_period_end=LAST_DAY, next_growth=0.4)
-        now = book(tracked=(tracked(), answered), ideas=(idea(traded_a_day=None),))
+        before = idea(**dict.fromkeys(NEW_FIELDS))
+        now = book(tracked=(tracked(), answered), ideas=(before,))
         old = first_version(now)
         assert read_books(old, TODAY) == {Currency.EURO: now}
         assert now.ideas[0].region is Region.UNITED_STATES
@@ -381,6 +395,13 @@ class TestFile:
             ("guidance_raised", 1),
             ("isin", "US0378331006"),
             ("moves_with", "12"),
+            ("year_change", -1.0),
+            ("year_change", float("nan")),
+            ("year_change", "0.2"),
+            # Le jour du tri, puis le lendemain de la limite légale.
+            ("next_accounts_expected", "2026-12-26"),
+            ("next_accounts_expected", "2027-03-31"),
+            ("next_accounts_expected", "bientôt"),
         ],
     )
     def test_idea_that_must_not_be_shown(self, field: str, value: object) -> None:
@@ -403,6 +424,9 @@ class TestFile:
             ("prices_until", "2026-12-28"),
             ("steps", []),
             ("tracked", None),
+            ("bets", 0.9),
+            ("bets", 10.1),
+            ("bets", "1.6"),
         ],
     )
     def test_file_as_a_whole(self, field: str, value: object) -> None:

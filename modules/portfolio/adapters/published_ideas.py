@@ -17,10 +17,13 @@ from modules.portfolio.adapters.typed_json import plain, require, require_versio
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Idea, IdeaBook, Market, Region, TrackedIdea
 from modules.portfolio.entities.isin import is_valid_isin
+from modules.portfolio.use_cases.find_ideas import MOST_SHOWN
 from modules.portfolio.use_cases.identify_theme import identify_theme
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 2
+# Ce que les éditions précédentes ne disaient pas de chaque idée.
+_NEW_FIELDS = dict.fromkeys(("traded_a_day", "year_change", "next_accounts_expected"))
 # Documents officiels : ceux de la SEC, et ceux que publie l'État français.
 _OFFICIAL_PAGE = {
     Market.AMERICAN: re.compile(r"https://www\.sec\.gov/[\w./-]+"),
@@ -95,6 +98,7 @@ def read_books(content: Any, today: date) -> dict[Currency, IdeaBook]:
 
 def _check_book(book: IdeaBook, today: date) -> None:
     require(book.prices_until <= book.searched_on <= today, "date impossible")
+    require(book.bets is None or 1 <= book.bets <= MOST_SHOWN, "nombre de paris impossible")
     for idea in book.ideas:
         _check_idea(idea, book)
     for tracked in book.tracked:
@@ -102,8 +106,8 @@ def _check_book(book: IdeaBook, today: date) -> None:
 
 
 def _with_new_fields(book: Mapping[str, Any]) -> dict[str, Any]:
-    """Complète un bilan d'avant la mesure de l'argent échangé."""
-    return {**book, "ideas": [{"traded_a_day": None, **idea} for idea in book["ideas"]]}
+    """Complète un bilan d'une édition précédente : ce qu'elle ne dit pas est inconnu."""
+    return {"bets": None, **book, "ideas": [_NEW_FIELDS | idea for idea in book["ideas"]]}
 
 
 def _from_first_version(fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -115,16 +119,17 @@ def _from_first_version(fields: Mapping[str, Any]) -> dict[str, Any]:
             "region": Region.UNITED_STATES,
             "country": "",
             "theme": identify_theme(idea["sic"]),
-            "traded_a_day": None,
         }
         for idea in fields["ideas"]
     ]
-    return {
-        **fields,
-        "steps": {Market.AMERICAN: fields["steps"]},
-        "ideas": ideas,
-        "tracked": [_renamed(idea) for idea in fields["tracked"]],
-    }
+    return _with_new_fields(
+        {
+            **fields,
+            "steps": {Market.AMERICAN: fields["steps"]},
+            "ideas": ideas,
+            "tracked": [_renamed(idea) for idea in fields["tracked"]],
+        }
+    )
 
 
 def _renamed(idea: Mapping[str, Any]) -> dict[str, Any]:
@@ -148,6 +153,12 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
     require(is_valid_isin(idea.isin), "code de titre impossible")
     require(0 < idea.price <= idea.high and idea.revenue > 0, "montant impossible")
     require(idea.traded_a_day is None or idea.traded_a_day >= 0, "montant impossible")
+    require(idea.year_change is None or idea.year_change > -1, "montant impossible")
+    expected = idea.next_accounts_expected
+    require(
+        expected is None or book.searched_on < expected <= idea.next_accounts_by,
+        "dates dans le désordre",
+    )
     require(
         idea.period_end <= book.searched_on
         and idea.high_day <= idea.price_day <= book.prices_until,
