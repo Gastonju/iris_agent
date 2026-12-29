@@ -168,7 +168,7 @@ def make_figure_card(
     texts = QVBoxLayout()
     texts.setContentsMargins(16, 0, 12, 0)
     texts.setSpacing(3)
-    hint = _hint(theme, figure.info, soft) if figure.info else None
+    hint = make_hint(theme, figure.info, soft) if figure.info else None
     top = QHBoxLayout()
     top.setSpacing(6)
     # Les gros chiffres d'une rangée restent alignés, avec ou sans « i ».
@@ -224,7 +224,7 @@ def make_chart_card(
     top.setSpacing(10)
     middle = Qt.AlignmentFlag.AlignVCenter
     top.addWidget(make_paragraph(title, theme.slate_900, size=14, bold=True), 1, middle)
-    hint = _hint(theme, info, theme.slate_600) if info else None
+    hint = make_hint(theme, info, theme.slate_600) if info else None
     if hint is not None:
         top.addWidget(hint[0], 0, middle)
     if action is not None:
@@ -237,8 +237,14 @@ def make_chart_card(
     return card, layout
 
 
-def _hint(theme: Theme, info: str, color: str) -> tuple[QPushButton, QLabel]:
-    """Le « i », et l'explication qu'il ouvre."""
+def make_hint(theme: Theme, info: str, color: str) -> tuple[QPushButton, QLabel]:
+    """Le « i », et l'explication qu'il ouvre.
+
+    Args:
+        theme: Thème actif.
+        info: L'explication, déjà traduite.
+        color: Couleur des deux.
+    """
     button = QPushButton("i")
     button.setFixedSize(_INFO_PX, _INFO_PX)
     button.setCursor(Qt.CursorShape.PointingHandCursor)

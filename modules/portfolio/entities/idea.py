@@ -157,15 +157,12 @@ class Listing:
         isin: Son code international.
         prices: Ses cours bruts, par jour de bourse, tous dans la même devise.
         jumps: Ses sauts de prix, expliqués ou non.
-        quote: Son dernier cours tel que l'emploie la fiche de la société, quelle que soit la devise
-            de `prices`. `None` si la fiche n'en a pas.
     """
 
     ticker: str
     isin: str
     prices: Mapping[date, TradedPrice]
     jumps: tuple[PriceJump, ...] = ()
-    quote: Quote | None = None
 
 
 @dataclass(frozen=True)
@@ -206,6 +203,8 @@ class Candidate:
         listings: Ses titres cotés.
         announcements: Ses annonces de résultats.
         abroad: Ce qu'on sait d'elle si ses comptes ne sont pas à la SEC.
+        quote: Le cours qu'emploie sa fiche, quelle que soit la devise de ses titres. `None` si elle
+            n'en a pas : ce que suppose son prix est alors inconnu.
     """
 
     company: str
@@ -215,6 +214,7 @@ class Candidate:
     listings: tuple[Listing, ...]
     announcements: tuple[Announcement, ...] = ()
     abroad: Abroad | None = None
+    quote: Quote | None = None
 
     @property
     def market(self) -> Market:

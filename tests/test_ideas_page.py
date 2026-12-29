@@ -14,6 +14,7 @@ from PySide6.QtCore import QEvent, QPoint
 from PySide6.QtWidgets import QApplication, QLabel
 
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.idea import (
     Argument,
     Doubt,
@@ -58,6 +59,7 @@ from shared.launcher.module_catalog import PORTFOLIO_KEY
 from shared.launcher.portfolio_screen import PortfolioScreen
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import THEMES, theme_manager
+from tests._economy import economy_book
 from tests._ideas import (
     FILING,
     FRENCH_DOCUMENT,
@@ -77,7 +79,6 @@ _MARKET_TEXTS = (
     ideas_page.MARKET_TITLES,
     ideas_page.SALES_TEXTS,
     ideas_page.PERIOD_NAMES,
-    ideas_page.MARGIN_TEXTS,
     ideas_page.PROOF_TEXTS,
     ideas_page.COVERAGE_TEXTS,
 )
@@ -95,6 +96,7 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
         received: bool = True,
         in_dollars: IdeaBook | None = None,
         stopped_on: date | None = None,
+        economy: EconomyBook | None = None,
         **changes: object,
     ) -> Portfolio:
         files = edition(
@@ -102,6 +104,7 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
             book(**changes),
             in_dollars=in_dollars,
             stopped_on=stopped_on,
+            economy=economy,
         )
 
         folder = tmp_path / f"pc{len(made)}"
@@ -132,12 +135,16 @@ class TestIdeaCard:
         for text in (
             DISCLAIMER,
             "Company Inc.",
-            "Hausse des ventes sur un an\n+60 %\n160 M USD au trimestre fini le 30 septembre 2026",
-            "Trimestre d'avant\n+50 %\nDernier trimestre\n+60 %",
-            "Baisse de l'action\n−40 %\ndu 30 septembre 2026 au 24 décembre 2026\n"
-            "L'action sur un an : +20 %",
-            "Au plus haut\n100,00 €\nDernier cours\n60,00 €",
-            "Marge opérationnelle\n20,0 %\navant intérêts et impôt\nUn an plus tôt\n18,0 %",
+            "Est-ce que ça vend ?\n+60 %\nde ventes sur un an\nTrimestre d'avant\n+50 %\n"
+            "Dernier trimestre\n+60 %\nPrévu\ninconnu\n"
+            "160 M USD au trimestre fini le 30 septembre 2026",
+            "Est-ce que ça rapporte ?\n20,0 %\nde marge opérationnelle\nUn an plus tôt\n18,0 %\n"
+            "Dernier trimestre\n20,0 %\nMarge nette : inconnue\nArgent libre : inconnu\n",
+            "Combien ça coûte ?\ninconnu\nde croissance supposée pendant dix ans\n"
+            "Supposé par son prix\ninconnu\nRéalisé\ninconnu\nArgent libre : inconnu, face au prix",
+            "Qu'a fait l'action ?\n−40 %\ndepuis le 30 septembre 2026\nCette action\n−40 %\n"
+            "Toutes les sociétés\ninconnu\nL'action sur un an : +20 %\n"
+            "De 100,00 € à 60,00 €, le 24 décembre 2026",
             "Environ 5 000 € échangés par jour en Europe",
             "Les arguments contre",
             "Toutes les sociétés du même métier baissent",
@@ -151,21 +158,63 @@ class TestIdeaCard:
             assert text in said, text
         assert "Commandes" not in said and "Sa direction" not in said
 
-    def test_the_bars_of_the_three_figures_stay_side_by_side(self, make: Make) -> None:
-        """Seule la chute a une ligne de plus : elle ne doit pas décaler ses barres."""
+    def test_four_questions_always_in_the_same_order(self, make: Make) -> None:
+        """L'exemple du plan : ce qu'elle vend, ce qu'elle rapporte, son prix, son action."""
+        found = idea(
+            growth=0.29,
+            growth_before=0.27,
+            margin=0.128,
+            margin_before=0.029,
+            net_margin=0.084,
+            free_cash_flow=104e6,
+            cash_yield=0.017,
+            needed_growth=0.209,
+            actual_growth=0.085,
+            actual_years=5,
+            forecast=SalesForecast(278e6, 288e6, 229e6),
+            market_change=-0.034,
+        )
+        module = make(ideas=(found,), economy=economy_book())
+        page = _page(module)
+        said = shown_text(page)
+        parts = (
+            "Prévu\n+21 à +26 %\n",
+            "Marge nette : 8,4 %\nArgent libre : 104 M USD par an\n",
+            "Combien ça coûte ?\n21 % par an\nde croissance supposée pendant dix ans\n"
+            "Supposé par son prix\n21 %\nRéalisé par an sur cinq ans\n8 %\n",
+            "Argent libre : 1,7 % du prix. Prêter dix ans à l'État américain rapporte 5,0 %.",
+            "Toutes les sociétés\n−3 %\n",
+            "Des ventes sous 278 M USD (+21 %), le bas de sa propre prévision. Comptes attendus",
+        )
+        places = [said.find(text) for text in parts]
+        assert -1 not in places and places == sorted(places), places
+        # Le taux de l'État vient d'une autre source : ses mentions vont avec lui.
+        assert all(notice in said for notice in module.economy_notices)
+        assert "9 % par an à ce prix" in told_text(page)
+
+    def test_four_arguments_at_most_the_strongest_first(self, make: Make) -> None:
+        doubts = (Doubt.REBOUND, Doubt.UNPAID_SALES, Doubt.PILING_STOCKS, Doubt.WHOLE_SECTOR)
+        arguments = (*(Argument(doubt, -0.3) for doubt in doubts), Argument(Doubt.UNKNOWN_CAUSE))
+        said = shown_text(_page(make(ideas=(idea(arguments=arguments),))))
+        assert "Toutes les sociétés du même métier baissent" in said
+        assert "Iris n'a pas trouvé pourquoi l'action a baissé" not in said
+
+    def test_the_bars_of_the_four_questions_stay_side_by_side(self, make: Make) -> None:
+        """Une ligne de plus au-dessus d'un seul dessin le décalerait des autres."""
         page = _page(make())
         for label in page.findChildren(QLabel):
             # Sans police installée, un texte n'a aucune hauteur, et rien ne pourrait se décaler.
             label.setMinimumHeight(20)
-        # Plus haute que son contenu, pour ne rien tasser.
-        page.resize(1_180, 4_000)
+        # Assez haute pour ne rien tasser, assez large pour que chaque ligne reste seule.
+        page.resize(2_200, 4_000)
         page.grab()
         tops = [
             label.mapTo(page, QPoint()).y()
             for label in page.findChildren(QLabel)
-            if label.text() in ("Trimestre d'avant", "Au plus haut", "Un an plus tôt")
+            if label.text()
+            in ("Trimestre d'avant", "Un an plus tôt", "Supposé par son prix", "Cette action")
         ]
-        assert len(tops) == 3 and len(set(tops)) == 1
+        assert len(tops) == 4 and len(set(tops)) == 1
 
     def test_what_is_not_known_is_said_not_guessed(self, make: Make) -> None:
         unknown = idea(year_change=None, next_accounts_expected=None)
@@ -332,9 +381,10 @@ class TestIdeaFromAbroad:
         said = shown_text(_page(make(ideas=(proven_idea(),))))
         for text in (
             "Allemagne",
-            "+60 %\n160 M EUR au semestre fini le 30 juin 2026",
-            "Semestre d'avant\n+50 %\nDernier semestre\n+60 %",
-            "Marge opérationnelle\n20,0 %\navant intérêts et impôt, gains exceptionnels compris",
+            "Semestre d'avant\n+50 %\nDernier semestre\n+60 %\nPrévu\ninconnu\n"
+            "160 M EUR au semestre fini le 30 juin 2026",
+            "Marge nette : inconnue\nArgent libre : inconnu\nGains exceptionnels compris.",
+            "Combien ça coûte ?\ninconnu",
             "Iris n'a lu aucune de ses annonces",
             "moins de 30 % au prochain semestre. Ces comptes-là doivent sortir avant le 30 mars "
             "2027 environ.",
@@ -544,8 +594,8 @@ class TestCurrency:
         pick(page, "Devise", "Dollar américain")
         said = shown_text(page)
         for text in (
-            "−48 %\ndu 30 septembre 2026 au 24 décembre 2026",
-            "Au plus haut\n120,00 $\nDernier cours\n63,00 $",
+            "−48 %\ndepuis le 30 septembre 2026",
+            "De 120,00 $ à 63,00 $, le 24 décembre 2026",
             "160 M USD au trimestre",
             "convertis au taux de la Banque centrale européenne",
             "Source: ECB statistics.",
@@ -750,7 +800,12 @@ def test_every_text_of_the_page_is_translated() -> None:
         and isinstance(call.args[0], ast.Constant)
     }
     texts |= {*THEME_LABELS.values(), *OBSTACLE_LABELS.values(), *DOUBT_TEXTS.values()}
-    texts |= {DISCLAIMER, ideas_page._DEBT_WITHOUT_PROFIT, *ideas_page.PAST_PERIODS.values()}
+    texts |= {
+        ideas_page.CARD_INFO,
+        DISCLAIMER,
+        ideas_page._DEBT_WITHOUT_PROFIT,
+        *ideas_page.PAST_PERIODS.values(),
+    }
     texts |= {ideas_page.PAST_WARNING, ideas_page.SHORT_PAST_WARNING}
     texts |= {text for figure in ideas_page.PAST_FIGURES for text in figure}
     texts |= {*ideas_page.TRACKED_TITLES}
@@ -776,13 +831,17 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
     shown_button(screen, "Companies to study").click()
     said = shown_text(screen)
     for text in (
-        "−40%\nfrom 30 September 2026 to 24 December 2026\nShare price over a year: +20%\n"
-        "At its high\n€100.00",
-        "Operating margin\n20.0%\nbefore interest and tax",
+        "−40%\nsince 30 September 2026\nThis share\n−40%\nAll companies\nunknown\n"
+        "Share price over a year: +20%\nFrom €100.00 to €60.00, on 24 December 2026",
+        "20.0%\noperating margin\nA year earlier\n18.0%",
+        "What does it cost?\n50% a year\ngrowth assumed for ten years\nAssumed by its price\n50%\n"
+        "Achieved a year over three years\n12%",
+        "Sales below 1.3bn USD (+30%), the bottom of its own forecast.",
         "Accounts expected around 4 February 2027, by about 30 March 2027 at the latest.",
         "What has fallen is the price buyers are willing to pay.",
         "4 companies, but the equivalent of 1.2 bets: they rise and fall together.",
-        "Sales growth over a year\n+60%\n1.2bn USD in the quarter ended 30 September 2026",
+        "Is it selling?\n+60%\nin sales over a year",
+        "Forecast\n+30 to +35%\n1.2bn USD in the quarter ended 30 September 2026",
         "36 / 106\ncompanies did better, a year later, than a fund",
         "Iris is not a financial adviser.",
         "Based on its accounts of 5 November 2026",

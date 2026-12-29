@@ -26,7 +26,11 @@ from modules.portfolio.entities.idea import (
     Region,
     SearchSteps,
 )
+from modules.portfolio.entities.metric import Metric
+from modules.portfolio.entities.profile import CompanyRecord, FinancialProfile
+from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.entities.statement import Statement, StatementHistory
+from modules.portfolio.use_cases.build_financial_profile import build_financial_profile
 from modules.portfolio.use_cases.calculate_metrics import yearly_growth
 from modules.portfolio.use_cases.count_bets import count_bets
 from modules.portfolio.use_cases.explain_price import closes_the_year, next_report
@@ -45,7 +49,9 @@ from modules.portfolio.use_cases.follow_prices import (
 )
 from modules.portfolio.use_cases.identify_business import identify_business
 from modules.portfolio.use_cases.identify_theme import identify_theme
+from modules.portfolio.use_cases.quote_company import with_quote
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
+from modules.portfolio.use_cases.read_sales_forecast import read_sales_forecast
 
 MOST_SHOWN = 10
 _AMERICAN_CURRENCY = "USD"
@@ -60,6 +66,8 @@ _LEAST_FALL = -0.30
 # Trois chiffres d'un code SIC : assez précis pour un métier, assez large pour avoir des voisins.
 _SECTOR_DIGITS = 3
 _FEWEST_NEIGHBOURS = 5
+# En dessous, l'action du milieu ne dit rien de l'ensemble de la bourse.
+_FEWEST_COMPANIES = 50
 _SAME_BET = 0.4
 _YEAR_DAYS = 365
 
@@ -92,6 +100,10 @@ class _Priced:
     listing: Listing
     decline: Decline
 
+    @property
+    def prices(self) -> SharePrices:
+        return closes(self.listing), self.listing.jumps
+
 
 @dataclass(frozen=True)
 class _Case(_Priced):
@@ -105,13 +117,12 @@ class _Case(_Priced):
     def quarters(self) -> tuple[Statement, ...]:
         return self.candidate.history.quarters
 
-    @property
-    def prices(self) -> SharePrices:
-        return closes(self.listing), self.listing.jumps
-
 
 def find_ideas(
-    candidates: Iterable[Candidate], today: date, rates: Mapping[str, float] | None = None
+    candidates: Iterable[Candidate],
+    today: date,
+    rates: Mapping[str, float] | None = None,
+    quote_rates: RateBook | None = None,
 ) -> IdeaSearch:
     """Garde les sociétés dont la chute n'a pas de raison visible.
 
@@ -121,6 +132,8 @@ def find_ideas(
         today: Jour du tri.
         rates: Unités de chaque devise pour un euro. Hors des États-Unis, une société dont la
             devise n'y est pas est laissée de côté.
+        quote_rates: Taux qui ramènent `Candidate.quote` à la devise des comptes. Sans eux, ce que
+            suppose un prix dans une autre devise est inconnu.
 
     Returns:
         Les idées, par ordre alphabétique, et le compte des étapes. Une liste vide est une réponse
@@ -149,7 +162,16 @@ def find_ideas(
             obstacles.update(found)
             if not found:
                 cases.append(case)
-                ideas.append(_describe(case, falls.get(_sector(case.candidate)), today))
+                decline = case.decline
+                ideas.append(
+                    _describe(
+                        case,
+                        today,
+                        falls.get(_sector(case.candidate)),
+                        _usual_change(known, decline.high_day, decline.day),
+                        _read_company(case.candidate, today, quote_rates),
+                    )
+                )
         first, second = (growing, both) if market is Market.AMERICAN else (both, fallen)
         steps[market] = SearchSteps(len(known), len(first), len(second), dict(obstacles))
     together = _same_bets(cases)
@@ -266,6 +288,26 @@ def _falls_by_sector(companies: Iterable[_Priced]) -> dict[str, float]:
     }
 
 
+def _usual_change(companies: Sequence[_Priced], since: date, until: date) -> float | None:
+    """Ce que l'action du milieu a fait entre deux jours, sans celles dont le prix a mal sauté."""
+    gains = [
+        gain.value
+        for company in companies
+        if (gain := measure_gain(*company.prices, since, until)) and not gain.is_worst_case
+    ]
+    return statistics.median(gains) if len(gains) >= _FEWEST_COMPANIES else None
+
+
+def _read_company(
+    candidate: Candidate, today: date, rates: RateBook | None
+) -> FinancialProfile | None:
+    """La fiche de la société, avec le même cours et les mêmes calculs que celle qui s'ouvre."""
+    record = CompanyRecord(candidate.company, candidate.name, candidate.history, candidate.sic)
+    if rates is not None:
+        record = with_quote(record, candidate.quote, rates)
+    return build_financial_profile(record, today)
+
+
 def _same_bets(cases: Sequence[_Case]) -> dict[str, tuple[str, ...]]:
     """Pour chaque société, les autres dont l'action bouge comme la sienne.
 
@@ -281,7 +323,13 @@ def _same_bets(cases: Sequence[_Case]) -> dict[str, tuple[str, ...]]:
     return {company: tuple(sorted(others)) for company, others in together.items()}
 
 
-def _describe(case: _Case, sector_fall: float | None, today: date) -> Idea:
+def _describe(
+    case: _Case,
+    today: date,
+    sector_fall: float | None,
+    market_change: float | None,
+    profile: FinancialProfile | None,
+) -> Idea:
     """Fige tout ce qui sera montré.
 
     Aux États-Unis rien n'est vide : `find_obstacles` a écarté ces cas. Ailleurs, un rapport sans
@@ -297,7 +345,13 @@ def _describe(case: _Case, sector_fall: float | None, today: date) -> Idea:
     backlog = yearly_growth(Figure.ORDER_BACKLOG, latest, quarters)
     day, deadline = case.decline.day, _next_deadline(candidate.history, _PACE[candidate.market])
     year = measure_gain(*case.prices, day - timedelta(_YEAR_DAYS), day)
+    year_change = None if year is None or year.is_worst_case else year.value
     expected = next_report(candidate.history, today, is_sure=True)
+    forecast = read_sales_forecast(candidate.announcements, candidate.history)
+    whole_year = _figures(profile.metrics if profile else ())
+    of_period = _figures(profile.quarter_metrics if profile else ())
+    price = profile.expectation if profile else None
+    actual = price.actual if price else None
     return Idea(
         company=candidate.company,
         name=candidate.name,
@@ -324,12 +378,34 @@ def _describe(case: _Case, sector_fall: float | None, today: date) -> Idea:
         price=case.decline.price,
         high_day=case.decline.high_day,
         high=case.decline.high,
-        arguments=find_doubts(candidate.history, case.business, sector_fall, candidate.market),
+        arguments=find_doubts(
+            candidate.history,
+            case.business,
+            sector_fall,
+            candidate.market,
+            sic=candidate.sic,
+            profile=profile,
+            forecast=forecast,
+            year_change=year_change,
+        ),
         next_accounts_by=deadline,
         traded_a_day=statistics.median(_recent_trades(case.listing, today)),
-        year_change=None if year is None or year.is_worst_case else year.value,
+        year_change=year_change,
         next_accounts_expected=expected if expected and expected < deadline else None,
+        net_margin=of_period.get("net_margin"),
+        free_cash_flow=whole_year.get("free_cash_flow"),
+        cash_yield=whole_year.get("free_cash_flow_yield"),
+        needed_growth=price.needed if price else None,
+        actual_growth=actual,
+        actual_years=price.actual_years if price and actual is not None else None,
+        forecast=forecast,
+        market_change=market_change,
     )
+
+
+def _figures(metrics: Iterable[Metric]) -> dict[str, float]:
+    """Indicateurs qui ont une valeur, par identifiant."""
+    return {m.definition.id: float(m.value) for m in metrics if m.value is not None}
 
 
 def _next_deadline(history: StatementHistory, pace: _Pace) -> date:

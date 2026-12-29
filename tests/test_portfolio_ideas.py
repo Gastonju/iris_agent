@@ -26,8 +26,10 @@ from modules.portfolio.entities.idea import (
     Theme,
     TradedPrice,
 )
+from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.entities.statement import StatementHistory
 from modules.portfolio.use_cases.count_bets import count_bets
+from modules.portfolio.use_cases.expect_growth import price_of_cash
 from modules.portfolio.use_cases.find_ideas import choose_ideas, find_ideas, has_fallen
 from modules.portfolio.use_cases.follow_prices import (
     Decline,
@@ -51,7 +53,7 @@ from tests._ideas import (
     proven_idea,
     quarters,
 )
-from tests._statements import TODAY, filed_quarters, filed_years
+from tests._statements import TODAY, filed_quarters, filed_years, quoted
 
 _M = 1e6
 
@@ -193,6 +195,67 @@ class TestFacts:
         assert (found.year_change, found.fall) == (None, _only(candidate()).fall)
         young = {day: p for day, p in prices().items() if day > LAST_DAY - timedelta(300)}
         assert _only(candidate(listings=(Listing("NEW", APPLE, young),))).year_change is None
+
+
+class TestPrice:
+    """Ce que son prix suppose : les chiffres de sa fiche, ou « inconnu »."""
+
+    # Chaque trimestre : 20 M$ encaissés, 5 M$ d'équipements, 12 M$ de bénéfice.
+    _RICHER = {"capex": 5 * _M, "net_income": 12 * _M}
+
+    def _paid(self, price: str, **changes: object) -> Idea:
+        history = prepare_history(
+            filed_years(*({"revenue": sales * _M} for sales in (480, 400, 360, 300))),
+            filed_quarters(
+                *(
+                    {
+                        **self._RICHER,
+                        "revenue": sales * _M,
+                        "operating_profit": sales * _M * 0.2,
+                        "operating_cash_flow": 20 * _M,
+                        "diluted_shares": 10 * _M,
+                        "assets": 1_000 * _M,
+                        "goodwill": 50 * _M,
+                    }
+                    for sales in (160, 150, 140, 130, 100, 100, 100, 100, 80)
+                )
+            ),
+            TODAY,
+        )
+        found = candidate(history=history, quote=quoted(price, one_share=True), **changes)
+        return find_ideas([found], TODAY, quote_rates=RateBook((), {})).ideas[0]
+
+    def test_the_card_says_the_same_as_the_company_sheet(self) -> None:
+        found = self._paid("120")
+        assert found.net_margin == pytest.approx(12 / 160)
+        assert found.free_cash_flow == 60 * _M
+        assert found.cash_yield == pytest.approx(60 / 1_200)
+        # L'action vaut vingt fois l'argent libre d'un an : la croissance trouvée doit le redonner.
+        assert found.needed_growth is not None
+        assert price_of_cash(found.needed_growth, 0.09) == pytest.approx(20)
+
+    def test_a_dearer_share_assumes_more(self) -> None:
+        cheap, dear = self._paid("120"), self._paid("400")
+        assert cheap.needed_growth is not None and dear.needed_growth is not None
+        assert dear.needed_growth > cheap.needed_growth
+        assert (cheap.actual_growth, cheap.actual_years) == (dear.actual_growth, dear.actual_years)
+
+    def test_without_a_sure_price_nothing_is_guessed(self) -> None:
+        found = self._paid("120")
+        unknown = _only(candidate())
+        assert (unknown.cash_yield, unknown.needed_growth, unknown.actual_years) == (None,) * 3
+        assert found.net_margin is not None and unknown.net_margin is None
+
+    def test_what_the_middle_share_did_meanwhile(self) -> None:
+        """Cinquante sociétés au moins : en dessous, le milieu ne dit rien de la bourse."""
+        flat = {day: replace(price, close=100.0) for day, price in prices().items()}
+        others = [
+            candidate(str(n), listings=(Listing(f"T{n}", APPLE, flat),)) for n in range(2, 51)
+        ]
+        (found,) = find_ideas([candidate(), *others], TODAY).ideas
+        assert found.market_change == 0.0
+        (found,) = find_ideas([candidate(), *others[:-1]], TODAY).ideas
+        assert found.market_change is None
 
 
 class TestSteps:

@@ -27,6 +27,7 @@ from shared.launcher.country_names import country_name
 from shared.launcher.dashboard import (
     RankedBar,
     make_chart_card,
+    make_hint,
     make_ranked_bars,
     make_row,
     make_section,
@@ -63,6 +64,10 @@ from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
 _CHOICES_PER_ROW = 5
+_MOST_ARGUMENTS = 4
+# Une ligne sous chaque grand chiffre y tient en entier, sinon les dessins ne seraient plus alignés.
+# Sans la place pour quatre questions côte à côte, elles passent deux par deux.
+_FACT_PX = 200
 _MOST_NEIGHBOURS_NAMED = 4
 _RECENT_TRACKED = 8
 _REASONS_DRAWN = 5
@@ -217,14 +222,18 @@ PERIOD_NAMES = {
     _AMERICAN: ("Trimestre d'avant", "Dernier trimestre"),
     _WORLD: ("Semestre d'avant", "Dernier semestre"),
 }
-MARGIN_TEXTS = {
-    _AMERICAN: "avant intérêts et impôt",
-    _WORLD: "avant intérêts et impôt, gains exceptionnels compris",
-}
 PROOF_TEXTS = {
     _AMERICAN: "Des ventes qui montent de moins de {growth} au prochain trimestre.",
     _WORLD: "Des ventes qui montent de moins de {growth} au prochain semestre.",
 }
+CARD_INFO = (
+    "« Combien ça coûte » : pour que l'action rapporte 9 % par an à ce prix, l'argent libre de la "
+    "société, ou à défaut ses bénéfices, devrait grandir d'autant chaque année, dix ans de suite. "
+    "C'est un calcul, pas une prévision : sa fiche le détaille. La marge opérationnelle est ce qui "
+    "reste des ventes avant les intérêts et l'impôt ; l'argent libre, ce que laisse l'activité une "
+    "fois ses équipements payés. « Toutes les sociétés » : l'action du milieu, parmi toutes celles "
+    "qu'Iris a lues."
+)
 STEP_LABELS = {
     _AMERICAN: (
         "sociétés lues",
@@ -505,14 +514,13 @@ def make_sources(theme: Theme, idea: IdeaItem, currency: str) -> QLabel:
 
 @dataclass(frozen=True)
 class _Fact:
-    """Un chiffre d'une société, et sa valeur d'avant : un nom, un nombre, et ce nombre écrit."""
+    """Une question sur une société : un grand chiffre, ce qu'il mesure, un dessin, des détails."""
 
-    title: str
+    question: str
     figure: str
-    note: str
-    before: tuple[str, float, str]
-    now: tuple[str, float, str]
-    context: str = ""
+    unit: str
+    bars: tuple[RankedBar, ...]
+    details: tuple[str, ...]
 
 
 class IdeasPage(QWidget):
@@ -664,14 +672,18 @@ class IdeasPage(QWidget):
             sheet.setAccessibleName(tr("Voir la fiche de {name}").format(name=one_line(idea.name)))
             sheet.clicked.connect(lambda: self._on_company(idea.company))
             top.addWidget(sheet)
+        button, info = make_hint(theme, tr(CARD_INFO), theme.slate_600)
+        top.addWidget(button)
         layout.addLayout(top)
+        layout.addWidget(info)
         kinds = QHBoxLayout()
         kinds.setSpacing(8)
         for text in (idea.ticker, idea_country(idea), tr(THEME_LABELS[idea.theme])):
             kinds.addWidget(make_pill(text, fg=theme.slate_600, bg=theme.slate_100, size=11))
         kinds.addStretch(1)
         layout.addLayout(kinds)
-        layout.addLayout(self._facts(idea))
+        facts = (self._sales(idea), self._profit(idea), self._cost(idea), self._share(idea))
+        layout.addWidget(make_row(*map(self._fact, facts)))
         layout.addWidget(make_row(self._against(idea), self._what_next(idea), stretches=(3, 2)))
         if more := " ".join(filter(None, (self._more_facts(idea), self._neighbours(idea)))):
             layout.addWidget(make_paragraph(more, theme.slate_600, size=12))
@@ -695,66 +707,129 @@ class IdeasPage(QWidget):
         last.addWidget(search, 2)
         layout.addLayout(last)
 
-    def _facts(self, idea: IdeaItem) -> QGridLayout:
-        """Ventes, action et marge : un grand chiffre, puis avant et maintenant."""
-        currency = self._ideas.currency
+    def _sales(self, idea: IdeaItem) -> _Fact:
         before, now = (tr(name) for name in PERIOD_NAMES[idea.market])
+        forecast, theme = idea.forecast, self._theme
         amount = big_money(idea.revenue, idea.currency)
-        year = tr("inconnu") if idea.year_change is None else percent(idea.year_change, signed=True)
-        facts = (
-            _Fact(
-                tr("Hausse des ventes sur un an"),
-                percent(idea.growth, signed=True),
-                tr(SALES_TEXTS[idea.market]).format(amount=amount, day=long_date(idea.period_end)),
-                (before, idea.growth_before, percent(idea.growth_before, signed=True)),
-                (now, idea.growth, percent(idea.growth, signed=True)),
-            ),
-            _Fact(
-                tr("Baisse de l'action"),
-                percent(idea.fall),
-                tr("du {high_day} au {day}").format(
-                    high_day=long_date(idea.high_day), day=long_date(idea.price_day)
+        return _Fact(
+            tr("Est-ce que ça vend ?"),
+            percent(idea.growth, signed=True),
+            tr("de ventes sur un an"),
+            (
+                _bar(before, idea.growth_before, theme.slate_300, signed=True),
+                _bar(now, idea.growth, theme.chart[0], signed=True),
+                # Le dessin s'arrête au bas de la prévision, le texte dit les deux bouts.
+                _bar(tr("Prévu"), None, theme.chart[1])
+                if forecast is None
+                else RankedBar(
+                    tr("Prévu"),
+                    forecast.least_growth,
+                    forecast_text(forecast),
+                    color=theme.chart[1],
                 ),
-                (tr("Au plus haut"), idea.high, money(idea.high, currency)),
-                (tr("Dernier cours"), idea.price, money(idea.price, currency)),
-                tr("L'action sur un an : {change}").format(change=year),
             ),
-            _Fact(
-                tr("Marge opérationnelle"),
-                percent(idea.margin, decimals=1),
-                tr(MARGIN_TEXTS[idea.market]),
-                (tr("Un an plus tôt"), idea.margin_before, percent(idea.margin_before, decimals=1)),
-                (now, idea.margin, percent(idea.margin, decimals=1)),
+            (tr(SALES_TEXTS[idea.market]).format(amount=amount, day=long_date(idea.period_end)),),
+        )
+
+    def _profit(self, idea: IdeaItem) -> _Fact:
+        now, theme = tr(PERIOD_NAMES[idea.market][1]), self._theme
+        cash, net = idea.free_cash_flow, idea.net_margin
+        return _Fact(
+            tr("Est-ce que ça rapporte ?"),
+            percent(idea.margin, decimals=1),
+            tr("de marge opérationnelle"),
+            (
+                _bar(tr("Un an plus tôt"), idea.margin_before, theme.slate_300, decimals=1),
+                _bar(now, idea.margin, theme.chart[0], decimals=1),
+            ),
+            (
+                tr("Marge nette : inconnue")
+                if net is None
+                else tr("Marge nette : {share}").format(share=percent(net, decimals=1)),
+                tr("Argent libre : inconnu")
+                if cash is None
+                else tr("Argent libre : {amount} par an").format(
+                    amount=big_money(cash, idea.currency)
+                ),
+                *([] if idea.market == _AMERICAN else [tr("Gains exceptionnels compris.")]),
             ),
         )
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(28)
-        grid.setVerticalSpacing(2)
-        for column, fact in enumerate(facts):
-            grid.setColumnStretch(column, 1)
-            grid.addLayout(self._figure(fact), 0, column)
-            # Leur propre rangée : elles restent côte à côte, même sous un texte plus long.
-            grid.addWidget(self._bars(fact), 1, column, Qt.AlignmentFlag.AlignTop)
-        return grid
 
-    def _figure(self, fact: _Fact) -> QVBoxLayout:
+    def _cost(self, idea: IdeaItem) -> _Fact:
+        theme, needed, actual, years = (
+            self._theme,
+            idea.needed_growth,
+            idea.actual_growth,
+            idea.actual_years,
+        )
+        done = "" if years is None else tr(PAST_PERIODS[years])
+        return _Fact(
+            tr("Combien ça coûte ?"),
+            tr("inconnu") if needed is None else tr("{share} par an").format(share=percent(needed)),
+            tr("de croissance supposée pendant dix ans"),
+            (
+                _bar(tr("Supposé par son prix"), needed, theme.chart[1]),
+                _bar(tr("Réalisé {period}").format(period=done).strip(), actual, theme.chart[0]),
+            ),
+            (self._cash_for_price(idea),),
+        )
+
+    def _cash_for_price(self, idea: IdeaItem) -> str:
+        """Ce que rapporte l'action en argent libre, à côté de ce que rapporte un prêt sûr."""
+        rate = self._state_rate()
+        if idea.cash_yield is None:
+            return tr("Argent libre : inconnu, face au prix")
+        share = percent(idea.cash_yield, decimals=1)
+        if rate is None:
+            return tr("Argent libre : {share} du prix").format(share=share)
+        return tr(
+            "Argent libre : {share} du prix. Prêter dix ans à l'État américain rapporte {rate}."
+        ).format(share=share, rate=percent(rate, decimals=1))
+
+    def _state_rate(self) -> float | None:
+        """Ce que rapporte par an un prêt de dix ans à l'État américain, s'il est connu."""
+        economy = self._ideas.economy
+        rates = economy.rates if economy else ()
+        return next((r.ten_years.value for r in rates if r.zone == _AT_HOME), None)
+
+    def _share(self, idea: IdeaItem) -> _Fact:
+        theme, year, currency = self._theme, idea.year_change, self._ideas.currency
+        change = tr("inconnu") if year is None else percent(year, signed=True)
+        return _Fact(
+            tr("Qu'a fait l'action ?"),
+            percent(idea.fall),
+            tr("depuis le {day}").format(day=long_date(idea.high_day)),
+            (
+                _bar(tr("Cette action"), idea.fall, theme.chart[0]),
+                _bar(tr("Toutes les sociétés"), idea.market_change, theme.slate_300, signed=True),
+            ),
+            (
+                tr("L'action sur un an : {change}").format(change=change),
+                tr("De {high} à {price}, le {day}").format(
+                    high=money(idea.high, currency),
+                    price=money(idea.price, currency),
+                    day=long_date(idea.price_day),
+                ),
+            ),
+        )
+
+    def _fact(self, fact: _Fact) -> QWidget:
         theme = self._theme
-        block = QVBoxLayout()
-        block.setSpacing(2)
-        block.addWidget(make_label(fact.title, color=theme.slate_600, size=12, bold=True))
-        block.addWidget(make_label(fact.figure, color=theme.slate_900, size=22, bold=True))
-        block.addWidget(make_paragraph(fact.note, theme.slate_500, size=11))
-        if fact.context:
-            block.addWidget(make_label(fact.context, color=theme.slate_900, size=12, bold=True))
-        block.addStretch(1)
+        block = QWidget()
+        block.setMinimumWidth(_FACT_PX)
+        layout = QVBoxLayout(block)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        layout.addWidget(make_label(fact.question, color=theme.slate_600, size=12, bold=True))
+        layout.addWidget(make_label(fact.figure, color=theme.slate_900, size=22, bold=True))
+        layout.addWidget(make_paragraph(fact.unit, theme.slate_500, size=11))
+        is_signed = any(bar.value < 0 for bar in fact.bars)
+        layout.addWidget(make_ranked_bars(theme, fact.bars, is_signed=is_signed))
+        layout.addSpacing(4)
+        for detail in fact.details:
+            layout.addWidget(make_paragraph(detail, theme.slate_700, size=12))
+        layout.addStretch(1)
         return block
-
-    def _bars(self, fact: _Fact) -> QWidget:
-        theme = self._theme
-        pair = zip((fact.before, fact.now), (theme.slate_300, theme.chart[0]), strict=True)
-        bars = [RankedBar(name, value, text, color=color) for (name, value, text), color in pair]
-        is_signed = min(fact.before[1], fact.now[1]) < 0
-        return make_ranked_bars(theme, bars, is_signed=is_signed)
 
     def _more_facts(self, idea: IdeaItem) -> str:
         """Ce qui n'est pas connu pour toutes les sociétés, sur une ligne."""
@@ -788,7 +863,7 @@ class IdeasPage(QWidget):
         layout.setSpacing(6)
         title = tr("Les arguments contre")
         layout.addWidget(make_label(title, color=theme.amber_dark, size=12, bold=True))
-        for index, argument in enumerate(idea.arguments):
+        for index, argument in enumerate(idea.arguments[:_MOST_ARGUMENTS]):
             is_strongest = index == 0
             layout.addWidget(
                 make_paragraph(
@@ -812,6 +887,13 @@ class IdeasPage(QWidget):
         title = tr("Ce qui montrerait que sa croissance ne tient pas")
         layout.addWidget(make_paragraph(title, theme.slate_600, size=12, bold=True))
         proof = tr(PROOF_TEXTS[idea.market]).format(growth=percent(idea.least_growth))
+        if idea.forecast is not None:
+            proof = tr(
+                "Des ventes sous {amount} ({growth}), le bas de sa propre prévision."
+            ).format(
+                amount=big_money(idea.forecast.low, idea.currency),
+                growth=percent(idea.least_growth, signed=True),
+            )
         deadline, expected = long_date(idea.next_accounts_by), idea.next_accounts_expected
         if expected is None:
             when = tr("Ces comptes-là doivent sortir avant le {day} environ.").format(day=deadline)
@@ -1107,7 +1189,19 @@ class IdeasPage(QWidget):
 
     def _notices(self) -> QWidget:
         """Mentions des fournisseurs, mot pour mot : ils les demandent partout."""
-        return make_paragraph("\n".join(self._ideas.notices), self._theme.slate_500, size=10)
+        notices = [*self._ideas.notices]
+        if self._state_rate() is not None:
+            notices += (said for said in self._ideas.economy_notices if said not in notices)
+        return make_paragraph("\n".join(notices), self._theme.slate_500, size=10)
+
+
+def _bar(
+    name: str, share: float | None, color: str, *, signed: bool = False, decimals: int = 0
+) -> RankedBar:
+    """Une part et sa barre. Une part inconnue n'a pas de barre, et le dit."""
+    if share is None:
+        return RankedBar(name, 0.0, tr("inconnu"), color=color)
+    return RankedBar(name, share, percent(share, signed=signed, decimals=decimals), color=color)
 
 
 def _past_part(name: str, count: int, color: str) -> Part:

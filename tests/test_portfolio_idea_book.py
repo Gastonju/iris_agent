@@ -21,6 +21,7 @@ from modules.portfolio.adapters.published_ideas import (
     read_stop,
     write_books,
 )
+from modules.portfolio.adapters.published_quotes import write_directory
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
@@ -38,11 +39,13 @@ from modules.portfolio.entities.idea import (
     TrackedIdea,
     TradedPrice,
 )
+from modules.portfolio.entities.listed_company import ListedCompany
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
 from scripts.market_data import datasets, ideas
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
+from tests._companies import RATES, quote
 from tests._ideas import (
     APPLE,
     FILING,
@@ -115,6 +118,22 @@ class TestTracking:
         assert (first.found_on, first.price_day, first.measured_on) == (TODAY, LAST_DAY, LAST_DAY)
         assert (first.price, first.gain, first.fund_gain) == (found.ideas[0].price, 0.0, 0.0)
         assert (first.growth, first.held) == (pytest.approx(0.6), None)
+
+    def test_its_threshold_is_fixed_the_first_night(self) -> None:
+        """Une prévision qui change ensuite ne doit pas déplacer le but."""
+        found = idea(forecast=SalesForecast(145.0, 150.0, 100.0))
+        first = update_book(None, IdeaSearch((found,), {}), [candidate()], _FUND, TODAY)
+        assert first.tracked[0].least_growth == pytest.approx(0.45)
+        lower = replace(found, forecast=SalesForecast(105.0, 110.0, 100.0))
+        next_day = TODAY + timedelta(1)
+        second = update_book(first, IdeaSearch((lower,), {}), [candidate()], _FUND, next_day)
+        assert [known.least_growth for known in second.tracked] == [pytest.approx(0.45)]
+
+    def test_an_idea_already_tracked_keeps_its_old_rule(self) -> None:
+        before = book(tracked=(tracked(),))
+        found = idea(forecast=SalesForecast(145.0, 150.0, 100.0))
+        after = update_book(before, IdeaSearch((found,), {}), [candidate()], _FUND, TODAY)
+        assert [known.least_growth for known in after.tracked] == [None]
 
     def test_every_idea_is_tracked_even_those_not_shown(self) -> None:
         # Sans argument précis contre elle, une société n'est pas montrée. Elle est suivie.
@@ -634,6 +653,27 @@ class TestNight:
         # Sans les taux de change, aucune liste en dollars.
         assert set(self._published(night)) == {Currency.EURO}
         assert report.problems == []
+
+    def test_the_price_is_the_one_of_the_company_sheet(self, night: Path) -> None:
+        """Le répertoire que lit l'application donne le cours et le taux de change des deux."""
+        path = night / "quarters-us.json.gz"
+        accounts = json.loads(gzip.decompress(path.read_bytes()))
+        for period in accounts["1"]["periods"]:
+            period["figures"]["capex"] = 5e6
+        accounts["1"]["tags"]["capex"] = "capex"
+        _json(night, path.name, accounts)
+        without, _ = self._prepare(night)
+        assert (without.ideas[0].free_cash_flow, without.ideas[0].cash_yield) == (60e6, None)
+        listed = ListedCompany("1", "36", {APPLE: quote("60", LAST_DAY)})
+        _json(night, "company-directory.json.gz", write_directory([listed], RATES))
+        found, _ = self._prepare(night)
+        # 60 M$ d'argent libre par an, et dix millions d'actions à 75 $.
+        assert found.ideas[0].cash_yield == pytest.approx(60 / 750)
+
+    def test_a_damaged_directory_stops_the_search(self, night: Path) -> None:
+        _json(night, "company-directory.json.gz", {"version": 1})
+        with pytest.raises(ValueError, match="champs absents"):
+            self._prepare(night)
 
     def test_ideas_from_abroad_join_the_american_ones(self, night: Path) -> None:
         report = SourceReport()
