@@ -144,6 +144,9 @@ FINANCE_TEXTS: dict[str, str] = {
     "Les {n} opérations de ce marchand, et les suivantes": (
         "This merchant's {n} transactions, and the next ones"
     ),
+    "Les {n} entrées d'argent de ce marchand, et les suivantes": (
+        "The {n} amounts received from this merchant, and the next ones"
+    ),
     "Seulement celle-ci": "Only this one",
     "Effacer {name}": "Erase {name}",
     "Effacer cette opération ?": "Erase this transaction?",

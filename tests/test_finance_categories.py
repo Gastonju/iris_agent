@@ -438,10 +438,15 @@ def test_a_merchant_learned_as_income_only_earns_when_money_comes_in() -> None:
     learned = (Correction("boulangerie du port", Category.INCOME),)
     label = "VIR BOULANGERIE DU PORT"
     assert _category(label, "900", corrections=learned) is Category.INCOME
-    assert _category(label, "-900", corrections=learned) is Category.TO_SORT
-    # Le pain acheté à son employeur reste à classer : la personne a parlé, pas les mots.
+    # Ce qui sort reste classé comme avant : par les mots, ou par ce qui a été appris d'autre.
     bread = "CARTE BOULANGERIE DU PORT"
-    assert _category(bread, "-2", corrections=learned) is Category.TO_SORT
+    for paid in (label, bread):
+        assert _category(paid, "-2", corrections=learned) is _category(paid, "-2")
+    assert _category(bread, "-2") is Category.GROCERIES
+    both = (*learned, Correction("boulangerie du port", Category.OUTINGS))
+    for corrections in (both, both[::-1]):
+        assert _category(label, "900", corrections=corrections) is Category.INCOME
+        assert _category(bread, "-2", corrections=corrections) is Category.OUTINGS
 
 
 def test_a_label_without_a_name_learns_nothing() -> None:
@@ -596,6 +601,16 @@ def test_what_is_unsorted_is_listed_by_merchant_the_heaviest_first() -> None:
     assert (dollars.key, dollars.amount) == ("dollars", Decimal(-900))
     assert list_unsorted(book, categories, "GBP") == ()
     assert list_unsorted(Ledger(), {}, "EUR") == ()
+
+
+def test_the_money_received_speaks_for_a_merchant_to_sort() -> None:
+    book = ledger(
+        operation(date(2026, 12, 1), "VIR ZORGLUB", "900", key="pay"),
+        operation(date(2026, 12, 9), "CARTE ZORGLUB", "-45", key="order"),
+    )
+    # « Revenus » choisi sur sa ligne doit concerner l'argent reçu, pas le dernier achat.
+    (merchant,) = list_unsorted(book, classify(book), "EUR")
+    assert (merchant.key, merchant.count) == ("pay", 2)
 
 
 def test_fifteen_thousand_operations_are_classified_at_once() -> None:

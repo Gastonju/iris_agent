@@ -212,7 +212,6 @@ class FakeFinance(QObject):
 
     def _written(self, shown: Line) -> BankLine:
         account = next(item for item in self.accounts if item.key == shown.account)
-        alike = sum(other.merchant == shown.merchant for other in self.lines)
         return BankLine(
             key=shown.key,
             day=shown.day,
@@ -222,8 +221,22 @@ class FakeFinance(QObject):
             account=account.name,
             category=shown.category,
             is_chosen=shown.is_chosen,
-            alike=alike if shown.merchant else 1,
         )
+
+    def count_alike(self, key: str, category: str) -> int:
+        return len(self._alike(key, category))
+
+    def _alike(self, key: str, category: str) -> list[str]:
+        """Un revenu ne s'apprend que de l'argent reçu, et ne vaut que pour lui."""
+        chosen = next(shown for shown in self.lines if shown.key == key)
+        is_income = category == "income"
+        if not chosen.merchant or (is_income and chosen.amount <= 0):
+            return [key]
+        return [
+            shown.key
+            for shown in self.lines
+            if shown.merchant == chosen.merchant and (shown.amount > 0 or not is_income)
+        ]
 
     # ─── Ce qu'on lui demande ─────────────────────────────────────────────────
 
@@ -239,11 +252,9 @@ class FakeFinance(QObject):
 
     def choose_category(self, key: str, category: str, *, for_all: bool) -> bool:
         def classify() -> None:
-            chosen = next(shown for shown in self.lines if shown.key == key)
+            alike = self._alike(key, category) if for_all else [key]
             self.lines = [
-                replace(shown, category=category, is_chosen=True)
-                if shown.key == key or (for_all and shown.merchant == chosen.merchant != "")
-                else shown
+                replace(shown, category=category, is_chosen=True) if shown.key in alike else shown
                 for shown in self.lines
             ]
 

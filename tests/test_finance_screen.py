@@ -706,6 +706,24 @@ class TestOperations:
         ]
         assert "Ranger dans" not in shown_text(screen)
 
+    def test_income_only_concerns_the_money_received(self) -> None:
+        finance = FakeFinance(
+            [
+                line(date(2026, 12, 20), "VIR ZORGLUB", "900.00", "other", merchant="ZORGLUB"),
+                line(date(2026, 11, 20), "VIR ZORGLUB", "150.00", "other", merchant="ZORGLUB"),
+                line(date(2026, 12, 9), "CARTE ZORGLUB", "-45.00", "other", merchant="ZORGLUB"),
+                line(date(2026, 11, 9), "CARTE ZORGLUB", "-15.00", "other", merchant="ZORGLUB"),
+            ]
+        )
+        screen = open_screen(finance, "Opérations")
+        pick(screen, "Catégorie de VIR ZORGLUB", "Revenus")
+        _press(shown_button(screen, "Les 2 entrées d'argent de ce marchand, et les suivantes"))
+        assert [shown.category for shown in finance.lines] == ["income", "income", "other", "other"]
+        # Un trop-perçu rendu : cette ligne seulement, sans rien demander.
+        pick(screen, "Catégorie de CARTE ZORGLUB", "Revenus")
+        sent_back = "2026-12-09-CARTE ZORGLUB--45.00"
+        assert finance.asked[-1] == ("choose_category", sent_back, "income", False)
+
     def test_an_operation_alone_is_sorted_at_once(self) -> None:
         finance = FakeFinance(
             [

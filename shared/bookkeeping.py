@@ -25,8 +25,6 @@ class BankLine:
         account: Nom du compte.
         category: Sa catégorie.
         is_chosen: Vrai si la personne a choisi cette catégorie, pour cette ligne ou ce marchand.
-        alike: Nombre d'opérations du même marchand, celle-ci comprise. 1 si le libellé ne nomme
-            personne : elle se classe alors seule.
     """
 
     key: str
@@ -37,7 +35,6 @@ class BankLine:
     account: str = field(repr=False)
     category: str
     is_chosen: bool
-    alike: int
 
 
 @dataclass(frozen=True)
@@ -45,7 +42,8 @@ class UnsortedMerchant:
     """Un marchand qu'Iris ne sait pas classer.
 
     Attributes:
-        key: Numéro de sa dernière opération : la classer pour toutes classe les autres.
+        key: Numéro de sa dernière entrée d'argent, ou à défaut de sa dernière opération : la
+            classer pour toutes classe les autres.
         label: Libellé de cette opération.
         count: Nombre d'opérations à classer.
         amount: Leur somme, avec son signe.

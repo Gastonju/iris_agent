@@ -23,7 +23,7 @@ TABS = (OVERVIEW, OPERATIONS, BUDGET, DUES, ACCOUNTS)
 
 READING, LOCKED, EMPTY, READY = "reading", "locked", "empty", "ready"
 
-_INCOME, _INTERNAL, TO_SORT = "income", "internal", "to_sort"
+INCOME, _INTERNAL, TO_SORT = "income", "internal", "to_sort"
 CATEGORY_LABELS = {
     "groceries": "Courses",
     "housing": "Logement",
@@ -39,13 +39,13 @@ CATEGORY_LABELS = {
     "bank_fees": "Frais bancaires",
     "cash": "Retraits d'espèces",
     "other": "Divers",
-    _INCOME: "Revenus",
+    INCOME: "Revenus",
     _INTERNAL: "Entre tes comptes",
     TO_SORT: "À classer",
 }
 # Celles qui peuvent avoir un budget, puis celles que la personne peut choisir.
-SPENDING = tuple(code for code in CATEGORY_LABELS if code not in (_INCOME, _INTERNAL, TO_SORT))
-CHOICES = (*SPENDING, _INCOME, _INTERNAL)
+SPENDING = tuple(code for code in CATEGORY_LABELS if code not in (INCOME, _INTERNAL, TO_SORT))
+CHOICES = (*SPENDING, INCOME, _INTERNAL)
 
 DAY, AMOUNT, DEBIT, CREDIT, DETAIL, IGNORED = (
     "day",

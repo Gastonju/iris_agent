@@ -58,6 +58,13 @@ def test_nothing_can_be_read_in_the_file_nor_in_an_error(tmp_path: Path) -> None
         assert secret not in repr(_FULL)
 
 
+def test_a_merchant_who_pays_and_sells_keeps_both_corrections(tmp_path: Path) -> None:
+    both = (Correction("zorglub", Category.OUTINGS), Correction("zorglub", Category.INCOME))
+    file = LedgerFile(tmp_path, FakeVault())
+    file.save(replace(_FULL, corrections=both))
+    assert file.load().corrections == both
+
+
 def test_a_silent_vault_neither_writes_in_clear_nor_erases(tmp_path: Path) -> None:
     vault = FakeVault()
     vault.is_answering = False
@@ -124,6 +131,7 @@ def test_a_disk_that_refuses_to_erase_changes_nothing(
         {"operations": [{**plain(_FULL.operations[0]), "amount": 4.1}]},
         {"operations": [plain(_FULL.operations[0])] * 2},
         {"corrections": [{"merchant": "x", "category": "categorie_de_demain"}]},
+        {"corrections": [{"merchant": "x", "category": each} for each in ("health", "other")]},
         {"budgets": [{"category": "groceries", "currency": "EUR", "amount": "0"}]},
         {"budgets": [plain(_FULL.budgets[0])] * 2},
         {"dues": [{**plain(_FULL.dues[0]), "amount": "-3"}]},

@@ -6,6 +6,7 @@ from collections.abc import Hashable, Iterable
 from pathlib import Path
 from typing import Any
 
+from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.ledger import Ledger
 from shared.app_paths import app_data_dir
 from shared.security.sealed_file import SealedFile
@@ -45,7 +46,8 @@ def _ledger(content: Any) -> Ledger:
     _each_once((account.key for account in ledger.accounts), "comptes")
     _each_once((line.key for line in lines), "opérations")
     _each_once((due.key for due in ledger.dues), "échéances")
-    _each_once((known.merchant for known in ledger.corrections), "corrections")
+    learned = ((known.merchant, known.category is Category.INCOME) for known in ledger.corrections)
+    _each_once(learned, "corrections")
     _each_once(((budget.category, budget.currency) for budget in ledger.budgets), "budgets")
     _each_once((layout.signature for layout in ledger.layouts), "dispositions")
     _each_once((link.session for link in ledger.links), "banques")

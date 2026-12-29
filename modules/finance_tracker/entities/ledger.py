@@ -17,6 +17,8 @@ from modules.finance_tracker.entities.operation import Account, Operation
 class Correction:
     """Une catégorie apprise : elle vaut pour toutes les opérations du même marchand.
 
+    « Revenus » ne vaut que pour l'argent reçu : un marchand peut en avoir une autre pour le reste.
+
     Attributes:
         merchant: Ce que leurs libellés ont en commun (voir `merchant_of`).
         category: La catégorie choisie.

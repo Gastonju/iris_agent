@@ -28,12 +28,16 @@ def classify(ledger: Ledger) -> dict[str, Category]:
         La catégorie de chaque opération, par numéro. `TO_SORT` quand Iris ne sait pas.
     """
     currencies = {account.key: account.currency for account in ledger.accounts}
-    learned = {known.merchant: known.category for known in ledger.corrections if known.merchant}
+    learned = {
+        (known.merchant, known.category is Category.INCOME): known.category
+        for known in ledger.corrections
+        if known.merchant
+    }
     categories: dict[str, Category] = {}
     movements = []
     for operation in ledger.operations:
         label = read_label(operation.label)
-        decided = _decided(operation, learned.get(label.merchant))
+        decided = _decided(operation, label.merchant, learned)
         category = decided or recognise(label, operation.amount)
         categories[operation.key] = category or Category.TO_SORT
         is_open = decided is None or decided is Category.INTERNAL
@@ -69,17 +73,20 @@ def list_unsorted(
     return tuple(sorted(lines, key=lambda line: (-abs(line.amount), -line.count, line.key)))
 
 
-def _decided(operation: Operation, learned: Category | None) -> Category | None:
+def _decided(
+    operation: Operation, merchant: str, learned: Mapping[tuple[str, bool], Category]
+) -> Category | None:
     """Ce que la personne a décidé, pour cette ligne ou pour ce marchand."""
     if operation.choice is not None:
         return operation.choice
-    if learned is Category.INCOME and operation.amount <= 0:
-        return Category.TO_SORT  # Le même marchand, mais l'argent sort : ce n'est pas un revenu.
-    return learned
+    # Un revenu appris ne vaut que pour l'argent reçu.
+    is_income = operation.amount > 0 and (merchant, True) in learned
+    return learned.get((merchant, is_income))
 
 
 def _unsorted(operations: list[Operation], currency: str) -> UnsortedMerchant:
     # `max` garde le premier en cas d'égalité : à l'envers, c'est le dernier ajouté ce jour-là.
-    last = max(reversed(operations), key=lambda operation: operation.day)
+    # L'argent reçu d'abord : « Revenus », choisi pour ce marchand, ne vaudra que pour lui.
+    last = max(reversed(operations), key=lambda operation: (operation.amount > 0, operation.day))
     amount = sum((operation.amount for operation in operations), Decimal(0))
     return UnsortedMerchant(last.key, last.label, len(operations), amount, currency)

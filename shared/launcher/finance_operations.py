@@ -29,6 +29,7 @@ from shared.launcher.finance_page import (
 )
 from shared.launcher.finance_words import (
     CHOICES,
+    INCOME,
     TO_SORT,
     amount_text,
     category_name,
@@ -248,7 +249,7 @@ class OperationsPage(FinancePage):
         return row
 
     def _choose(self, line: BankLine, category: str) -> None:
-        if line.alike > 1:
+        if self._finance.count_alike(line.key, category) > 1:
             self._asked = (line.key, category)
             self.refresh()
             return
@@ -263,13 +264,13 @@ class OperationsPage(FinancePage):
         column = make_column(box, 6)
         text = tr("Ranger dans « {category} » :").format(category=category_name(category))
         column.addWidget(make_label(text, color=theme.slate_700, size=12, bold=True))
-        every = make_button(
-            tr("Les {n} opérations de ce marchand, et les suivantes").format(
-                n=number(line.alike, 0)
-            ),
-            bg=theme.teal,
-            fg=theme.white,
+        all_alike = (
+            tr("Les {n} entrées d'argent de ce marchand, et les suivantes")
+            if category == INCOME
+            else tr("Les {n} opérations de ce marchand, et les suivantes")
         )
+        count = number(self._finance.count_alike(line.key, category), 0)
+        every = make_button(all_alike.format(n=count), bg=theme.teal, fg=theme.white)
         every.clicked.connect(lambda: self._classify(line, category, for_all=True))
         alone = quiet_button(theme, tr("Seulement celle-ci"))
         alone.clicked.connect(lambda: self._classify(line, category, for_all=False))

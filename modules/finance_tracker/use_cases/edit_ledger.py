@@ -22,6 +22,37 @@ _LARGEST_AMOUNT = Decimal(10) ** 12
 _CURRENCY = re.compile(r"[A-Z]{3}")
 
 
+def list_alike(ledger: Ledger, key: str, category: Category) -> frozenset[str]:
+    """Liste les opérations qui prennent cette catégorie quand elle vaut pour tout le marchand.
+
+    « Revenus » ne vaut que pour l'argent reçu. Une fois appris, il y reste quand la personne classe
+    ce qu'elle dépense chez le même marchand.
+
+    Args:
+        ledger: Le livre.
+        key: Numéro de l'opération choisie.
+        category: Catégorie choisie.
+
+    Returns:
+        Leurs numéros. Le sien seulement quand ce choix n'apprend rien : son libellé ne nomme
+        personne, ou « Revenus » est choisi pour de l'argent qui sort.
+
+    Raises:
+        ValueError: L'opération n'existe pas.
+    """
+    chosen = _operation(ledger, key)
+    merchant = _learning(chosen, category)
+    if not merchant:
+        return frozenset({key})
+    is_apart = _is_income_apart(ledger, chosen, category)
+    return frozenset(
+        line.key
+        for line in ledger.operations
+        if merchant_of(line.label) == merchant
+        and (not is_apart or (line.amount > 0) == (chosen.amount > 0))
+    )
+
+
 def choose_category(ledger: Ledger, key: str, category: Category, *, for_all: bool) -> Ledger:
     """Classe une opération, ou toutes celles du même marchand.
 
@@ -29,32 +60,31 @@ def choose_category(ledger: Ledger, key: str, category: Category, *, for_all: bo
         ledger: Le livre.
         key: Numéro de l'opération.
         category: Catégorie choisie.
-        for_all: Vrai pour toutes celles du même marchand, passées et à venir. Un libellé qui ne
-            nomme personne se classe toujours seul.
+        for_all: Vrai pour toutes celles du même marchand, passées (voir `list_alike`) et à venir.
 
     Raises:
         ValueError: L'opération n'existe pas, ou cette catégorie ne se choisit pas.
     """
     require(category in CHOICES, "catégorie impossible")
-    chosen = next((line for line in ledger.operations if line.key == key), None)
-    if chosen is None:
-        raise ValueError("opération absente")
-    merchant = merchant_of(chosen.label) if for_all else ""
+    chosen = _operation(ledger, key)
+    merchant = _learning(chosen, category) if for_all else ""
     if not merchant:
         lines = tuple(
             replace(line, choice=category) if line is chosen else line for line in ledger.operations
         )
         return replace(ledger, operations=lines)
-
-    def follows(line: Operation) -> bool:
-        # Un revenu appris ne vaut que pour l'argent reçu : le reste garde son propre choix.
-        is_concerned = category is not Category.INCOME or line.amount > 0
-        return line.choice is not None and is_concerned and merchant_of(line.label) == merchant
-
+    alike = list_alike(ledger, key, category)
     lines = tuple(
-        replace(line, choice=None) if follows(line) else line for line in ledger.operations
+        replace(line, choice=None) if line.choice is not None and line.key in alike else line
+        for line in ledger.operations
     )
-    others = tuple(known for known in ledger.corrections if known.merchant != merchant)
+    is_apart = _is_income_apart(ledger, chosen, category)
+    others = tuple(
+        known
+        for known in ledger.corrections
+        if known.merchant != merchant
+        or (is_apart and (known.category is Category.INCOME) != (category is Category.INCOME))
+    )
     return replace(ledger, operations=lines, corrections=(*others, Correction(merchant, category)))
 
 
@@ -63,9 +93,7 @@ def remove_operation(ledger: Ledger, key: str) -> Ledger:
 
     Elle est retenue comme refusée : la banque, ou le relevé suivant, la redonnera.
     """
-    removed = next((line for line in ledger.operations if line.key == key), None)
-    if removed is None:
-        raise ValueError("opération absente")
+    removed = _operation(ledger, key)
     lines = tuple(line for line in ledger.operations if line is not removed)
     return replace(ledger, operations=lines, refused=(*ledger.refused, removed))
 
@@ -173,3 +201,25 @@ def is_possible(amount: Decimal) -> bool:
 def is_currency(text: str) -> bool:
     """Vrai pour un code en trois lettres, comme « EUR »."""
     return _CURRENCY.fullmatch(text) is not None
+
+
+def _operation(ledger: Ledger, key: str) -> Operation:
+    found = next((line for line in ledger.operations if line.key == key), None)
+    if found is None:
+        raise ValueError("opération absente")
+    return found
+
+
+def _learning(chosen: Operation, category: Category) -> str:
+    """Le marchand qui retient cette catégorie, vide si elle ne vaut que pour cette opération."""
+    # De l'argent rendu à un employeur est un revenu en moins, et n'apprend rien de lui.
+    is_income_paid = category is Category.INCOME and chosen.amount <= 0
+    return "" if is_income_paid else merchant_of(chosen.label)
+
+
+def _is_income_apart(ledger: Ledger, chosen: Operation, category: Category) -> bool:
+    """Vrai si ce choix laisse à part ce que le marchand paie, ou ce qu'il reçoit."""
+    if category is Category.INCOME:
+        return True
+    income = Correction(merchant_of(chosen.label), Category.INCOME)
+    return chosen.amount <= 0 and income in ledger.corrections
