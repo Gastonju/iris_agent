@@ -25,12 +25,15 @@ from modules.autonomous_actions.use_cases.understand import (
     hidden_words,
 )
 from modules.autonomous_actions.use_cases.understand_private import (
+    addresses_in,
     email_said,
+    is_address_lost,
     only_given,
     phone_said,
     show,
     texts_of,
 )
+from shared.action_texts import length_text
 from shared.actions import (
     BOOKING_WAYS,
     DEFAULT_EVENT_MIN,
@@ -147,7 +150,10 @@ def read_answer(
     bookings = [card for card in (*kept, *added) if isinstance(card, Booking)]
     added = [card for card in added if not _is_noted_by_itself(card, bookings)]
     room = MAX_CARDS - sum(kept[place] not in (None, drafts[place]) for place in returned)
-    return Reading(kept, tuple(added[:room]), is_partial or len(added) > room)
+    is_partial |= len(added) > room
+    cards = [card for card in (*drafts, *kept, *added[:room]) if card is not None]
+    is_lost = is_address_lost(request, (row.get("email") for row in rows), cards)
+    return Reading(kept, tuple(added[:room]), is_partial or is_lost, is_lost)
 
 
 def _place(number: object, drafts: Sequence[Action]) -> int | None:
@@ -255,11 +261,15 @@ def _card(
         one_line(text(row.get(name)), MAX_SHORT_CHARS) for name in ("what", "place", "city")
     )
     day, at = _moment(row, today)
-    if kind in _TASKS:
-        return NewTask(_with_hour(what, at), _TASKS[kind], day)
-    if kind == EVENT_TYPE:
-        return NewEvent(what, place, day, at, _minutes(row.get("minutes")))
     phone, email = phone_said(row.get("phone"), request), email_said(row.get("email"), request)
+    # Ce que l'IA range dans une case que la fiche n'a pas va dans une autre.
+    if kind in _TASKS:
+        length = _length(row.get("minutes"))
+        title = what and _joined(what, place, city, phone, email, length)
+        return NewTask(_with_hour(title, at), _TASKS[kind], day)
+    if kind == EVENT_TYPE:
+        title, where = what and _joined(what, phone, email), _joined(place, city)
+        return NewEvent(title, where, day, at, _minutes(row.get("minutes")))
     if kind == MESSAGE_TYPE:
         return Message(
             recipient=one_line(text(row.get("recipient")), MAX_SHORT_CHARS),
@@ -272,6 +282,8 @@ def _card(
     booked = _BOOKINGS[kind]
     if booked is BookingKind.TABLE and plain(what) in (*_NOT_A_WISH, plain(place)):
         what = ""
+    if booked is BookingKind.OTHER and what:
+        what = _joined(what, _length(row.get("minutes")))
     return Booking(
         booked,
         what=what,
@@ -310,6 +322,17 @@ def _text(value: object, *, words: tuple[str, ...], written: str) -> str:
     # Nettoyé avant : un signe invisible au milieu d'un lien le ferait passer.
     text = several_lines(show(text, words), MAX_TEXT_CHARS)
     return several_lines(only_given(text, written), MAX_TEXT_CHARS)
+
+
+def _joined(text: str, *others: str) -> str:
+    """Le texte, puis ce qu'il ne dit pas déjà. Jamais coupé : un numéro en serait un autre."""
+    for other in others:
+        address = addresses_in([other])
+        is_there = address <= addresses_in([text]) if address else plain(other) in plain(text)
+        longer = f"{text}, {other}" if text else other
+        if not is_there and len(longer) <= MAX_SHORT_CHARS:
+            text = longer
+    return text
 
 
 def _with_hour(title: str, at: time | None) -> str:
@@ -359,6 +382,13 @@ def _people(value: object) -> int | None:
 
 def _minutes(value: object) -> int:
     return min(value, _DAY_MIN) if type(value) is int and value > 0 else DEFAULT_EVENT_MIN
+
+
+def _length(minutes: object) -> str:
+    """Durée dite par la personne, en toutes lettres. Vide sinon."""
+    if type(minutes) is int and 0 < minutes <= _DAY_MIN:
+        return length_text(minutes)
+    return ""
 
 
 def _way(value: object, allowed: Collection[Way]) -> Way | None:

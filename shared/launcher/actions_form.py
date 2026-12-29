@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import QCompleter, QLineEdit, QVBoxLayout, QWidget
 
+from shared.action_texts import length_text
 from shared.actions import (
     BOOKING_WAYS,
     MAX_PEOPLE,
@@ -383,18 +384,6 @@ class ActionFields(QWidget):
         for cell, _share in cells:
             row.addWidget(cell)
         self._layout.addLayout(row)
-
-
-def length_text(minutes: int) -> str:
-    """Durée d'un évènement : « 45 min », « 1 h », « 1 h 30 ».
-
-    Args:
-        minutes: La durée.
-    """
-    hours, rest = divmod(minutes, 60)
-    if not hours:
-        return tr("{m} min").format(m=rest)
-    return tr("{h} h {m:02d}").format(h=hours, m=rest) if rest else tr("{h} h").format(h=hours)
 
 
 def _people(text: str) -> int | None:

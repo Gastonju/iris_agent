@@ -39,12 +39,14 @@ from shared.actions import (
     MAX_SHORT_CHARS,
     Action,
     Booking,
+    BookingKind,
     Contact,
     Message,
     NewEvent,
     PastAction,
     Step,
     StepStatus,
+    Way,
     as_agreed,
     is_correctable,
     missing_fields,
@@ -296,6 +298,8 @@ class AutonomousActions(QObject):
         self._is_partly_read = reading.is_partial
         self._is_not_understood = not (asked or reading.added or reading.is_partial)
         self._steps = {id_: replace(step, is_corrected=False) for id_, step in self._steps.items()}
+        # La personne a donné un numéro que l'IA a perdu : celui du carnet serait un autre.
+        contacts = () if reading.is_address_lost else self._notebook.contacts
         touched: dict[int, Step] = {}
         dropped: dict[int, Step] = {}
         for sent, action in asked:
@@ -306,9 +310,9 @@ class AutonomousActions(QObject):
             if action is None:
                 dropped[step.id] = self._steps.pop(step.id)
             else:
-                touched[step.id] = self._corrected(step, action)
+                touched[step.id] = self._corrected(step, action, contacts)
         for action in reading.added:
-            step = Step(next(self._ids), self._completed(action))
+            step = Step(next(self._ids), self._completed(action, contacts))
             touched[step.id] = step
         self._steps |= touched
         self._dropped |= dropped
@@ -319,18 +323,27 @@ class AutonomousActions(QObject):
             return not_understood_text(self.steps)
         return reply_about(self.steps, touched, dropped.values(), self._now())
 
-    def _corrected(self, step: Step, action: Action) -> Step:
+    def _corrected(self, step: Step, action: Action, contacts: tuple[Contact, ...]) -> Step:
         """La fiche, changée par une demande : à confirmer, sauf si sa page ouverte sert encore."""
-        if step.status is StepStatus.OPENED and _is_page_still_right(step.action, action):
+        is_opened = step.status is StepStatus.OPENED
+        if is_opened and _is_page_still_right(step.action, action, self._now()):
             return replace(step, action=action, is_corrected=True)
-        return Step(step.id, self._completed(action), is_corrected=True)
+        return Step(step.id, self._completed(action, contacts, step.action), is_corrected=True)
 
-    def _completed(self, action: Action) -> Action:
-        """Une fiche remplie par l'IA, avec ce que seul ce PC connaît."""
+    def _completed(
+        self, action: Action, contacts: tuple[Contact, ...], before: Action | None = None
+    ) -> Action:
+        """Une fiche remplie par l'IA, avec ce que seul ce PC connaît.
+
+        Le numéro qu'elle avait déjà reste tel que la personne l'a laissé, même effacé.
+        """
         if not isinstance(action, Message):
             return action
-        message = replace(action, phone=tidy_phone(action.phone, self._country))
-        return with_contact(message, self._notebook.contacts)
+        known = before if isinstance(before, Message) else Message()
+        if action.phone != known.phone:
+            action = replace(action, phone=tidy_phone(action.phone, self._country))
+        is_same_person = action.recipient.casefold() == known.recipient.casefold()
+        return action if is_same_person else with_contact(action, contacts)
 
     # ─── Les fiches ───────────────────────────────────────────────────────────
 
@@ -474,7 +487,8 @@ class AutonomousActions(QObject):
         # La plus ancienne s'en va, jamais celle que la personne vient de finir.
         for old in done[: 1 - MAX_DONE]:
             del self._steps[old]
-        if self._enabled and len(done) == len(others):
+        is_last = len(done) == len(others) and not self._is_thinking
+        if self._enabled and is_last:
             self.replied.emit(tr(_ALL_DONE))
 
     def _save(self, step: Step, retry: StepStatus) -> None:
@@ -562,9 +576,16 @@ def _system_country() -> str:
     return QLocale.territoryToCode(QLocale.system().territory())
 
 
-def _is_page_still_right(opened: Action, corrected: Action) -> bool:
-    """La page ouverte sert encore : autre moment, ou un détail choisi sur cette page."""
+def _is_page_still_right(opened: Action, corrected: Action, now: datetime) -> bool:
+    """La page ouverte sert encore : autre heure, ou un détail choisi sur cette page."""
     if not (isinstance(opened, Booking) and isinstance(corrected, Booking)):
+        return False
+    if missing_fields(corrected, now):
+        # Un jour que l'IA a mal écrit : la fiche le redemande.
+        return False
+    is_film = opened.kind is BookingKind.CINEMA and opened.way is Way.ONLINE
+    if opened.way is Way.EMAIL or (is_film and opened.day != corrected.day):
+        # L'e-mail dit toujours l'ancienne demande, la page les séances de l'autre jour.
         return False
     is_same_demand = as_agreed(opened, corrected) == corrected
     is_same_goal = opened.what in ("", corrected.what) and opened.place in ("", corrected.place)

@@ -926,6 +926,63 @@ def test_a_thing_to_do_at_a_given_hour_is_an_appointment() -> None:
     assert _corrected({**_echo(1, noted), "time": "15:30"}, noted).title == "Maths (15:30)"
 
 
+@pytest.mark.parametrize(
+    ("card", "kept"),
+    [
+        # Un évènement n'a qu'un lieu.
+        (_card("event", what="Dentiste", city="Lyon"), NewEvent("Dentiste", "Lyon")),
+        (
+            _card("event", what="Concert", place="Zénith", city="Lyon"),
+            NewEvent("Concert", "Zénith, Lyon"),
+        ),
+        (
+            _card("event", what="Concert", place="Zénith de lyon", city="Lyon"),
+            NewEvent("Concert", "Zénith de lyon"),
+        ),
+        # Une tâche n'a qu'un titre.
+        (
+            _card("exam", what="Maths", place="salle B12", time="14:00"),
+            NewTask("Maths, salle B12 (14:00)", TaskKind.EXAM),
+        ),
+        (
+            _card("task", what="Acheter du pain chez Paul", place="Paul", city="Lyon"),
+            NewTask("Acheter du pain chez Paul, Lyon"),
+        ),
+        (_card("task", what="Réviser", minutes=90), NewTask("Réviser, 1 h 30")),
+        (_card("task", what="Appeler Ada", phone=TYPED_PHONE), NewTask(f"Appeler Ada, {PHONE}")),
+        (
+            _card("task", what=f"Appeler le {TYPED_PHONE}", phone=PHONE),
+            NewTask(f"Appeler le {TYPED_PHONE}"),
+        ),
+        (_card("event", what="Écrire à Ada", email=EMAIL), NewEvent(f"Écrire à Ada, {EMAIL}")),
+        # La durée d'une réservation se dit au téléphone, avec le reste.
+        (
+            _card("other", what="court de tennis", minutes=120),
+            Booking(BookingKind.OTHER, "court de tennis, 2 h"),
+        ),
+        (
+            _card("other", what="court de tennis, 2 h", minutes=120),
+            Booking(BookingKind.OTHER, "court de tennis, 2 h"),
+        ),
+        # Sans titre, la fiche le demande.
+        (_card("task", place="Paul"), NewTask()),
+        (_card("event", phone=PHONE), NewEvent()),
+        (_card("other", minutes=120), Booking(BookingKind.OTHER)),
+    ],
+)
+def test_what_has_no_field_of_its_own_is_still_written(card: dict[str, Any], kept: Action) -> None:
+    """« Le dentiste à Lyon » : l'IA remplit la ville, que cette fiche n'a pas."""
+    assert _only(card, f"une demande, {TYPED_PHONE}, {EMAIL}") == kept
+
+
+def test_what_is_written_already_is_not_added_again() -> None:
+    """L'IA rend la fiche, et range à sa façon ce que le titre ou le lieu disait."""
+    exam = NewTask("Maths, salle B12 (14:00)", TaskKind.EXAM, FRIDAY)
+    assert _corrected({**_echo(1, exam), "place": "Salle B12", "time": "14:00"}, exam) is exam
+    concert = NewEvent("Concert", "Zénith, Lyon", FRIDAY)
+    assert _corrected({**_echo(1, concert), "place": "Zénith", "city": "Lyon"}, concert) is concert
+
+
 def test_a_thing_to_do_that_gets_an_hour_keeps_the_rest() -> None:
     """« Plutôt à 18 h » : l'IA n'écrit parfois que l'heure."""
     call = NewTask("Appeler le plombier", due=date(2026, 12, 30))
@@ -1009,6 +1066,52 @@ def test_iris_says_when_something_could_not_be_read(card: dict[str, Any]) -> Non
 def test_iris_says_nothing_when_everything_was_read(card: dict[str, Any]) -> None:
     """Sinon la phrase serait toujours là, et plus personne ne la lirait."""
     assert not _read(FakeAi(card)).is_partial
+
+
+@pytest.mark.parametrize(
+    ("request_text", "fields", "is_lost"),
+    [
+        # Oublié, ou mal recopié par l'IA.
+        (f"écris à Thomas au {TYPED_PHONE}", {}, True),
+        (f"écris à Thomas au {TYPED_PHONE}", {"phone": "+33612345677"}, True),
+        (f"un mail à {EMAIL}", {}, True),
+        # Mal écrit par la personne : l'IA le recopie, Iris n'en veut pas.
+        ("écris à Thomas au 06 12 34 56 7O", {"phone": "06 12 34 56 7O"}, True),
+        ("un mail à thomas@example", {"email": "thomas@example"}, True),
+        ("un mail à rené@example.com", {"email": "rené@example.com"}, True),
+        ("un mail à thomas arobase example point com", {"email": EMAIL}, True),
+        # À sa place, ou dans le message.
+        (f"écris à Thomas au {TYPED_PHONE}", {"phone": PHONE}, False),
+        (f"un mail à {EMAIL}", {"email": EMAIL}, False),
+        (f"donne le {TYPED_PHONE} à Thomas", {"text": "Son numéro : 06 12 34 56 78"}, False),
+        # Inventé par l'IA.
+        ("écris à Thomas", {"phone": PHONE, "email": EMAIL}, False),
+        ("écris à @Thomas", {}, False),
+    ],
+)
+def test_a_number_that_no_card_has_is_said(
+    request_text: str, fields: dict[str, str], is_lost: bool
+) -> None:
+    """Sans un mot, le carnet mettrait à sa place un autre numéro de Thomas."""
+    card = _card("message", **{"recipient": "Thomas", "text": "Salut", "way": "copy", **fields})
+    reading = _read(FakeAi(card), request_text)
+    assert (reading.is_partial, reading.is_address_lost) == (is_lost, is_lost)
+
+
+def test_a_number_is_never_cut_to_fit_a_title() -> None:
+    """Plus court, il serait celui de quelqu'un d'autre : mieux vaut le dire perdu."""
+    title = "a" * (MAX_SHORT_CHARS - 5)
+    reading = _read(FakeAi(_card("task", what=title, phone=PHONE)), f"rappelle le {TYPED_PHONE}")
+    assert reading == Reading((), (NewTask(title),), is_partial=True, is_address_lost=True)
+
+
+def test_a_number_on_a_card_already_there_is_not_lost() -> None:
+    """« Retire le message au 06… », « remplace-le par le 07… » : la demande en cite deux."""
+    request = f"remplace le {TYPED_PHONE} par le 07 00 00 00 01"
+    card = _card("message", draft=1, phone="07 00 00 00 01")
+    assert not _read(FakeAi(card), request, [TO_THOMAS]).is_partial
+    dropped = _read(FakeAi(dropped=(1,)), f"annule le message au {TYPED_PHONE}", [TO_THOMAS])
+    assert dropped == Reading((None,))
 
 
 def test_a_correction_iris_cannot_read_is_said() -> None:

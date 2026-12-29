@@ -60,6 +60,7 @@ TABLE = Booking(
 CINEMA = Booking(BookingKind.CINEMA, "Dune", "Pathé", day=FRIDAY, time=time(18), people=2)
 MESSAGE = Message("Thomas", "On se voit à 20 h ?", way=Way.WHATSAPP, phone="+33612345678")
 COPY = Message("Thomas", "On se voit à 20 h ?", way=Way.COPY)
+BY_MAIL = replace(TABLE, way=Way.EMAIL, email="ada@example.com")
 EVENT = NewEvent("Dentiste", "Rue Hoche", FRIDAY, time(9), 45)
 TASK = NewTask("Rendre le devoir", TaskKind.HOMEWORK, FRIDAY)
 THOMAS = Contact("Thomas Durand", "+33612345678", "thomas@example.com")
@@ -431,12 +432,21 @@ def test_a_request_moves_an_opened_booking(make_bench: MakeBench) -> None:
         # Choisis sur la page, ou dits au téléphone.
         (replace(CINEMA, what="", place="", time=None), CINEMA, StepStatus.OPENED),
         (TABLE, replace(TABLE, what="en terrasse"), StepStatus.OPENED),
+        (CINEMA, replace(CINEMA, time=time(21)), StepStatus.OPENED),
         # La page ouverte, ou la demande partie, parle d'autre chose.
         (TABLE, replace(TABLE, place="Chez Lina"), StepStatus.DRAFT),
         (CINEMA, replace(CINEMA, what="Alien"), StepStatus.DRAFT),
         (TABLE, replace(TABLE, people=4), StepStatus.DRAFT),
         (TABLE, replace(TABLE, city="Lyon"), StepStatus.DRAFT),
         (TABLE, replace(TABLE, way=Way.PHONE, phone="+33476000000"), StepStatus.DRAFT),
+        # Elle montre les séances de l'autre jour.
+        (CINEMA, replace(CINEMA, day=date(2027, 1, 2)), StepStatus.DRAFT),
+        # Envoyé tel quel, l'e-mail dirait 20 h, et l'agenda 21 h.
+        (BY_MAIL, replace(BY_MAIL, time=time(21)), StepStatus.DRAFT),
+        (BY_MAIL, replace(BY_MAIL, what="allergie aux noix"), StepStatus.DRAFT),
+        # Illisible dans la réponse de l'IA : à redemander, au lieu d'être noté sans.
+        (TABLE, replace(TABLE, time=None), StepStatus.DRAFT),
+        (TABLE, replace(TABLE, day=None), StepStatus.DRAFT),
     ],
 )
 def test_an_opened_booking_is_confirmed_again_if_its_page_no_longer_fits(
@@ -688,6 +698,20 @@ def test_iris_says_when_everything_is_ready(make_bench: MakeBench) -> None:
     assert heard == ["Tout est prêt"]
 
 
+def test_nothing_is_ready_while_a_request_is_on_its_way(make_bench: MakeBench) -> None:
+    """L'agenda répond pendant ce temps : d'autres fiches arrivent."""
+    bench, heard = make_bench((COPY,)), list[str]()
+    bench.diary.saves = None
+    bench.confirm(EVENT)
+    bench.actions.replied.connect(heard.append)
+    bench.ai.hold()
+    bench.actions.ask("et préviens Thomas")
+    bench.diary.waiting[0](Saved.EVERYWHERE)
+    bench.ai.may_answer.set()
+    let_ai_finish()
+    assert heard == ["C'est prêt. Relis, puis confirme."]
+
+
 def test_a_paused_module_says_nothing(make_bench: MakeBench) -> None:
     """L'agenda répond après la mise en pause : la fiche se termine, sans un mot."""
     bench, heard = make_bench(), list[str]()
@@ -802,6 +826,31 @@ def test_a_message_sent_to_someone_else_changes_number(make_bench: MakeBench) ->
     assert bench.shown == (replace(NEW, recipient="Léa", phone=lea.phone, way=Way.WHATSAPP),)
 
 
+@pytest.mark.parametrize("left", ["", "+33 6 12 34 5A 78"], ids=["erased", "misspelled"])
+def test_a_request_leaves_the_number_as_the_person_left_it(
+    make_bench: MakeBench, left: str
+) -> None:
+    """Effacé exprès, il ne revient pas du carnet : c'est peut-être un autre Thomas."""
+    draft = replace(MESSAGE, phone=left)
+    later = replace(draft, text="On se voit à 21 h ?")
+    bench = make_bench(Reading((later,)), contacts=(THOMAS,))
+    bench.actions.add(draft)
+    bench.ask("plutôt à 21 h")
+    assert bench.shown == (later,)
+
+
+def test_the_notebook_never_replaces_the_number_the_person_gave(make_bench: MakeBench) -> None:
+    """L'IA l'a oublié, ou mal recopié : mieux vaut aucun numéro que celui du carnet."""
+    lea = replace(NEW, recipient="Léa")
+    bench = make_bench(
+        Reading((lea,), (NEW,), is_partial=True, is_address_lost=True),
+        contacts=(THOMAS, Contact("Léa", "+33600000000")),
+    )
+    bench.actions.add(MESSAGE)
+    bench.ask("plutôt à Léa au 06 99 88 77 66, et écris aussi à Thomas")
+    assert bench.shown == (lea, NEW)
+
+
 def test_a_card_filled_by_hand_keeps_its_recipient(make_bench: MakeBench) -> None:
     """Seule l'IA laisse un nom sans numéro : la personne, elle, a pu le vouloir."""
     bench = make_bench(contacts=(THOMAS,))
@@ -811,9 +860,11 @@ def test_a_card_filled_by_hand_keeps_its_recipient(make_bench: MakeBench) -> Non
 
 def test_the_number_of_a_message_gets_its_country(make_bench: MakeBench) -> None:
     """Celui que l'IA a relevé dans la demande : WhatsApp ne lit que la forme internationale."""
-    bench = make_bench((replace(MESSAGE, phone="0612345678"),))
+    given = replace(MESSAGE, phone="0612345678")
+    bench = make_bench(Reading((given,), (given,)))
+    bench.actions.add(replace(MESSAGE, phone=""))
     bench.ask()
-    assert bench.shown == (MESSAGE,)
+    assert bench.shown == (MESSAGE, MESSAGE)
 
 
 @pytest.mark.parametrize("change", [False, True], ids=["added", "changed"])

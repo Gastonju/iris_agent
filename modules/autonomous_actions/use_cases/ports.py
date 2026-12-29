@@ -22,6 +22,9 @@ class Reading:
     added: tuple[Action, ...] = field(default=(), repr=False)
     # Quelque chose de la réponse ne se lisait pas, et aucune fiche ne le redemandera.
     is_partial: bool = False
+    # La personne a donné un numéro ou une adresse, et aucune fiche ne l'a. Le carnet n'en met
+    # alors pas un autre à la place.
+    is_address_lost: bool = False
 
 
 class Interpreter(Protocol):

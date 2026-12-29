@@ -91,6 +91,7 @@ _LINK = "|".join(
 # L'adresse d'abord : le début de « jean.li@example.com » a l'air d'un site.
 _ADDRESS = re.compile(rf"({_EMAIL.pattern}|{_LINK})")
 _LINK_START = re.compile(r"(?:https?:/+)?(?:www\.)?", re.IGNORECASE)
+_AT = re.compile(r"@|\barobase\b", re.IGNORECASE)
 
 _MARK = re.compile(r"⟦([0-9]{1,4})⟧")
 # À donner à l'IA avec un texte passé par `hide`.
@@ -163,6 +164,26 @@ def email_said(value: object, request: str) -> str:
         if email.casefold() == wanted and email.isascii() and len(email) <= MAX_SHORT_CHARS:
             return email
     return ""
+
+
+def is_address_lost(request: str, emails: Iterable[object], cards: Iterable[Action]) -> bool:
+    """La personne a donné un numéro ou une adresse, et aucune fiche ne l'a.
+
+    Args:
+        request: La demande entière.
+        emails: Les adresses e-mail que l'IA a écrites.
+        cards: Les fiches d'avant la demande, et celles d'après.
+    """
+    if not addresses_in([request]) <= addresses_in(texts_of(cards)):
+        return True
+    # « thomas@pro », « thomas arobase pro point fr » : l'IA y a vu une adresse, pas Iris.
+    is_unreadable = any(email and not email_said(email, request) for email in emails)
+    return is_unreadable and _AT.search(request) is not None
+
+
+def addresses_in(texts: Iterable[str]) -> set[str]:
+    """Numéros et adresses écrits dans des textes, sous une seule forme. À comparer."""
+    return {_line(word) or word.casefold() for word in private_words(texts)}
 
 
 def only_given(text: str, written: str) -> str:

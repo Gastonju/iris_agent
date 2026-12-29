@@ -104,6 +104,18 @@ def people_text(people: int) -> str:
     return tr("1 personne") if people == 1 else tr("{n} personnes").format(n=people)
 
 
+def length_text(minutes: int) -> str:
+    """Durée : « 45 min », « 1 h », « 1 h 30 ».
+
+    Args:
+        minutes: La durée.
+    """
+    hours, rest = divmod(minutes, 60)
+    if not hours:
+        return tr("{m} min").format(m=rest)
+    return tr("{h} h {m:02d}").format(h=hours, m=rest) if rest else tr("{h} h").format(h=hours)
+
+
 def summary_of(action: Action) -> str:
     """Le quand et le combien, sur une ligne. Vide si rien n'est connu."""
     if isinstance(action, Message):
