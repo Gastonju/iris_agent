@@ -61,7 +61,8 @@ from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
 from shared.table_file import SUFFIXES, FileProblem
 from shared.ui_theme.theme import THEMES, theme_manager
-from tests._finance import MAIN, SAVINGS, TODAY
+from tests._finance import MAIN, SAVINGS, TODAY, ledger, operation
+from tests._finance_desk import Desk
 from tests._finance_screen import (
     DECEMBER,
     DOLLARS,
@@ -1251,6 +1252,38 @@ class TestDues:
         _press(button)
         assert finance.asked == [("remove_due", "tax")]
         assert "Tes échéances" not in shown_text(screen)
+
+
+def test_the_due_dates_of_the_real_module(tmp_path: Path, questions: Questions) -> None:
+    """Du relevé à l'écran, sans faux module : repéré, entré aussi à la main, caché, rappelé."""
+    questions.answer = True
+    rent = [
+        operation(date(2026, month, 5), "PRLV SEPA RESIDENCE DES PINS", "-600", key=str(month))
+        for month in (9, 10, 11, 12)
+    ]
+    desk = Desk(tmp_path)
+    assert _TOO_FEW in shown_text(open_screen(desk.open(ledger(*rent[2:])), "Échéances"))
+    screen = open_screen(desk.open(ledger(*rent)), "Échéances")
+    seen = "RESIDENCE DES PINS\n5 janvier 2027 · dans 7 jours · déjà payé 4 fois\n600,00 €"
+    assert f"À payer d'ici un mois\n600,00 €\n1 paiement\nLes prochains paiements\n{seen}" in (
+        shown_text(screen)
+    )
+
+    _press(shown_button(screen, "Ajouter une échéance"))
+    type_in(named(screen, QLineEdit, "Nom"), "Loyer", is_done=False)
+    named(screen, DateButton, "Date").date = date(2027, 1, 3)
+    type_in(named(screen, QLineEdit, "Montant, si tu le connais"), "600")
+    said = shown_text(screen)
+    assert "À payer d'ici un mois\n600,00 €\n1 paiement\n" in said
+    assert "Loyer\n3 janvier 2027 · dans 5 jours\n600,00 €" in said and seen not in said
+
+    _press(named(screen, QPushButton, "Retirer : Loyer"))
+    _press(named(screen, QPushButton, "Ne plus me prévenir : RESIDENCE DES PINS"))
+    said = shown_text(screen)
+    assert _NOTHING_DUE in said and "RESIDENCE DES PINS\nvers le 5 du mois" in said
+    name = "Me prévenir à nouveau : residence des pins vers le 5 du mois"
+    _press(named(screen, QPushButton, name))
+    assert seen in shown_text(screen)
 
 
 # ─── Comptes ──────────────────────────────────────────────────────────────────
