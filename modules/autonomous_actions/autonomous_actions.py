@@ -627,12 +627,12 @@ def _without_retyping(sent: Step, answer: Action | None) -> Action | None:
     """
     if sent.status is not StepStatus.OPENED or answer is None:
         return answer
-    copied = vars(answer)
-    same: dict[str, Any] = {
-        name: text
-        for name, text in vars(sent.action).items()
-        if isinstance(text, str) and is_same_text(text, copied[name])
-    }
+    same: dict[str, Any] = {}
+    for name, text in vars(sent.action).items():
+        copied = getattr(answer, name, None)
+        # « Plutôt par SMS » : une voie qu'Iris ne connaît pas revient vide, et non en texte.
+        if isinstance(text, str) and isinstance(copied, str) and is_same_text(text, copied):
+            same[name] = text
     return replace(answer, **same)
 
 

@@ -599,6 +599,18 @@ def test_an_opened_message_copied_loosely_is_not_sent_twice(
     assert bench.shown == (MESSAGE,) and bench.actions.is_not_understood
 
 
+def test_an_opened_message_asks_its_way_again(make_bench: MakeBench) -> None:
+    """« Envoie-le plutôt par SMS » : Iris n'en envoie pas, et la voie revient vide."""
+    bench, heard = make_bench(Reading((replace(MESSAGE, way=None),))), list[str]()
+    message = bench.confirm(MESSAGE)
+    bench.actions.replied.connect(heard.append)
+    bench.ask("envoie-le plutôt par SMS")
+    assert bench.shown == (replace(MESSAGE, way=None),) and bench.gone == (MESSAGE,)
+    assert len(heard) == 1 and "le moyen d'envoi" in heard[0]
+    bench.actions.take_back()
+    assert bench.step(message).status is StepStatus.OPENED
+
+
 def test_an_opened_booking_copied_loosely_keeps_its_page(make_bench: MakeBench) -> None:
     """« Plutôt à 21 h » : le nom du restaurant reste comme la personne l'a écrit."""
     later = replace(TABLE, time=time(21))
