@@ -24,7 +24,7 @@ from PySide6.QtCore import (
     Qt,
     QTime,
 )
-from PySide6.QtGui import QFontDatabase, QMouseEvent, QTextCursor, QWheelEvent
+from PySide6.QtGui import QFontDatabase, QHideEvent, QMouseEvent, QTextCursor, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -841,6 +841,13 @@ def test_each_field_changes_its_own_line(
     assert actions.steps[0].action == expected
 
 
+def test_a_pasted_number_or_address_loses_what_is_not_seen() -> None:
+    """WhatsApp et Excel l'entourent de signes invisibles."""
+    assert actions_fields.message_phone("\u202a+33 6 12 34 56 78\u202c") == "+33612345678"
+    assert actions_fields.message_phone("\u202a+33 6 12 34 56 7O\u202c") == "+33 6 12 34 56 7O"
+    assert actions_fields.message_email("\u200bthomas @example.com ") == "thomas@example.com"
+
+
 def test_a_text_never_exceeds_its_limit(show: Show) -> None:
     actions = FakeActions(TABLE, _EMAIL)
     screen = show(actions)
@@ -849,9 +856,14 @@ def test_a_text_never_exceeds_its_limit(show: Show) -> None:
         (table, "Ville", MAX_SHORT_CHARS),
         (message, "Message", MAX_TEXT_CHARS),
     ):
-        _write(_named(root, name), "a" * limit)
-        QTest.keyClicks(_named(root, name), "b")
-        assert _named(root, name).toPlainText() == "a" * limit
+        field = _named(root, name)
+        _write(field, "a" * limit)
+        cursor = field.textCursor()
+        cursor.setPosition(limit // 2)
+        field.setTextCursor(cursor)
+        QTest.keyClicks(field, "b")
+        assert field.toPlainText() == "a" * limit
+        assert field.textCursor().position() == limit // 2
 
 
 @pytest.mark.parametrize("has_keyboard", [False, True])
@@ -1094,6 +1106,19 @@ def test_a_refusal_is_shown_with_the_card_of_the_module(show: Show) -> None:
     assert actions.confirmed == [replace(TABLE, people=8)]
 
 
+def test_a_refusal_gives_way_to_what_the_card_says_next(show: Show) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    # Il manque quelque chose : c'est cela qu'il faut lire.
+    actions.on_confirm = lambda: actions.put(1, action=replace(TABLE, people=None))
+    _click(screen, "Confirmer et ouvrir Google Maps")
+    assert "Il me manque le nombre de personnes." in shown_text(screen)
+    assert "Rien n'a été fait" not in shown_text(screen)
+    # Corrigée depuis par Iris, la fiche n'est plus celle qui a été refusée.
+    actions.put(1, action=replace(TABLE, people=4), is_corrected=True)
+    assert _CHANGED in shown_text(screen) and "Rien n'a été fait" not in shown_text(screen)
+
+
 def test_only_what_is_shown_can_be_confirmed(show: Show, monkeypatch: pytest.MonkeyPatch) -> None:
     """Un changement que le module n'a pas pris ne lance pas la fiche d'avant."""
     actions = FakeActions(TABLE)
@@ -1229,6 +1254,17 @@ def test_nothing_opened_is_said_first(show: Show) -> None:
     assert "Rien ne s'est ouvert" in shown_text(screen)
     assert "Le message est prêt" not in shown_text(screen)
     assert _button_texts(_cards(screen)[0]) == ["Ouvrir à nouveau", "C'est envoyé", "Retirer"]
+
+
+def test_a_page_that_does_not_open_again_is_said(show: Show) -> None:
+    actions = FakeActions(TABLE)
+    actions.put(1, status=StepStatus.OPENED)
+    screen = show(actions)
+    actions.put(1, problem=StepProblem.NOT_OPENED)
+    assert "Rien ne s'est ouvert" in shown_text(screen)
+    actions.put(1, problem=None)
+    assert "Rien ne s'est ouvert" not in shown_text(screen)
+    assert "La page est ouverte dans ton navigateur." in shown_text(screen)
 
 
 def test_the_booked_hour_can_be_corrected(show: Show) -> None:
@@ -1925,8 +1961,29 @@ def test_a_number_typed_before_the_name_goes_with_that_name(show: Show) -> None:
     # Une fois ce nom écrit, le numéro est à Julie : il ne suit pas chez Léa.
     QTest.keyClick(to, Qt.Key.Key_Return)
     assert actions.steps[0].action.phone == "+33611111111"  # type: ignore[union-attr]
-    _write(to, "Lea Petit")
-    assert actions.steps[0].action.phone == _LEA.phone  # type: ignore[union-attr]
+    # Même une fois ce nom-là écrit, et même en revenant en arrière.
+    for name, phone in (("Lea Petit", _LEA.phone), ("Julie", "+33611111111")):
+        _write(to, name)
+        QTest.keyClick(to, Qt.Key.Key_Return)
+        assert actions.steps[0].action.phone == phone  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        replace(MESSAGE, phone="", way=Way.EMAIL, email="thomas@travail.example"),
+        replace(MESSAGE, phone="+33611111111"),
+    ],
+)
+def test_what_the_request_gave_comes_back_with_the_name(show: Show, given: Message) -> None:
+    """« Écris à Thomas au 06 11… » : ce numéro-là, même si le carnet en connaît un autre."""
+    actions = FakeActions(given)
+    actions.contacts = (JULIE, THOMAS)
+    screen = show(actions)
+    _write(_named(screen, "À qui"), "Thoma")
+    assert actions.steps[0].action == replace(given, recipient="Thoma", phone="", email="")
+    _write(_named(screen, "À qui"), "Thomas")
+    assert actions.steps[0].action == given
 
 
 def test_a_number_corrected_for_a_contact_stays_hers(show: Show) -> None:
@@ -1977,10 +2034,11 @@ def test_a_contact_chosen_in_the_list_replaces_the_former(show: Show) -> None:
     choose("Julie")
     assert actions.steps[0].action == replace(MESSAGE, recipient="Julie", phone=JULIE.phone)
     assert _named(screen, "À qui").text() == "Julie"
-    # Et sur ce qui était tapé à la main.
-    _write(_named(screen, "Numéro de téléphone"), "+33611111111")
-    choose("Thomas")
-    assert actions.steps[0].action == known
+    # Et sur ce qui était tapé à la main, pour quelqu'un d'autre ou pour lui.
+    for _ in range(2):
+        _write(_named(screen, "Numéro de téléphone"), "+33611111111")
+        choose("Thomas")
+        assert actions.steps[0].action == known
 
 
 # ─── À la voix ───
@@ -2163,6 +2221,20 @@ def test_the_keyboard_stays_in_a_card_when_iris_stops(show: Show) -> None:
     assert _STOPPED in shown_text(screen)
 
 
+def test_the_page_goes_back_to_what_iris_heard_when_nobody_types(show: Show) -> None:
+    """Le clavier est sur un bouton, plus bas : rien ne s'écrit sous les doigts."""
+    voice = FakeVoice()
+    screen = show(FakeActions(TABLE, TABLE, MESSAGE, voice=voice))
+    _click(screen, "Parler")
+    remove, area = shown_button(_cards(screen)[2], "Retirer"), scroll_area_of(screen)
+    assert area is not None
+    area.ensureWidgetVisible(remove)
+    remove.setFocus()
+    assert not _is_in_view(_request(screen))
+    _let_iris_stop(voice, "Une table vendredi")
+    assert _is_in_view(_request(screen))
+
+
 @pytest.mark.parametrize(("share", "said"), [(-1.0, "0 %"), (0.42, "42 %"), (7.0, "100 %")])
 def test_the_download_says_how_far_it_is(show: Show, share: float, said: str) -> None:
     voice = FakeVoice(VoiceState.DOWNLOADING)
@@ -2191,6 +2263,23 @@ def test_the_microphone_closes_with_the_page(show: Show) -> None:
     voice.go(VoiceState.DOWNLOADING)
     _click(screen, "Historique")
     assert voice.calls == ["listen", "cancel"]
+
+
+class _Minimised(QHideEvent):
+    """Ce que Qt envoie quand la fenêtre est réduite."""
+
+    def spontaneous(self) -> bool:
+        return True
+
+
+def test_the_microphone_stays_open_while_the_window_is_minimised(show: Show) -> None:
+    """La personne parle encore. Elle a une demi-minute, comme d'habitude."""
+    voice = FakeVoice()
+    screen = show(FakeActions(voice=voice))
+    _click(screen, "Parler")
+    for zone in screen.findChildren(actions_voice_zone.VoiceZone):
+        zone.hideEvent(_Minimised())
+    assert voice.calls == ["listen"]
 
 
 # ─── Historique ───
@@ -2302,6 +2391,10 @@ def test_the_name_for_bookings_is_kept(show: Show) -> None:
     assert name.text() == "  Marie   Martin "
     QTest.keyClick(name, Qt.Key.Key_Return)
     assert actions.booking_name == "Marie Martin"
+    # Collé avec un signe invisible.
+    name.setText("\u200bMartin")
+    QTest.keyClick(name, Qt.Key.Key_Return)
+    assert actions.booking_name == "Martin"
     _write(name, "Ada")
     _click(screen, "Demander")
     assert actions.booking_name == "Ada"
