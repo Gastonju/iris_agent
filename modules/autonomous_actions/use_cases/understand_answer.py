@@ -191,6 +191,10 @@ def _loses_something(said: Mapping[str, Any], card: Action, today: date) -> bool
     if isinstance(card, NewEvent) and type(minutes) is int and minutes > _DAY_MIN:
         # « Du 9 au 16 » : l'évènement n'occupe que le premier jour.
         return True
+    if isinstance(card, NewTask) and not card.title:
+        # Iris redemande le titre, mais lui seul aurait dit l'heure et le lieu (voir `_card`).
+        if any(_word(said.get(name)) not in ("", *_ERASED) for name in ("time", "place", "city")):
+            return True
     read: dict[Field, object] = {}
     if isinstance(card, Message):
         read[Field.WAY] = _way(said.get("way"), MESSAGE_WAYS)

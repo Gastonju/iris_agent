@@ -452,13 +452,19 @@ def test_a_request_moves_an_opened_booking(make_bench: MakeBench) -> None:
 def test_an_opened_booking_is_confirmed_again_if_its_page_no_longer_fits(
     make_bench: MakeBench, opened: Booking, corrected: Booking, status: StepStatus
 ) -> None:
-    """Rien ne s'ouvre tout seul : un autre restaurant attend un nouveau clic."""
-    bench = make_bench(Reading((corrected,)))
+    """Rien ne s'ouvre tout seul, et l'ancienne était peut-être déjà réservée."""
+    bench, heard = make_bench(Reading((corrected,))), list[str]()
     step_id = bench.confirm(opened)
+    bench.actions.replied.connect(heard.append)
     bench.ask()
-    step = bench.step(step_id)
-    assert (step.action, step.status, step.is_corrected) == (corrected, status, True)
+    is_another = status is StepStatus.DRAFT
+    (step,) = bench.actions.steps
+    assert (step.action, step.status, step.is_corrected) == (corrected, status, not is_another)
     assert len(bench.desktop.opened) == 1
+    assert bench.gone == ((opened,) if is_another else ())
+    assert (TELL_THE_PLACE in heard[0]) is is_another and "retiré" not in heard[0]
+    bench.actions.take_back()
+    assert bench.step(step_id).status is StepStatus.OPENED
 
 
 def test_only_what_is_not_over_leaves_with_a_request(make_bench: MakeBench) -> None:
@@ -478,7 +484,7 @@ def test_cancelling_an_opened_booking_does_not_cancel_it_there(make_bench: MakeB
     step_id = bench.confirm(TABLE)
     bench.actions.replied.connect(heard.append)
     bench.ask("laisse tomber le resto, et préviens Thomas")
-    assert heard == [f"C'est retiré. {TELL_THE_PLACE} C'est prêt. Relis, puis confirme."]
+    assert heard == [f"{TELL_THE_PLACE} C'est prêt. Relis, puis confirme."]
     bench.actions.take_back()
     assert bench.shown == (TABLE, COPY) and bench.step(step_id).status is StepStatus.OPENED
 
@@ -823,7 +829,25 @@ def test_a_message_sent_to_someone_else_changes_number(make_bench: MakeBench) ->
     bench = make_bench(Reading((replace(NEW, recipient="Léa"),)), contacts=(THOMAS, lea))
     bench.actions.add(MESSAGE)
     bench.ask("plutôt à Léa")
-    assert bench.shown == (replace(NEW, recipient="Léa", phone=lea.phone, way=Way.WHATSAPP),)
+    to_lea = replace(NEW, recipient="Léa", phone=lea.phone, way=Way.WHATSAPP)
+    assert bench.shown == (to_lea,)
+    # C'était « préviens aussi Léa », mal compris : le message de Thomas n'est pas perdu.
+    bench.actions.take_back()
+    assert bench.shown == (MESSAGE, to_lea)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [("", "Léa"), ("Thomas", "thomas"), ("Thomas", "Thomas Durand"), ("Hélène D.", "helene")],
+)
+def test_the_same_person_named_better_keeps_the_card(
+    make_bench: MakeBench, before: str, after: str
+) -> None:
+    bench = make_bench(Reading((replace(NEW, recipient=after),)))
+    step_id = bench.actions.add(replace(NEW, recipient=before))
+    bench.ask()
+    assert bench.shown == (replace(NEW, recipient=after),) and bench.gone == ()
+    assert bench.step(step_id).is_corrected
 
 
 @pytest.mark.parametrize("left", ["", "+33 6 12 34 5A 78"], ids=["erased", "misspelled"])

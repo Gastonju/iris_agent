@@ -1039,6 +1039,10 @@ def test_a_film_is_not_noted_twice() -> None:
         _card("table", way="pigeon"),
         _card("cinema", day="2027-01-01", time="soir", people=2),
         _card("event", what="Vacances", day="2027-01-09", minutes=11_520),
+        # Le titre manque, et lui seul aurait dit l'heure ou le lieu.
+        _card("exam", day="2027-01-04", time="09:00"),
+        _card("task", place="Rue Hoche"),
+        _card("homework", city="Grenoble"),
     ],
 )
 def test_iris_says_when_something_could_not_be_read(card: dict[str, Any]) -> None:
@@ -1057,6 +1061,8 @@ def test_iris_says_when_something_could_not_be_read(card: dict[str, Any]) -> Non
         _card("event", what="Dentiste", day="2027-01-01"),
         _card("event", what="Dentiste", day="2027-01-01", time="-"),
         _card("task", what="Lire"),
+        _card("exam", day="2027-01-04", time="-"),
+        _card("event", place="Rue Hoche", day="2027-01-01", time="09:00"),
         # Un champ qui ne sert pas à cette fiche.
         _card("message", text="Salut", way="copy", time="soir", people=60),
         # Un numéro que la personne n'a pas donné : l'IA l'invente.

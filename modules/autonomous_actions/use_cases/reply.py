@@ -31,11 +31,9 @@ def reply_about(
     """
     if not touched and not dropped:
         return ""
-    said: list[str] = []
+    said = [] if touched else [tr(_DROPPED)]
     if advice := advice_about(dropped):
-        said += [tr(_DROPPED), advice]
-    elif not touched:
-        said.append(tr(_DROPPED))
+        said.append(advice)
     drafts = [step for step in steps if step.status is StepStatus.DRAFT]
     is_to_confirm = any(step.id in touched for step in drafts)
     if touched and not is_to_confirm:

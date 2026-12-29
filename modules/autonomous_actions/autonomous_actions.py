@@ -61,6 +61,7 @@ from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.actions_controls import VoiceControls, VoiceState
 from shared.module_status import ModuleStatus
 from shared.phone_number import tidy_phone
+from shared.plain_text import plain
 
 logger = logging.getLogger(__name__)
 
@@ -309,8 +310,12 @@ class AutonomousActions(QObject):
                 continue
             if action is None:
                 dropped[step.id] = self._steps.pop(step.id)
-            else:
-                touched[step.id] = self._corrected(step, action, contacts)
+                continue
+            corrected = self._corrected(step, action, contacts)
+            if _is_another(step, corrected):
+                dropped[step.id] = self._steps.pop(step.id)
+                corrected = replace(corrected, id=next(self._ids), is_corrected=False)
+            touched[corrected.id] = corrected
         for action in reading.added:
             step = Step(next(self._ids), self._completed(action, contacts))
             touched[step.id] = step
@@ -574,6 +579,20 @@ class AutonomousActions(QObject):
 
 def _system_country() -> str:
     return QLocale.territoryToCode(QLocale.system().territory())
+
+
+def _is_another(before: Step, after: Step) -> bool:
+    """La demande en a fait une autre fiche : celle d'avant est retirée, et peut revenir.
+
+    Une réservation dont la page ouverte ne va plus est peut-être déjà faite. Et un message qui part
+    à quelqu'un d'autre était peut-être un message de plus : « préviens aussi Julie ».
+    """
+    if before.status is StepStatus.OPENED:
+        return after.status is StepStatus.DRAFT
+    if not (isinstance(before.action, Message) and isinstance(after.action, Message)):
+        return False
+    one, other = plain(before.action.recipient), plain(after.action.recipient)
+    return one not in other and other not in one
 
 
 def _is_page_still_right(opened: Action, corrected: Action, now: datetime) -> bool:
