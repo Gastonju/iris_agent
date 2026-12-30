@@ -255,8 +255,9 @@ def add_reading(
     old = before.parts if before else ()
     shown, followed, waiting = list(link.shown), list(link.accounts), []
     given = _one_of_each(reading.parts)
-    for part in given:
-        part = _with_older(part, old)
+    seen = [_as_it_waited(part, old) for part in given]
+    for part, known in zip(given, seen, strict=True):
+        part = _with_older(part, known)
         account = linked_account(ledger, part)
         if account is not None:
             followed.append(account.key)
@@ -268,7 +269,7 @@ def add_reading(
         if not is_settled:
             waiting.append(part)
     # Un compte que la banque n'a pas donné cette fois-ci : ce qui y attendait attend toujours.
-    absent = [known for known in old if not any(_may_be(known, part) for part in given)]
+    absent = [known for known in old if known not in seen]
     left = BankStatement(Layout("", ()), (), tuple(absent), session=session, read_at=now)
     waiting += (part for part, _, _ in _waiting_in(ledger, left))
     link = replace(
@@ -397,9 +398,35 @@ def _identity(part: StatementPart) -> tuple[str, str | None]:
     return part.bank_ids[0], part.currency
 
 
-def _may_be(before: StatementPart, part: StatementPart) -> bool:
-    """Vrai si c'est peut-être le même compte à la lecture suivante, sous une autre empreinte."""
-    return before.currency == part.currency and before.bank_ids[0] in part.bank_ids
+def _as_it_waited(part: StatementPart, old: Sequence[StatementPart]) -> StatementPart | None:
+    """Ce compte tel qu'il attendait déjà, `None` s'il n'attendait pas.
+
+    Sous une nouvelle empreinte, l'ancienne ne suffit pas à le prouver : une carte porte aussi celle
+    du compte qu'elle débite (voir `linked_account`).
+    """
+    for known in old:
+        if _identity(known) == _identity(part):
+            return known
+    for known in old:
+        has_its_mark = known.currency == part.currency and known.bank_ids[0] in part.bank_ids
+        if has_its_mark and _is_alike(known, part):
+            return known
+    return None
+
+
+def _is_alike(before: StatementPart, part: StatementPart) -> bool:
+    """Vrai si deux lectures ont le même solde, ou la plupart de leurs opérations en commun."""
+    # Un solde nul ne prouverait rien.
+    if part.closing and part.closing == before.closing:
+        return True
+    given = {(line.day, line.amount) for line in part.operations}
+    first = part.first_day or date.max
+    again = [
+        (line.day, line.amount) in given
+        for line in before.operations
+        if line.day and line.day >= first
+    ]
+    return sum(again) * 2 > len(again)
 
 
 def _is_among(accounts: Collection[tuple[str, str]], part: StatementPart) -> bool:
@@ -407,12 +434,11 @@ def _is_among(accounts: Collection[tuple[str, str]], part: StatementPart) -> boo
     return any((mark, part.currency or "") in accounts for mark in part.bank_ids)
 
 
-def _with_older(part: StatementPart, before: Sequence[StatementPart]) -> StatementPart:
+def _with_older(part: StatementPart, old: StatementPart | None) -> StatementPart:
     """Ce compte, et les lignes plus anciennes qui y attendaient déjà.
 
     La banque donne tout l'historique pendant une heure, puis seulement les derniers mois.
     """
-    old = next((known for known in before if _identity(known) == _identity(part)), None)
     if old is None or old.first_day is None or old.last_day is None or part.first_day is None:
         return part
     first, given = part.first_day, set(part.operations)

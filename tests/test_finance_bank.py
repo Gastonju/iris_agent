@@ -550,18 +550,33 @@ def test_what_waits_stays_while_its_account_says_nothing() -> None:
     assert none.parts == ()
 
 
-def test_an_account_that_waits_is_shown_once_when_its_mark_changes() -> None:
-    _, left = _read(ledger(links=(_LINK,)), _part(_BREAD))
-    renamed = replace(_part(_BREAD), bank_ids=("nouvelle", "compte-1"))
-    _, left = _read(ledger(links=(_LINK,)), renamed, now=_NOW + _HOUR, before=left)
-    assert left.parts == (renamed,)
+@pytest.mark.parametrize(
+    ("lines", "closing"),
+    [((_BREAD, _PAY), "3646.30"), ((), "2146.30")],
+    ids=["les mêmes opérations", "le même solde"],
+)
+def test_an_account_that_waits_is_shown_once_when_its_mark_changes(
+    lines: tuple[FoundOperation, ...], closing: str
+) -> None:
+    """Et avec toute son histoire : la banque ne la donne que la première fois."""
+    book, old = ledger(links=(_LINK,)), found(date(2025, 3, 2), "VIR PRIME", "800")
+    _, left = _read(book, _part(old, _BREAD, first_day=old.day))
+    renamed = replace(_part(*lines, closing=_D(closing)), bank_ids=("nouvelle", "compte-1"))
+    _, left = _read(book, renamed, now=_NOW + _HOUR, before=left)
+    (part,) = left.parts
+    assert (part.bank_ids, part.operations) == (renamed.bank_ids, (old, *lines))
 
 
 def test_a_card_never_takes_what_waits_on_the_account_it_debits() -> None:
-    _, left = _read(ledger(links=(_LINK,)), _part(_BREAD, _RENT))
-    card = replace(_part(_FUEL, first_day=_FUEL.day), bank_ids=("carte", "compte-1"))
-    _, left = _read(ledger(links=(_LINK,)), card, now=_NOW + _HOUR, before=left)
-    assert [part.operations for part in left.parts] == [(_FUEL,)]
+    """La banque ne donne que la carte, d'abord nouvelle puis connue : l'autre attend toujours."""
+    # Leurs soldes sont les mêmes, mais ils sont nuls.
+    book, nothing = ledger(links=(_LINK,)), _D(0)
+    _, left = _read(book, _part(_BREAD, _RENT, closing=nothing))
+    card = _part(_FUEL, closing=nothing, first_day=_FUEL.day)
+    for hours in (1, 2):
+        card = replace(card, bank_ids=("carte", "compte-1"))
+        _, left = _read(book, card, now=_NOW + hours * _HOUR, before=left)
+        assert [part.operations for part in left.parts] == [(_FUEL,), (_BREAD, _RENT)]
 
 
 def test_a_line_that_cannot_be_kept_is_shown_once() -> None:
