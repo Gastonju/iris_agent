@@ -191,6 +191,8 @@ class Known(StrEnum):
     CHANGED = "changed"
     # La personne l'a déjà effacée, ou pas voulue : elle ne revient pas d'elle-même.
     REFUSED = "refused"
+    # Pareille à une qu'elle a écartée, mais l'une vient de sa banque, et l'autre d'un relevé.
+    LEFT_OUT = "left_out"
 
 
 @dataclass(frozen=True)

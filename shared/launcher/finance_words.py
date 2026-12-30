@@ -148,6 +148,10 @@ KNOWN_TEXTS = {
         "montant, efface ensuite l'ancienne dans « Opérations »."
     ),
     REFUSED: "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.",
+    "left_out": (
+        "Tu as écarté une opération pareille, mais l'une vient de ta banque, et l'autre d'un "
+        "relevé. Active celle-ci seulement si c'en est une autre."
+    ),
 }
 
 RIGHT, WRONG, IMPOSSIBLE = "right", "wrong", "impossible"

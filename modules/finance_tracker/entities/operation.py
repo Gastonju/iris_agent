@@ -69,6 +69,7 @@ class Operation:
         reference: Référence donnée par la banque, unique dans ce compte, vide sans elle.
         other_day: Son autre date, si la banque en donne deux : l'achat, et le jour où elle l'a
             débité. Une autre source ne donnera peut-être que celle-là.
+        is_from_bank: Vrai si sa banque l'a donnée elle-même, faux si elle vient d'un relevé.
     """
 
     key: str
@@ -79,3 +80,4 @@ class Operation:
     choice: Category | None = None
     reference: str = field(default="", repr=False)
     other_day: date | None = None
+    is_from_bank: bool = False

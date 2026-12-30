@@ -733,6 +733,11 @@ FINANCE_TEXTS: dict[str, str] = {
     "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.": (
         "You already left this transaction out. Turn it on if you want to keep it this time."
     ),
+    "Tu as écarté une opération pareille, mais l'une vient de ta banque, et l'autre d'un relevé. "
+    "Active celle-ci seulement si c'en est une autre.": (
+        "You left out a transaction just like this one, but one comes from your bank and the other "
+        "from a statement. Turn this one on only if it is a different one."
+    ),
     "{n} ligne bien lue": "{n} line read correctly",
     "{n} lignes bien lues": "{n} lines read correctly",
     "Elle sera enregistrée. Désactive-la si tu n'en veux pas.": (

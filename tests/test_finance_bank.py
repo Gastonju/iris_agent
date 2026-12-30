@@ -423,7 +423,7 @@ def test_a_line_that_cannot_be_kept_is_shown_once() -> None:
 
 def test_what_the_person_left_out_is_not_shown_again() -> None:
     unsure = found(date(2026, 12, 27), "CAFE", "2.50", LineDoubt.NO_SIGN)
-    refused = operation(_RENT.day, _RENT.label, "-600")  # type: ignore[arg-type]
+    refused = operation(_RENT.day, _RENT.label, "-600", is_from_bank=True)  # type: ignore[arg-type]
     after, left = _read(_followed(refused=(refused,)), _part(_BREAD, _RENT, unsure))
     shown = follow_bank.left_to_check(after, left)
     assert shown.parts[0].operations == (_BREAD, unsure)
@@ -567,7 +567,7 @@ def test_the_days_of_a_statement_stay_known_when_the_bank_starts_later() -> None
 
 def test_a_reading_never_proves_that_a_statement_is_missing() -> None:
     """Son solde compte peut-être ce qu'elle n'a pas donné, et des lignes en ont été retirées."""
-    refused = operation(_RENT.day, _RENT.label, "-600")  # type: ignore[arg-type]
+    refused = operation(_RENT.day, _RENT.label, "-600", is_from_bank=True)  # type: ignore[arg-type]
     old = found(date(2026, 12, 1), "TRES VIEILLE", "-9")
     after, _ = _read(_followed(refused=(refused,)), _part(old, _RENT, _PAY))
     after = add_part(
@@ -624,11 +624,40 @@ def test_a_purchase_debited_after_a_long_week_end_counts_once() -> None:
     assert (after.operations, left.parts) == (book.operations, ())
 
 
+def test_a_line_left_out_of_a_statement_never_hides_one_of_the_bank() -> None:
+    """Son relevé date chaque repas du jour où il est débité : le lendemain."""
+    first, second, third = (
+        found(date(2026, 12, day), "CANTINE DU LAC", "-8.50") for day in (21, 22, 23)
+    )
+    after, _ = _read(_followed(), _part(first, second))
+    # La ligne du 23, c'est le repas du 22 : la personne n'en veut pas.
+    file = StatementPart("", "EUR", (second, third))
+    after = add_statement(after, statement(file), [PartChoice("main", "", "EUR", {})])
+    assert [line.day for line in after.refused] == [third.day]
+    # Le vrai repas du 23 arrive ensuite par la banque.
+    part = _part(first, second, third)
+    after, left = _read(after, part, now=_NOW + 12 * _HOUR)
+    assert (len(after.operations), follow_bank.count_waiting(after, left)) == (2, (0, 1))
+    for kept, count in (({2: _D("-8.50")}, 3), ({}, 2)):
+        done = follow_bank.add_answer(after, left, [PartChoice("main", "", "EUR", kept)])
+        # La question ne se pose qu'une fois, même si la réponse est non.
+        last, none = _read(done, part, now=_NOW + 24 * _HOUR)
+        assert (len(last.operations), none.parts) == (count, ())
+
+
 def test_a_statement_that_brings_the_waiting_lines_leaves_nothing_to_check() -> None:
     after, left = _read(_followed(operation(_RENT.day, "LOYER", "-600")), _part(_RENT))  # type: ignore[arg-type]
     assert follow_bank.count_waiting(after, left) == (0, 1)
     brought = replace(after, operations=(operation(_RENT.day, _RENT.label, "-600"),))  # type: ignore[arg-type]
     assert follow_bank.count_waiting(brought, left) == (0, 0)
+
+
+def test_the_lines_left_out_of_a_statement_still_tell_its_account() -> None:
+    file = StatementPart("", "EUR", _MONTH)
+    kept = PartChoice("", "Compte", "EUR", {0: _D("-4.10"), 2: _D(1500)})
+    book = add_statement(Ledger(links=(_LINK,)), statement(file), [kept])
+    late = found(date(2026, 12, 28), "CARTE CAFE DU COIN", "-2.50")
+    assert find_account(book, _part(_RENT, _PAY, late)) == book.accounts[0].key
 
 
 def test_the_account_of_the_bank_is_recognised_by_its_mark_alone() -> None:

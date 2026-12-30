@@ -137,6 +137,10 @@ def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledge
 def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, ...]:
     """Dit, ligne par ligne, ce que ce compte contient déjà.
 
+    Une ligne écartée ne répond que pour sa source. Un relevé et la banque ne datent pas toujours
+    pareil : le repas de lundi, écarté du relevé où il porte la date de mardi, ne doit pas cacher
+    celui de mardi.
+
     Args:
         ledger: Le livre.
         part: Un compte du relevé.
@@ -144,7 +148,15 @@ def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, .
     """
     saved = [line for line in ledger.operations if line.account == account]
     refused = [line for line in ledger.refused if line.account == account]
-    return match_operations(saved, part.operations, refused)
+    elsewhere = {line.key for line in refused if line.is_from_bank is not bool(part.bank_ids)}
+    # Celles de sa source d'abord : une fois la question répondue, elle ne se pose plus.
+    refused.sort(key=lambda line: line.key in elsewhere)
+    return tuple(
+        replace(match, known=Known.LEFT_OUT)
+        if match.known is Known.REFUSED and match.operation in elsewhere
+        else match
+        for match in match_operations(saved, part.operations, refused)
+    )
 
 
 def linked_accounts(accounts: Iterable[Account], bank_ids: Sequence[str]) -> dict[str, Account]:
@@ -226,7 +238,7 @@ def _knows_most_of(ledger: Ledger, part: StatementPart, account: str) -> bool:
     first, last = min(days), max(days)
     matches = compare(ledger, part, account)
     common = [
-        match.known in (Known.SAVED, Known.REFUSED)
+        match.known in (Known.SAVED, Known.REFUSED, Known.LEFT_OUT)
         for match, line in zip(matches, part.operations, strict=True)
         if line.day is not None and first <= line.day <= last
     ]
@@ -316,7 +328,7 @@ def _add_lines(
     added = []
     for rank, amount in sorted(kept.items()):
         found = part.operations[rank]
-        line = _operation(found, account)
+        line = _operation(part, found, account)
         # La personne peut corriger le sens, ou choisir l'autre lecture : jamais une autre somme.
         is_read = abs(amount) in map(abs, found.amounts)
         require(is_possible(amount) and is_read, "montant différent")
@@ -337,7 +349,7 @@ def _refuse_others(
 ) -> Ledger:
     """Retient les lignes dont la personne n'a pas voulu : elles ne reviendront pas cochées."""
     refused = [
-        _operation(found, account)
+        _operation(part, found, account)
         for rank, (found, match) in enumerate(zip(part.operations, matches, strict=True))
         if rank not in kept
         and match.known not in (Known.SAVED, Known.REFUSED)
@@ -347,7 +359,7 @@ def _refuse_others(
     return replace(ledger, refused=(*ledger.refused, *refused))
 
 
-def _operation(found: FoundOperation, account: Account) -> Operation:
+def _operation(part: StatementPart, found: FoundOperation, account: Account) -> Operation:
     if found.day is None or found.amount is None:
         raise ValueError("ligne incomplète")
     return Operation(
@@ -358,6 +370,7 @@ def _operation(found: FoundOperation, account: Account) -> Operation:
         found.amount,
         reference=found.reference,
         other_day=found.other_day,
+        is_from_bank=bool(part.bank_ids),
     )
 
 

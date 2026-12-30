@@ -18,7 +18,7 @@ _MAGIC = b"IRIS-BUDGET-1\n"
 # Par liste, ce que les premiers livres n'écrivaient pas encore, et ce que cela y vaut.
 _ADDED_SINCE: Mapping[str, Mapping[str, object]] = {
     "accounts": {"bank_day": None},
-    **dict.fromkeys(("operations", "refused"), {"other_day": None}),
+    **dict.fromkeys(("operations", "refused"), {"other_day": None, "is_from_bank": False}),
 }
 
 

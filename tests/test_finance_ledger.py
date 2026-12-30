@@ -30,6 +30,7 @@ _FULL = ledger(
         choice=Category.HEALTH,
         reference="r",
         other_day=date(2026, 12, 3),
+        is_from_bank=True,
     ),
     corrections=(Correction("boulangerie du port", Category.GROCERIES),),
     budgets=(Budget(Category.GROCERIES, "EUR", Decimal("250")),),
@@ -153,10 +154,11 @@ def test_a_file_that_would_lose_something_is_refused(
 
 def test_the_first_ledgers_are_still_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Un livre d'avant : ce qui a été ajouté depuis n'y est pas écrit."""
-    lines = tuple(replace(line, other_day=None) for line in _FULL.operations)
+    lines = tuple(replace(line, other_day=None, is_from_bank=False) for line in _FULL.operations)
     first = replace(_FULL, operations=lines[:1], refused=lines[1:])
     file, old = LedgerFile(tmp_path, FakeVault()), plain(first)
-    since = {"accounts": ("bank_day",)} | dict.fromkeys(("operations", "refused"), ("other_day",))
+    of_a_line = ("other_day", "is_from_bank")
+    since = {"accounts": ("bank_day",), "operations": of_a_line, "refused": of_a_line}
     for name, added in since.items():
         for each in old[name]:
             for field in added:
