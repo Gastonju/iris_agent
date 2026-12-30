@@ -22,7 +22,7 @@ from modules.finance_tracker.entities.bank_statement import (
     StatementPart,
 )
 from modules.finance_tracker.entities.ledger import Ledger
-from modules.finance_tracker.entities.operation import Account
+from modules.finance_tracker.entities.operation import Account, Operation
 from modules.finance_tracker.use_cases.known_days import OVERLAP
 from modules.finance_tracker.use_cases.save_statement import (
     add_part,
@@ -436,14 +436,16 @@ def _since(part: StatementPart, day: date | None) -> StatementPart:
 def _with_gone(ledger: Ledger, part: StatementPart, account: Account) -> StatementPart:
     """Ce compte, et les opérations d'Iris que la banque ne donne plus : corrigées, ou annulées.
 
-    Elle choisit peut-être ce qu'elle redonne d'après la date d'achat, et non celle du débit : les
-    deux doivent être dans les jours relus. S'il en manque plus qu'elle n'en redonne, c'est sans
-    doute sa réponse qui n'est pas entière.
+    Elle choisit peut-être ce qu'elle redonne d'après la date d'achat, et non celle du débit. Un
+    achat plus ancien que les jours relus ne manque donc que si elle en redonne un aussi ancien.
+    S'il en manque plus qu'elle n'en redonne, c'est sans doute sa réponse qui n'est pas entière.
     """
     if part.is_partial or part.first_day is None or part.last_day is None:
         return part
     matches = compare(ledger, part, account.key)
     given = {match.operation for match in matches}
+    start = part.first_day + _UNSURE_START
+    oldest = min([start, *(_purchase_day(line) for line in part.operations)])
     gone = [
         FoundOperation(
             *(line.day, line.label, line.amount, (LineDoubt.GONE,), line.reference),
@@ -453,12 +455,17 @@ def _with_gone(ledger: Ledger, part: StatementPart, account: Account) -> Stateme
         if line.account == account.key
         and line.is_from_bank
         and line.key not in given
-        and part.first_day + _UNSURE_START <= min(line.day, line.other_day or line.day)
-        and line.day <= part.last_day
+        and start <= line.day <= part.last_day
+        and oldest <= _purchase_day(line)
     ]
     if len(gone) > max(1, sum(match.known is Known.SAVED for match in matches)):
         return part
     return replace(part, operations=_by_day((*part.operations, *gone)))
+
+
+def _purchase_day(line: FoundOperation | Operation) -> date:
+    """Jour de l'achat, ou celui du débit si la banque ne dit que lui."""
+    return min(line.day or date.max, line.other_day or date.max)
 
 
 def _add_sure(

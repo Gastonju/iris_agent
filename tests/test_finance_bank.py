@@ -442,6 +442,25 @@ def test_only_what_the_bank_should_give_again_is_asked(line: Operation) -> None:
     assert [found.label for found in part.operations if found.doubts] == ["ESSENCE"]
 
 
+def test_what_is_withdrawn_from_a_card_debited_once_a_month_is_asked() -> None:
+    """Des semaines entre l'achat et le débit : la banque redonne pourtant les autres."""
+    books, hotel, shoes = (
+        replace(found(_YESTERDAY, label, amount), other_day=date(2026, 12, day))
+        for day, label, amount in (
+            (2, "LIBRAIRIE", "-9"),
+            (8, "HOTEL", "-90"),
+            (15, "BOTTES", "-60"),
+        )
+    )
+    book, _ = _read(_followed(), _part(books, hotel, shoes))
+    _, left = _read(book, _part(books, shoes), now=_NOW + 12 * _HOUR)
+    (part,) = left.parts
+    assert [line.label for line in part.operations if line.doubts] == ["HOTEL"]
+    # Plus rien d'aussi ancien : elle choisit peut-être d'après la date d'achat.
+    _, left = _read(book, _part(hotel, shoes), now=_NOW + 12 * _HOUR)
+    assert left.parts == ()
+
+
 def test_an_answer_that_is_not_whole_asks_nothing() -> None:
     book, _ = _read(_followed(), _part(_RENT, _FUEL, _PAY))
     # Presque plus rien d'un coup : c'est la banque qui répond mal.
