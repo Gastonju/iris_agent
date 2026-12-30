@@ -93,6 +93,8 @@ class LineDoubt(StrEnum):
     STATUS = "status"
     # Une case de plus que les intitulés : un libellé ou un montant coupé en deux a tout décalé.
     TOO_WIDE = "too_wide"
+    # La banque l'avait déjà donnée, sur une autre page : elle se répète, ou il y en a deux.
+    REPEATED = "repeated"
 
 
 @dataclass(frozen=True)

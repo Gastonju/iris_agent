@@ -128,6 +128,10 @@ DOUBT_TEXTS = {
         "Cette ligne a plus de cases que les autres : son montant est peut-être mal lu. Compare "
         "avec ton relevé."
     ),
+    "repeated": (
+        "Ta banque donne cette opération deux fois. Active celle-ci seulement s'il y en a vraiment "
+        "eu deux."
+    ),
 }
 
 # Une ligne lue est-elle déjà enregistrée ?

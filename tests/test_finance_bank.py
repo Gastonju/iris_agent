@@ -442,6 +442,22 @@ def test_what_the_person_left_out_is_not_shown_again() -> None:
     assert (_labels(again), left.parts) == ([_BREAD.label, "CAFE"], ())
 
 
+def test_an_operation_given_twice_by_the_bank_is_asked_once() -> None:
+    """Deux retraits pareils, ou un seul que la banque répète : la personne le dit."""
+    cash = found(date(2026, 12, 26), "RETRAIT DAB GARE", "-100", reference="GAB42")
+    again = replace(cash, doubts=(LineDoubt.REPEATED,))
+    after, left = _read(_followed(), _part(cash, again))
+    assert (_labels(after), follow_bank.count_waiting(after, left)) == ([cash.label], (0, 1))
+    # Sans réponse, et dans l'autre ordre : la première n'est pas ajoutée une deuxième fois.
+    part = _part(again, cash)
+    after, left = _read(after, part, now=_NOW + 12 * _HOUR, before=left)
+    assert (_labels(after), follow_bank.count_waiting(after, left)) == ([cash.label], (0, 1))
+    for kept, count in (({}, 1), ({0: _D(-100)}, 2)):
+        done = follow_bank.add_answer(after, left, [PartChoice("main", "", "EUR", kept)])
+        last, none = _read(done, part, now=_NOW + 24 * _HOUR)
+        assert (len(last.operations), none.parts) == (count, ())
+
+
 def test_two_identical_coffees_stay_two() -> None:
     coffee = found(date(2026, 12, 26), "CARTE CAFE DU COIN", "-2.50")
     after, _ = _read(_followed(), _part(coffee, coffee))

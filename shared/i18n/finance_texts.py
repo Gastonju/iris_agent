@@ -714,6 +714,10 @@ FINANCE_TEXTS: dict[str, str] = {
         "in the account's currency."
     ),
     "Sa date n'est pas encore arrivée : vérifie-la.": "Its date hasn't come yet: check it.",
+    "Ta banque donne cette opération deux fois. Active celle-ci seulement s'il y en a vraiment eu "
+    "deux.": (
+        "Your bank gives this transaction twice. Turn this one on only if there really were two."
+    ),
     "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
     "seulement si c'en est une autre.": (
         "A transaction of the same amount, on a nearby date, is already saved. Turn this one on "

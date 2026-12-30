@@ -14,7 +14,7 @@ import re
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from functools import cache
@@ -297,7 +297,7 @@ class EnableBanking:
             # Une page vide peut annoncer une suite.
             following = page.get("continuation_key")
             if not isinstance(following, str) or not following:
-                return _given_once(lines)
+                return _with_repeats(lines)
             params = {**params, "continuation_key": following}
         raise BankError(BankProblem.UNREADABLE)
 
@@ -483,21 +483,28 @@ def _name(item: Mapping[str, Any]) -> str:
 # ─── Des réponses aux opérations ──────────────────────────────────────────────
 
 
-def _given_once(lines: Sequence[tuple[_Line, bool]]) -> list[_Line]:
-    """Enlève ce que des banques redonnent en haut d'une page : la fin de la précédente.
+def _with_repeats(lines: Sequence[tuple[_Line, bool]]) -> list[_Line]:
+    """Marque ce qu'une page redonne d'une autre : la personne dira s'il y en a eu deux.
 
-    Seule une référence le prouve, si aucune autre opération ne la porte : tous les achats d'un
-    commerçant ont parfois la même.
+    Des banques redonnent en haut d'une page la fin de la précédente. Mais deux retraits pareils, de
+    part et d'autre d'un changement de page, se lisent de la même façon : l'un d'eux serait perdu.
+    Sans référence, ou si d'autres opérations portent la même, comme tous les achats d'un
+    commerçant, rien ne laisse croire à une répétition : elles comptent toutes.
 
     Args:
         lines: Chaque ligne, et vrai si une autre page l'avait déjà donnée.
     """
     carried = Counter(line.operation.reference for line in {line for line, _ in lines})
-    return [
-        line
-        for line, is_given in lines
-        if not (is_given and line.operation.reference and carried[line.operation.reference] == 1)
-    ]
+    found = []
+    for line, is_given in lines:
+        operation = line.operation
+        if is_given and operation.reference and carried[operation.reference] == 1:
+            if not line.is_booked:
+                # Elle n'est que comptée, avec celles en attente : une fois suffit.
+                continue
+            operation = replace(operation, doubts=(*operation.doubts, LineDoubt.REPEATED))
+        found.append(replace(line, operation=operation))
+    return found
 
 
 def _parts(

@@ -349,7 +349,8 @@ def test_an_account_that_never_ends_is_given_up(
     assert (refused.value.problem, len(server.asked)) == (BankProblem.UNREADABLE, 2)
 
 
-def test_an_operation_given_on_two_pages_counts_once(api: EnableBanking, server: FakeBank) -> None:
+def test_an_operation_given_on_two_pages_is_asked(api: EnableBanking, server: FakeBank) -> None:
+    """La fin d'une page répétée en haut de la suivante, ou deux cafés coupés par ce changement."""
     coffee = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-1")
     second = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-2")
     # Sans référence, rien ne dit que ce n'est pas un deuxième café.
@@ -364,8 +365,24 @@ def test_an_operation_given_on_two_pages_counts_once(api: EnableBanking, server:
     server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
     part = _only(api.read(ACCOUNT, None))
     # Deux fois sur une même page : la banque en compte bien deux.
-    references = [line.reference for line in part.operations]
-    assert Counter(references) == {"r-1": 2, "r-2": 1, "": 2}
+    sure = Counter(line.reference for line in part.operations if not line.doubts)
+    assert sure == {"r-1": 2, "r-2": 1, "": 2}
+    asked = [line for line in part.operations if line.doubts]
+    assert Counter(line.reference for line in asked) == {"r-1": 3, "r-2": 2}
+    assert {line.doubts for line in asked} == {(LineDoubt.REPEATED,)}
+
+
+def test_a_waiting_operation_given_on_two_pages_is_counted_once(
+    api: EnableBanking, server: FakeBank
+) -> None:
+    waiting = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-1", status="PDNG")
+    pages = {
+        None: {"transactions": [waiting], "continuation_key": "a"},
+        "a": {"transactions": [waiting, booked("2026-12-28", "METRO", "-2.15")]},
+    }
+    server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
+    part = _only(api.read(ACCOUNT, None))
+    assert ([line.label for line in part.operations], part.skipped) == (["METRO"], 1)
 
 
 @pytest.mark.parametrize(
