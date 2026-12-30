@@ -151,8 +151,8 @@ KNOWN_TEXTS = {
     ),
     REFUSED: "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.",
     "left_out": (
-        "Tu as écarté une opération pareille, mais l'une vient de ta banque, et l'autre d'un "
-        "relevé. Active celle-ci seulement si c'en est une autre."
+        "Tu as déjà écarté une opération pareille. Active celle-ci si elle manque dans tes "
+        "opérations."
     ),
     GONE: "Désactive-la pour l'effacer d'Iris. Sinon elle reste, et Iris ne t'en reparlera plus.",
 }

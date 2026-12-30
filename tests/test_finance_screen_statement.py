@@ -626,6 +626,8 @@ class TestLines:
         screen = _review(statement(THREE), finance)
         said = shown_text(screen)
         assert finance_words.KNOWN_TEXTS["maybe"] in said
+        # Elle peut être juste et déjà enregistrée : l'activer pour cela la compterait deux fois.
+        assert "si elle est juste" not in said
         assert "1 ligne à vérifier est sans réponse" in said
         assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 2: Decimal("42.10")}
 

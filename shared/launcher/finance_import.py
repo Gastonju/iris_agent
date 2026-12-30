@@ -535,16 +535,18 @@ class StatementReview(QWidget):
         if any(map(draft.asks_side, waiting)):
             advice.append(tr("Dis si cet argent entre ou sort."))
         # Une opération que la banque ne donne plus est déjà active : sa ligne dit quoi en faire.
-        if count := sum(draft.can_keep(index) and draft.known[index] != GONE for index in waiting):
+        ready = [i for i in waiting if draft.can_keep(i) and draft.known[i] != GONE]
+        # Celle qui ressemble à une autre aussi : juste, elle est peut-être déjà enregistrée.
+        if any(draft.known[index] not in KNOWN_TEXTS for index in ready):
             advice.append(
                 counted(
-                    count,
+                    len(ready),
                     "Compare avec le site de ta banque, et active-la si elle est juste.",
                     "Compare avec le site de ta banque, et active celles qui sont justes.",
                 )
                 if draft.is_from_bank
                 else counted(
-                    count,
+                    len(ready),
                     "Compare avec ton relevé, et active-la si elle est juste.",
                     "Compare avec ton relevé, et active celles qui sont justes.",
                 )
