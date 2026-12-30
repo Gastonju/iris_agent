@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -519,6 +520,18 @@ def test_nothing_to_compare() -> None:
     assert match_operations([], []) == ()
     assert match_operations([operation(_on(4), "CAFE", "-4.10")], []) == ()
     assert _known([], _found(4, "CAFE", "-4.10")) == [_NEW]
+
+
+def test_years_of_the_same_ticket_do_not_freeze_iris() -> None:
+    """Deux par jour, connus par leur seul débit. Le relevé donne aussi la date d'achat."""
+    days = [_on(28) - timedelta(days=number // 2) for number in range(8_000)]
+    ticket, amount, next_day = "TICKET TRANSPORTS", "-2.80", timedelta(days=1)
+    saved = [operation(day + next_day, ticket, amount, key=str(n)) for n, day in enumerate(days)]
+    found = [FoundOperation(day, ticket, Decimal(amount), other_day=day + next_day) for day in days]
+    start = time.monotonic()
+    known = _known(saved, *found)
+    assert time.monotonic() - start < 10
+    assert _NEW not in known
 
 
 def test_dates_at_the_ends_of_the_calendar_break_nothing() -> None:

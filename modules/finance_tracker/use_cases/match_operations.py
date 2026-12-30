@@ -294,23 +294,20 @@ class _KnownOperations:
 
     def _find_repeated(self, waiting: Sequence[_Wanted]) -> set[int]:
         """Les lignes dont le même achat revient à quelques jours de là."""
-        purchases: defaultdict[tuple[Decimal, str], list[int]] = defaultdict(list)
-        for at, (days, amount, label) in enumerate(self._kinds):
-            if at not in self._answers:
-                purchases[amount, label].append(days[0])
         lines = [(wanted, amount) for wanted in waiting for amount in wanted.amounts]
-        for wanted, amount in lines:
-            purchases[amount, wanted.label].append(wanted.days[0])
-        repeated = set()
-        for wanted, amount in lines:
-            near = (
-                abs(day - wanted.days[0]) <= _MOST_DAYS_APART
-                for day in purchases[amount, wanted.label]
-            )
+        purchases = Counter((amount, wanted.label, wanted.days[0]) for wanted, amount in lines)
+        purchases.update(
+            (amount, label, days[0])
+            for at, (days, amount, label) in enumerate(self._kinds)
+            if at not in self._answers
+        )
+        around = range(-_MOST_DAYS_APART, _MOST_DAYS_APART + 1)
+        return {
+            wanted.at
+            for wanted, amount in lines
             # La ligne et sa jumelle en font deux.
-            if sum(near) > 2:
-                repeated.add(wanted.at)
-        return repeated
+            if sum(purchases[amount, wanted.label, wanted.days[0] + days] for days in around) > 2
+        }
 
     def _places(self, at: int) -> Iterator[_Place]:
         """Où une opération enregistrée se cherche."""
