@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from modules.finance_tracker.adapters.ledger_file import LedgerFile
-from modules.finance_tracker.entities.bank_statement import ColumnRole, Layout
+from modules.finance_tracker.entities.bank_link import BankLink, ShownLine
+from modules.finance_tracker.entities.bank_statement import ColumnRole, FoundOperation, Layout
 from modules.finance_tracker.entities.category import CHOICES, SPENDING, Category
 from modules.finance_tracker.entities.ledger import Budget, Correction, Due, Ledger, Repeat
 from shared.security import sealed_file
@@ -155,14 +156,16 @@ def test_a_file_that_would_lose_something_is_refused(
 def test_the_first_ledgers_are_still_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Un livre d'avant : ce qui a été ajouté depuis n'y est pas écrit."""
     lines = tuple(replace(line, other_day=None, is_from_bank=False) for line in _FULL.operations)
-    first = replace(_FULL, operations=lines[:1], refused=lines[1:])
+    seen = ShownLine("main", FoundOperation(None, "SANS DATE", Decimal("-2.50")))
+    bank = BankLink("session-1", "Banque Imaginaire", "FR", date(2027, 6, 27), shown=(seen,))
+    first = replace(_FULL, operations=lines[:1], refused=lines[1:], links=(bank,))
     file, old = LedgerFile(tmp_path, FakeVault()), plain(first)
-    of_a_line = ("other_day", "is_from_bank")
-    since = {"accounts": ("bank_day",), "operations": of_a_line, "refused": of_a_line}
-    for name, added in since.items():
-        for each in old[name]:
-            for field in added:
-                del each[field]
+    for account in old["accounts"]:
+        del account["bank_day"]
+    for line in (*old["operations"], *old["refused"]):
+        del line["other_day"], line["is_from_bank"]
+    for line in old["links"][0]["shown"]:
+        del line["line"]["other_day"]
     with monkeypatch.context() as patch:
         patch.setattr(file, "_read", lambda content: content)
         patch.setattr(sealed_file, "plain", lambda _value: old)
