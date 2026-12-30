@@ -999,6 +999,37 @@ def test_a_twin_silent_for_weeks_is_caught_up(site: _Site) -> None:
     assert (_labels(finance)[0], connection.links[0].problem) == ("CARTE CAFE DU COIN", "")
 
 
+@pytest.mark.parametrize("is_left_out", [True, False], ids=["laissés de côté", "suivis"])
+def test_dollars_that_never_answer_never_stop_the_euros(site: _Site, is_left_out: bool) -> None:
+    """Un compte en dollars a le même numéro. Fermé depuis, la banque l'annonce toujours."""
+    site.add_twin("USD")
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    dollars, euros = keep_new(finance)
+    dollars = PartChoice("", "" if is_left_out else "Dollars", "USD", {})
+    assert finance.save_statement([dollars, euros])
+    site.bank.answers[_OTHER_LINES] = refusal(500)
+
+    def known_until() -> date | None:
+        site.look(connection, times=2)
+        (day,) = (known.bank_day for known in finance.ledger.accounts if known.currency == "EUR")
+        return day
+
+    assert known_until() == date(2026, 12, 30)
+    # L'accord renouvelé repropose les comptes laissés de côté, sauf s'ils ne répondent pas.
+    answer = site.bank.answers["POST /sessions"]
+    assert isinstance(answer, dict)
+    site.bank.answers["POST /sessions"] = {**answer, "session_id": _NEW_SESSION}
+    site.bank.answers[f"GET /sessions/{_NEW_SESSION}"] = site.bank.answers[_READ_SESSION]
+    connection.renew(SESSION)
+    site.go()
+    connection.finish(site.back())
+    site.go()
+    assert known_until() == date(2026, 12, 31)
+
+
 @pytest.mark.parametrize("is_left_out", [True, False], ids=["laissée de côté", "nouvelle"])
 def test_a_card_is_never_taken_for_the_account_it_debits(site: _Site, is_left_out: bool) -> None:
     """Le compte courant manque un jour dans la réponse de la banque, et sa carte y est."""

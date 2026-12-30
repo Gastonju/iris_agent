@@ -725,11 +725,11 @@ def _read_accounts(
                 continue
             if not has_read:
                 raise
-            return Reading(_named(parts, ledger, unread), error.problem)
+            return Reading(_named(parts, link, ledger, unread), error.problem)
         parts += found
         unread[account.ids[0]] -= 1
         problem, has_read = problem or cut, True
-    given = _named(parts, ledger, unread)
+    given = _named(parts, link, ledger, unread)
     linked = [linked_account(ledger, part) for part in given]
     is_missing = not accounts or any(
         known.key in link.accounts and known not in linked for known in ledger.accounts
@@ -757,7 +757,7 @@ def _is_left_out(account: BankAccount, link: BankLink, ledger: Ledger) -> bool:
 
 
 def _named(
-    parts: Iterable[StatementPart], ledger: Ledger, unread: Mapping[str, int]
+    parts: Iterable[StatementPart], link: BankLink, ledger: Ledger, unread: Mapping[str, int]
 ) -> tuple[StatementPart, ...]:
     """Dit de quelle devise est un compte dont la banque ne dit rien, et si un autre manque.
 
@@ -765,22 +765,32 @@ def _named(
     euros, le second de rien : rien n'a bougé dans les dollars. Mais s'il n'y a que le premier, les
     dollars n'ont pas été lus.
 
+    Un compte qui ne répond pas est sans doute celui de la devise connue qui manque. S'il n'en
+    manque pas, il est peut-être de la même devise que l'autre, qui n'est alors pas entier.
+
     Args:
         parts: Les comptes lus. Celui dont la banque ne dit rien est vide et sans devise.
+        link: La connexion : elle retient aussi les devises que la personne a laissées de côté.
         ledger: Le livre.
         unread: Par numéro, combien de comptes n'ont pas répondu.
     """
     same: defaultdict[str, list[StatementPart]] = defaultdict(list)
     for part in parts:
-        same[part.bank_ids[0]].append(replace(part, is_partial=unread[part.bank_ids[0]] > 0))
+        same[part.bank_ids[0]].append(part)
     given: list[StatementPart] = []
     for mark, each in same.items():
         quiet = [part for part in each if part.currency is None and not part.operations]
-        given += (part for part in each if part not in quiet)
-        read = {part.currency for part in given if part.bank_ids[0] == mark}
-        left = [name for name in linked_accounts(ledger.accounts, mark) if name not in read]
+        here = [part for part in each if part not in quiet]
+        followed = linked_accounts(ledger.accounts, mark)
+        left = [name for name in followed if name not in {part.currency for part in here}]
         if len(left) <= len(quiet):
-            given += (replace(part, currency=name) for part, name in zip(quiet, left, strict=False))
+            here += (replace(part, currency=name) for part, name in zip(quiet, left, strict=False))
+        left_out = {
+            name for skipped, name in (*link.skipped, *link.offered_again) if skipped == mark
+        }
+        missing = {*followed, *left_out} - {part.currency for part in here}
+        is_partial = unread[mark] > len(missing)
+        given += (replace(part, is_partial=is_partial) for part in here)
     return tuple(given)
 
 
