@@ -95,6 +95,9 @@ class LineDoubt(StrEnum):
     TOO_WIDE = "too_wide"
     # La banque l'avait déjà donnée, sur une autre page : elle se répète, ou il y en a deux.
     REPEATED = "repeated"
+    # Elle est dans Iris, et la banque ne la donne plus : corrigée, ou annulée. Ce n'est pas une
+    # ligne lue : elle est ajoutée aux autres pour que la personne tranche.
+    GONE = "gone"
 
 
 @dataclass(frozen=True)
@@ -193,6 +196,8 @@ class Known(StrEnum):
     REFUSED = "refused"
     # Pareille à une qu'elle a écartée, mais l'une vient de sa banque, et l'autre d'un relevé.
     LEFT_OUT = "left_out"
+    # Déjà enregistrée, mais la banque ne la donne plus : non gardée, elle est effacée.
+    GONE = "gone"
 
 
 @dataclass(frozen=True)

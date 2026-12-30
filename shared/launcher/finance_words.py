@@ -132,11 +132,13 @@ DOUBT_TEXTS = {
         "Ta banque donne cette opération deux fois. Active celle-ci seulement s'il y en a vraiment "
         "eu deux."
     ),
+    "gone": ("Ta banque ne donne plus cette opération : elle l'a sans doute annulée ou corrigée."),
 }
 
 # Une ligne lue est-elle déjà enregistrée ?
 NEW, SAVED, MAYBE, CHANGED, REFUSED = "new", "saved", "maybe", "changed", "refused"
-# Pourquoi une ligne lisible n'est quand même pas gardée d'office.
+GONE = "gone"
+# Ce que la personne doit en savoir, si elle n'est ni nouvelle ni déjà enregistrée.
 KNOWN_TEXTS = {
     MAYBE: (
         "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
@@ -152,6 +154,7 @@ KNOWN_TEXTS = {
         "Tu as écarté une opération pareille, mais l'une vient de ta banque, et l'autre d'un "
         "relevé. Active celle-ci seulement si c'en est une autre."
     ),
+    GONE: "Désactive-la pour l'effacer d'Iris. Sinon elle reste, et Iris ne t'en reparlera plus.",
 }
 
 RIGHT, WRONG, IMPOSSIBLE = "right", "wrong", "impossible"

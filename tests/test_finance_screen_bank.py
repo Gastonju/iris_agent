@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -515,6 +516,20 @@ def _review(
     return screen, finance
 
 
+def _with_a_withdrawn_one(
+    withdrawn: int = 1, wages: str = "new"
+) -> tuple[FinanceScreen, FakeFinance]:
+    """Un salaire, et des cafés enregistrés que la banque ne donne plus."""
+    followed = Account("main", "Compte courant", "EUR", bank_id="a1")
+    finance = two_months(accounts=(followed,))
+    FakeConnection(finance, connected())
+    finance.known[0, "main"] = (*["gone"] * withdrawn, wages)
+    screen = open_screen(finance)
+    coffees = [replace(_COFFEE, doubts=(LineDoubt.GONE,))] * withdrawn
+    finance.show_statement(_given(_from_bank(*coffees, _WAGES)))
+    return screen, finance
+
+
 class TestReview:
     """Les opérations d'une banque se vérifient comme un relevé, sans colonnes ni contrôle."""
 
@@ -587,6 +602,41 @@ class TestReview:
             "save_statement",
             (PartChoice("main", "Compte courant", "EUR", kept),),
         )
+
+    def test_an_operation_the_bank_withdrew_stays_unless_the_person_erases_it(self) -> None:
+        screen, finance = _with_a_withdrawn_one()
+        said = shown_text(screen)
+        assert DOUBT_TEXTS["gone"] in said and KNOWN_TEXTS["gone"] in said
+        # Elle est encore dans Iris : ni ajoutée, ni comptée dans ce qui arrive, ni à activer.
+        assert "Compare avec" not in said
+        assert "Argent sorti\n0,00 €" in said and "sera effacée" not in said
+        toggle = named(screen, ToggleSwitch, "Garder CAFE DU PORT")
+        assert toggle.isChecked()
+        QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
+        assert "1 opération sera effacée d'Iris." in shown_text(screen)
+        _press(screen, "Enregistrer 1 opération")
+        assert finance.asked[-1] == (
+            "save_statement",
+            (PartChoice("main", "Compte courant", "EUR", {1: Decimal("2000.00")}),),
+        )
+
+    def test_an_operation_the_bank_withdrew_can_be_the_only_question(self) -> None:
+        screen, finance = _with_a_withdrawn_one(wages="saved")
+        _press(screen, "Terminer")
+        assert finance.asked[-1] == (
+            "save_statement",
+            (PartChoice("main", "Compte courant", "EUR", {0: Decimal("-2.40")}),),
+        )
+
+    def test_what_the_bank_withdrew_is_said_in_english(self) -> None:
+        translator.set_language("en")
+        screen, _finance = _with_a_withdrawn_one(withdrawn=2)
+        for toggle in screen.findChildren(ToggleSwitch):
+            if toggle.isVisibleTo(screen) and toggle.accessibleName().endswith("CAFE DU PORT"):
+                QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
+        said = shown_text(screen)
+        assert "Your bank no longer gives this transaction" in said
+        assert "2 transactions will be erased from Iris." in said
 
     def test_keeping_nothing_is_an_answer(self) -> None:
         followed = Account("main", "Compte courant", "EUR", bank_id="a1")

@@ -708,7 +708,7 @@ def _read_accounts(
     parts: list[StatementPart] = []
     problem: BankProblem | None = None
     silent: BankProblem | None = None
-    has_read = False
+    unread, has_read = Counter(numbers), False
     for account in accounts:
         mine = linked_accounts(ledger.accounts, account.ids)
         if not mine and any(mark in account.ids for mark, _ in link.skipped):
@@ -723,8 +723,9 @@ def _read_accounts(
                 continue
             if not has_read:
                 raise
-            return Reading(tuple(parts), error.problem)
+            return Reading(tuple(parts), error.problem, frozenset(+unread))
         parts += found
+        unread[account.ids[0]] -= 1
         problem, has_read = problem or cut, True
     read = {(mark, part.currency) for part in parts for mark in part.bank_ids}
     is_missing = not accounts or any(
@@ -737,7 +738,7 @@ def _read_accounts(
         problem = problem or BankProblem.SILENT_ACCOUNT
     elif is_missing:
         problem = problem or BankProblem.MISSING_ACCOUNT
-    return Reading(tuple(parts), problem)
+    return Reading(tuple(parts), problem, frozenset(+unread))
 
 
 def _read_account(

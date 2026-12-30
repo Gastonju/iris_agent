@@ -718,6 +718,12 @@ FINANCE_TEXTS: dict[str, str] = {
     "deux.": (
         "Your bank gives this transaction twice. Turn this one on only if there really were two."
     ),
+    "Ta banque ne donne plus cette opération : elle l'a sans doute annulée ou corrigée.": (
+        "Your bank no longer gives this transaction: it probably cancelled or corrected it."
+    ),
+    "Désactive-la pour l'effacer d'Iris. Sinon elle reste, et Iris ne t'en reparlera plus.": (
+        "Turn it off to erase it from Iris. Otherwise it stays, and Iris won't mention it again."
+    ),
     "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
     "seulement si c'en est une autre.": (
         "A transaction of the same amount, on a nearby date, is already saved. Turn this one on "
@@ -752,6 +758,8 @@ FINANCE_TEXTS: dict[str, str] = {
     "{n} lignes à vérifier sont sans réponse : elles ne seront pas enregistrées.": (
         "{n} lines to check have no answer: they won't be saved."
     ),
+    "{n} opération sera effacée d'Iris.": "{n} transaction will be erased from Iris.",
+    "{n} opérations seront effacées d'Iris.": "{n} transactions will be erased from Iris.",
     "{n} ligne illisible ne sera pas enregistrée.": "{n} unreadable line won't be saved.",
     "{n} lignes illisibles ne seront pas enregistrées.": "{n} unreadable lines won't be saved.",
     "Réponds d'abord à la question sur les dates.": "Answer the question about dates first.",

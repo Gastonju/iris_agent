@@ -31,6 +31,8 @@ from shared.bookkeeping import PartChoice
 from shared.clean_text import one_line
 from shared.typed_json import LONGEST_TEXT, require
 
+_IN_LEDGER = (Known.SAVED, Known.GONE)
+
 
 def add_statement(
     ledger: Ledger, statement: BankStatement, choices: Sequence[PartChoice]
@@ -97,7 +99,10 @@ def add_part(
     matches = compare(before or ledger, part, choice.account)
     ledger, account = _open_account(ledger, part, choice)
     ledger = _add_lines(ledger, part, account, choice.kept, matches)
-    return _refuse_others(ledger, part, account, choice.kept, matches) if is_answer else ledger
+    if not is_answer:
+        return ledger
+    ledger = _refuse_others(ledger, part, account, choice.kept, matches)
+    return _settle(ledger, choice.kept, matches) if part.bank_ids else ledger
 
 
 def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledger:
@@ -151,12 +156,20 @@ def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, .
     elsewhere = {line.key for line in refused if line.is_from_bank is not bool(part.bank_ids)}
     # Celles de sa source d'abord : une fois la question répondue, elle ne se pose plus.
     refused.sort(key=lambda line: line.key in elsewhere)
-    return tuple(
-        replace(match, known=Known.LEFT_OUT)
-        if match.known is Known.REFUSED and match.operation in elsewhere
-        else match
-        for match in match_operations(saved, part.operations, refused)
-    )
+    expected = {line.key for line in saved if line.is_from_bank}
+    matches = []
+    for line, match in zip(
+        part.operations, match_operations(saved, part.operations, refused), strict=True
+    ):
+        known = match.known
+        if LineDoubt.GONE in line.doubts:
+            # Effacée depuis, ou gardée quand même : il n'y a plus rien à demander.
+            is_asked = known is Known.SAVED and match.operation in expected
+            known = Known.GONE if is_asked else Known.SAVED
+        elif known is Known.REFUSED and match.operation in elsewhere:
+            known = Known.LEFT_OUT
+        matches.append(replace(match, known=known))
+    return tuple(matches)
 
 
 def linked_accounts(accounts: Iterable[Account], bank_ids: Sequence[str]) -> dict[str, Account]:
@@ -332,7 +345,7 @@ def _add_lines(
         # La personne peut corriger le sens, ou choisir l'autre lecture : jamais une autre somme.
         is_read = abs(amount) in map(abs, found.amounts)
         require(is_possible(amount) and is_read, "montant différent")
-        if matches[rank].known is not Known.SAVED:
+        if matches[rank].known not in _IN_LEDGER:
             added.append(replace(line, amount=amount))
     # Une ligne déjà refusée, puis gardée cette fois, ne l'est plus.
     taken_back = {matches[rank].operation for rank in kept}
@@ -352,11 +365,32 @@ def _refuse_others(
         _operation(part, found, account)
         for rank, (found, match) in enumerate(zip(part.operations, matches, strict=True))
         if rank not in kept
-        and match.known not in (Known.SAVED, Known.REFUSED)
+        and match.known not in (*_IN_LEDGER, Known.REFUSED)
         and found.is_complete
         and is_possible(found.amount or Decimal(0))
     ]
     return replace(ledger, refused=(*ledger.refused, *refused))
+
+
+def _settle(ledger: Ledger, kept: Collection[int], matches: Sequence[Match]) -> Ledger:
+    """Efface ce que la banque ne donne plus, si la personne ne l'a pas gardé.
+
+    Une opération qu'elle garde quand même n'est plus attendue de la banque. Celle dont une ligne
+    écartée est la nouvelle forme non plus. Sinon, la même question reviendrait à chaque lecture.
+    """
+    erased: set[str] = set()
+    settled: set[str] = set()
+    for rank, match in enumerate(matches):
+        if match.known is Known.GONE:
+            (settled if rank in kept else erased).add(match.operation)
+        elif match.known in (Known.MAYBE, Known.CHANGED) and rank not in kept:
+            settled.add(match.operation)
+    operations = tuple(
+        replace(line, is_from_bank=False) if line.key in settled else line
+        for line in ledger.operations
+        if line.key not in erased
+    )
+    return replace(ledger, operations=operations)
 
 
 def _operation(part: StatementPart, found: FoundOperation, account: Account) -> Operation:

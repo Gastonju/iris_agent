@@ -69,7 +69,9 @@ class Operation:
         reference: Référence donnée par la banque, unique dans ce compte, vide sans elle.
         other_day: Son autre date, si la banque en donne deux : l'achat, et le jour où elle l'a
             débité. Une autre source ne donnera peut-être que celle-là.
-        is_from_bank: Vrai si sa banque l'a donnée elle-même, faux si elle vient d'un relevé.
+        is_from_bank: Vrai si sa banque l'a donnée elle-même : elle la redonne tant que ces jours
+            sont relus. Faux si elle vient d'un relevé, ou si la personne l'a gardée alors que sa
+            banque ne la donnait plus.
     """
 
     key: str

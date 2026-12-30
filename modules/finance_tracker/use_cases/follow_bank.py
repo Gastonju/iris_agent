@@ -18,6 +18,7 @@ from modules.finance_tracker.entities.bank_statement import (
     FoundOperation,
     Known,
     Layout,
+    LineDoubt,
     StatementPart,
 )
 from modules.finance_tracker.entities.ledger import Ledger
@@ -38,6 +39,9 @@ _MOST_READS = 4
 # Le service demande six heures quand cette limite est atteinte.
 _PAUSES_S = {BankProblem.TOO_MANY: 6 * 3600, BankProblem.BANK_DOWN: 4 * 3600}
 _NEXT_DAY = timedelta(days=1)
+# Une banque choisit peut-être ses opérations d'après une autre date que celle qu'elle écrit : les
+# premiers jours relus n'en ont pas toujours toutes les opérations.
+_UNSURE_START = timedelta(days=3)
 _ANSWERED = (Known.SAVED, Known.REFUSED)
 
 
@@ -48,10 +52,13 @@ class Reading:
     Attributes:
         parts: Les comptes lus, un par devise. Le même deux fois si la banque le donne ainsi.
         problem: Ce qui a empêché d'en lire un, `None` si tout est là.
+        silent: Numéros des comptes qui n'ont pas répondu. Un autre compte du même numéro n'est
+            peut-être pas entier.
     """
 
     parts: tuple[StatementPart, ...]
     problem: BankProblem | None = None
+    silent: frozenset[str] = frozenset()
 
 
 # ─── Quand la relire ──────────────────────────────────────────────────────────
@@ -230,9 +237,9 @@ def add_reading(
     """Range ce que la banque vient de donner.
 
     Les opérations sûres des comptes déjà suivis s'ajoutent seules. Attendent la personne : un
-    compte à ranger, une opération qui ressemble à une autre, ou à qui il manque quelque chose. Les
-    jours d'un compte où quelque chose attend ne deviennent connus qu'avec sa réponse : d'ici là,
-    chaque lecture les redemande.
+    compte à ranger, une opération qui ressemble à une autre, à qui il manque quelque chose, ou que
+    la banque ne donne plus. Les jours d'un compte où quelque chose attend ne deviennent connus
+    qu'avec sa réponse : d'ici là, chaque lecture les redemande.
 
     Args:
         ledger: Le livre.
@@ -257,6 +264,8 @@ def add_reading(
         if account is not None:
             followed.append(account.key)
             part = _since(part, first_day(account, _day(now)))
+            if part.bank_ids[0] not in reading.silent:
+                part = _with_gone(ledger, part, account)
             ledger, is_settled = _add_sure(ledger, part, account, shown)
         else:
             is_settled = _is_among(link.skipped, part)
@@ -421,6 +430,31 @@ def _since(part: StatementPart, day: date | None) -> StatementPart:
         return part
     lines = tuple(line for line in part.operations if line.day is None or line.day >= day)
     return replace(part, operations=lines, first_day=max(day, part.first_day or day))
+
+
+def _with_gone(ledger: Ledger, part: StatementPart, account: Account) -> StatementPart:
+    """Ce compte, et les opérations d'Iris que la banque ne donne plus : corrigées, ou annulées.
+
+    S'il en manque plus qu'elle n'en redonne, c'est sans doute sa réponse qui n'est pas entière.
+    """
+    if part.first_day is None or part.last_day is None:
+        return part
+    matches = compare(ledger, part, account.key)
+    given = {match.operation for match in matches}
+    gone = [
+        FoundOperation(
+            *(line.day, line.label, line.amount, (LineDoubt.GONE,), line.reference),
+            other_day=line.other_day,
+        )
+        for line in ledger.operations
+        if line.account == account.key
+        and line.is_from_bank
+        and line.key not in given
+        and part.first_day + _UNSURE_START <= line.day <= part.last_day
+    ]
+    if len(gone) > max(1, sum(match.known is Known.SAVED for match in matches)):
+        return part
+    return replace(part, operations=_by_day((*part.operations, *gone)))
 
 
 def _add_sure(

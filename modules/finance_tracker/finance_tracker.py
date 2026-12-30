@@ -612,7 +612,8 @@ class FinanceTracker(QObject):
 
         Returns:
             Pour chacune : « new », « saved » (déjà enregistrée), « maybe », « changed » ou
-            « left_out » (à vérifier), « refused » (déjà écartée par la personne).
+            « left_out » (à vérifier), « refused » (déjà écartée par la personne), « gone »
+            (enregistrée, mais la banque ne la donne plus : effacée si elle n'est pas gardée).
         """
         if self.statement is None:
             return ()

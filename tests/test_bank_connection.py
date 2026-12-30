@@ -953,6 +953,38 @@ def test_a_currency_missing_for_weeks_is_said_then_caught_up(site: _Site) -> Non
     assert (last.label, connection.links[0].problem) == ("HOTEL BROADWAY", "")
 
 
+def test_a_silent_account_of_the_same_number_makes_nothing_look_withdrawn(site: _Site) -> None:
+    """La banque donne deux fois ce compte, et chacun n'a qu'une partie des opérations."""
+    site.add_twin("EUR")
+    site.bank.answers[_OTHER_LINES] = {"transactions": [_COFFEE]}
+    finance, connection = site.connect()
+    assert len(finance.operations()) == 4
+    site.bank.answers[_OTHER_LINES] = refusal(500)
+    site.look(connection)
+    assert (connection.links[0].problem, connection.links[0].to_check) == ("silent_account", 0)
+    # Le deuxième répond, sans le café : la banque l'a retiré.
+    site.bank.answers[_OTHER_LINES] = {"transactions": []}
+    site.look(connection)
+    assert (connection.links[0].problem, connection.links[0].to_check) == ("", 1)
+
+
+def test_a_missing_account_never_hides_what_the_bank_withdraws_elsewhere(site: _Site) -> None:
+    site.add_savings()
+    site.bank.answers[_LINES] = {"transactions": [_COFFEE, *_MONTH]}
+    finance, connection = site.connect()
+    site.bank.answers |= {_READ_SESSION: _session(_MAIN), _LINES: {"transactions": _MONTH}}
+    site.look(connection)
+    (bank,) = connection.links
+    assert (bank.problem, bank.to_check) == (BankProblem.MISSING_ACCOUNT, 1)
+    connection.check(SESSION)
+    assert finance.statement is not None
+    (part,) = finance.statement.parts
+    known = finance.compare(0, finance.ledger.accounts[-1].key)
+    assert [
+        line.label for line, answer in zip(part.operations, known, strict=True) if answer == "gone"
+    ] == ["CARTE CAFE DU COIN"]
+
+
 def test_an_account_the_bank_gives_twice_counts_once(site: _Site) -> None:
     site.add_twin("EUR")
     site.bank.answers[_OTHER_LINES] = {"transactions": [_COFFEE, *_MONTH[1:]]}
