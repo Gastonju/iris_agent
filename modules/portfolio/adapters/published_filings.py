@@ -53,6 +53,6 @@ def read_filings(content: Any, today: date) -> dict[str, FilingList]:
                 require(bool(_FORM.fullmatch(filing.form)), "formulaire inattendu")
                 require(all(map(_ITEM.fullmatch, filing.items)), "rubrique inattendue")
                 require(bool(_PAGE.fullmatch(filing.source)), "source inattendue")
-    except (LookupError, TypeError, ValueError) as error:
+    except (LookupError, OverflowError, TypeError, ValueError) as error:
         raise UnreadableFilings(f"{type(error).__name__} : {error}") from error
     return lists

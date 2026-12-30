@@ -28,6 +28,7 @@ _EVENTS = {
     "5.02": EventKind.LEADERSHIP,
 }
 _NEW_CONTRACT = "1.01"
+_CORRECTION = "/A"
 _LATE_ACCOUNTS = "NT 10-"
 
 
@@ -50,13 +51,16 @@ def filing_obstacles(filings: Iterable[OfficialFiling], accounts_day: date) -> s
 def read_events(filings: Iterable[OfficialFiling], since: date) -> tuple[CompanyEvent, ...]:
     """Évènements déclarés depuis un jour, du plus récent au plus ancien, un par sorte.
 
+    Une correction n'en est pas un : elle reprend, parfois des mois plus tard, un évènement déjà
+    déclaré.
+
     Args:
         filings: Ses déclarations.
         since: Premier jour voulu.
     """
     found: dict[EventKind, CompanyEvent] = {}
     for filing in sorted(filings, key=lambda filing: filing.day, reverse=True):
-        if filing.day < since:
+        if filing.day < since or filing.form.endswith(_CORRECTION):
             continue
         for item in filing.items:
             kind = _EVENTS.get(item)

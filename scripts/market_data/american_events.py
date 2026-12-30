@@ -62,7 +62,7 @@ def update_events(
             address = _LIST_URL.format(int(company))
             content = json.load(download(address, HOST, MAX_LIST_BYTES, contact))
             known[company] = FilingList(today, list_filings(content, int(company), today))
-        except (DownloadError, ValueError) as error:
+        except (DownloadError, RecursionError, ValueError) as error:
             missed.append(f"société {company} : {error}")
             if len(missed) > _MAX_MISSED:
                 break
@@ -90,7 +90,7 @@ def list_filings(content: Any, company: int, today: date) -> tuple[OfficialFilin
     """
     try:
         if int(content["cik"]) != company:
-            raise ValueError("liste d'une autre société")
+            raise ValueError("autre société")
         recent: Mapping[str, list[str]] = content["filings"]["recent"]
         rows = [*zip(*(recent[name] for name in _COLUMNS), strict=True)]
         found = []
@@ -101,8 +101,9 @@ def list_filings(content: Any, company: int, today: date) -> tuple[OfficialFilin
                 page = Deposit(company, "", number, day).page
                 said = tuple(item for item in items.split(",") if item)
                 found.append(OfficialFiling(day, form, said, page))
-    except (AttributeError, KeyError, TypeError) as error:
-        raise ValueError("liste des déclarations illisible") from error
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as error:
+        # Ce message est publié : il ne cite jamais ce qui a été reçu.
+        raise ValueError("liste illisible, ou d'une autre société") from error
     filings = tuple(found)
     # Une seule ligne impossible ferait refuser le fichier de toutes les sociétés.
     read_filings(write_filings({str(company): FilingList(today, filings)}), today)

@@ -1652,10 +1652,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "libre, ce que laisse l'activité une fois ses équipements payés. « Toutes les sociétés » : "
         "l'action du milieu, parmi toutes celles qu'Iris a lues. « Ses voisines » : l'action du "
         "milieu, parmi les quinze qui bougeaient le plus comme la sienne avant sa chute. Ces "
-        "quinze changent un peu selon la façon de les chercher, d'où deux chiffres. De ses autres "
-        "déclarations officielles, Iris ne lit que le titre : fin d'un contrat, restructuration, "
-        "perte de valeur, changement d'auditeur. Un contrat remplacé le même jour par un autre "
-        "n'est pas compté."
+        "quinze changent un peu selon la façon de les chercher, d'où deux chiffres. Des autres "
+        "déclarations officielles d'une société américaine, Iris lit au mieux le titre : fin d'un "
+        "contrat, restructuration, perte de valeur, changement d'auditeur. Un contrat remplacé par "
+        "un autre dans la même déclaration n'est pas compté."
     ): (
         "“What does it cost”: for the share to return 9% a year at this price, the company's free "
         "cash, or failing that its earnings, would have to grow by that much every year, ten years "
@@ -1665,9 +1665,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "is what the business leaves once its equipment is paid for. “All companies”: the share in "
         "the middle of all those Iris has read. “Its neighbours”: the share in the middle of the "
         "fifteen that moved most like it before its fall. These fifteen change a little with the "
-        "way they are looked for, hence two figures. Of its other official filings, Iris only "
-        "reads the title: end of a contract, restructuring, loss in value, change of auditor. A "
-        "contract replaced the same day by another one is not counted."
+        "way they are looked for, hence two figures. Of an American company's other official "
+        "filings, Iris reads the title at best: end of a contract, restructuring, loss in value, "
+        "change of auditor. A contract replaced by another one in the same filing is not counted."
     ),
     "{amount} au trimestre fini le {day}": "{amount} in the quarter ended {day}",
     "{amount} au semestre fini le {day}": "{amount} in the half-year ended {day}",
@@ -1778,8 +1778,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "aucune annonce de résultats retrouvée": "no earnings announcement found",
     "une annonce plus récente que les comptes": "an announcement more recent than the accounts",
     "une faillite déclarée": "a declared bankruptcy",
-    "un avis de leur bourse, qui peut finir par une radiation": (
-        "a notice from their stock exchange, which can end in delisting"
+    "un avis de radiation possible, ou de changement de bourse": (
+        "a notice of possible delisting, or of a change of stock exchange"
     ),
     "des comptes passés auxquels elles disent de ne plus se fier": (
         "past accounts they say should no longer be relied on"
@@ -1800,8 +1800,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "une restructuration": "a restructuring",
     "une perte de valeur de ce qu'elle possède": "a loss in value of what it owns",
     "un changement d'auditeur": "a change of auditor",
-    "Un départ, une arrivée ou une prime parmi ses dirigeants, le {day}.": (
-        "A departure, an arrival or a bonus among its leaders, on {day}."
+    "Un départ, une arrivée ou une prime parmi ses dirigeants (déclaration du {day}).": (
+        "A departure, an arrival or a bonus among its leaders (filing of {day})."
     ),
     "Ses autres déclarations : {filings}.": "Its other filings: {filings}.",
     (

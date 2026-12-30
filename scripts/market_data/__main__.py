@@ -446,6 +446,9 @@ def _update_ideas(night: _Night, rates: _Rates) -> None:
             night.directory, night.today, report, abroad, rates, read_events
         ),
     )
+    events = night.reports[sources.SEC_EVENTS.name]
+    if not (events.coverage or events.problems):
+        events.skip("pas demandées : la recherche des idées s'est arrêtée avant")
 
 
 def _update_trends(night: _Night, rates: _Rates) -> trends.MeasuredTrends | None:

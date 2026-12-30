@@ -157,7 +157,7 @@ OBSTACLE_LABELS = {
     "no_announcement": "aucune annonce de résultats retrouvée",
     "newer_announcement": "une annonce plus récente que les comptes",
     "bankruptcy": "une faillite déclarée",
-    "listing_notice": "un avis de leur bourse, qui peut finir par une radiation",
+    "listing_notice": "un avis de radiation possible, ou de changement de bourse",
     "unreliable_accounts": "des comptes passés auxquels elles disent de ne plus se fier",
     "late_accounts": "des comptes en retard",
 }
@@ -268,9 +268,10 @@ CARD_INFO = (
     "l'activité une fois ses équipements payés. « Toutes les sociétés » : l'action du milieu, "
     "parmi toutes celles qu'Iris a lues. « Ses voisines » : l'action du milieu, parmi les quinze "
     "qui bougeaient le plus comme la sienne avant sa chute. Ces quinze changent un peu selon la "
-    "façon de les chercher, d'où deux chiffres. De ses autres déclarations officielles, Iris ne "
-    "lit que le titre : fin d'un contrat, restructuration, perte de valeur, changement d'auditeur. "
-    "Un contrat remplacé le même jour par un autre n'est pas compté."
+    "façon de les chercher, d'où deux chiffres. Des autres déclarations officielles d'une société "
+    "américaine, Iris lit au mieux le titre : fin d'un contrat, restructuration, perte de valeur, "
+    "changement d'auditeur. Un contrat remplacé par un autre dans la même déclaration n'est pas "
+    "compté."
 )
 STEP_LABELS = {
     _AMERICAN: (
@@ -979,7 +980,10 @@ class IdeasPage(QWidget):
             facts.append(tr("Sa direction dit avoir relevé ses prévisions."))
         for event in idea.events or ():
             if event.kind == _LEADERSHIP:
-                leaders = tr("Un départ, une arrivée ou une prime parmi ses dirigeants, le {day}.")
+                leaders = tr(
+                    "Un départ, une arrivée ou une prime parmi ses dirigeants (déclaration du "
+                    "{day})."
+                )
                 facts.append(leaders.format(day=long_date(event.day)))
         if idea.traded_a_day is not None:
             traded = tr(

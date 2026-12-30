@@ -624,6 +624,16 @@ class TestEvents:
         # Un autre contrat, signé un autre jour, ne le remplace pas.
         assert self._kinds(filed(day, "1.02"), filed(day + timedelta(1), "1.01")) == ended
 
+    def test_a_correction_is_not_a_new_event(self) -> None:
+        """Le cas de Comfort Systems : déclaré le 22 octobre, corrigé le 18 décembre."""
+        first, corrected = date(2026, 10, 22), date(2026, 12, 18)
+        correction = filed(corrected, "4.01", form="8-K/A")
+        assert self._kinds(correction, filed(first, "4.01")) == [(EventKind.NEW_AUDITOR, first)]
+        # Déclaré avant la chute, il n'en est pas la raison.
+        assert self._kinds(correction, filed(self._SINCE - timedelta(1), "4.01")) == []
+        replaced = filed(first, "1.01", "1.02")
+        assert self._kinds(replaced, filed(corrected, "1.02", form="8-K/A")) == []
+
     def test_an_event_during_the_fall_is_an_argument(self) -> None:
         day = date(2026, 12, 1)
         found = _only(candidate(filings=(filed(day, "4.01"),)))

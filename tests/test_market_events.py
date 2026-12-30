@@ -13,9 +13,14 @@ import pytest
 
 from modules.portfolio.adapters.published_filings import FILING_HISTORY
 from modules.portfolio.entities.official_filing import OfficialFiling
-from scripts.market_data import american_events
+from scripts.market_data import american_events, web
 from scripts.market_data.american_events import list_filings, update_events
-from scripts.market_data.datasets import AMERICAN_EVENTS, InvalidDataset, check_dataset
+from scripts.market_data.datasets import (
+    AMERICAN_EVENTS,
+    FAMILIES,
+    InvalidDataset,
+    check_dataset,
+)
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport, Status
 from scripts.market_data.web import DownloadError
@@ -47,6 +52,7 @@ class _Sec:
     def __init__(self) -> None:
         self.down: set[int] = set()
         self.rows: tuple[_Row, ...] = (_ROW,)
+        self.damaged: bytes = b""
         self.asked: list[tuple[str, str, str]] = []
 
     def download(self, url: str, host: str, _: int, contact: str = "") -> IO[bytes]:
@@ -54,7 +60,8 @@ class _Sec:
         company = int(url.removesuffix(".json")[-10:])
         if company in self.down:
             raise DownloadError("panne")
-        return io.BytesIO(json.dumps(_answer(*self.rows, company=company)).encode())
+        answer = json.dumps(_answer(*self.rows, company=company)).encode()
+        return io.BytesIO(self.damaged or answer)
 
 
 @pytest.fixture
@@ -181,14 +188,45 @@ class TestNight:
         assert report.status is Status.FAILED
         assert [*tmp_path.iterdir()] == []
 
+    @pytest.mark.parametrize(
+        "damaged",
+        [
+            b"[" * 200_000,
+            b'{"cik": 1e999}',
+            b"<html>Too many requests</html>",
+            json.dumps(_answer(("8-K", "<img src=x>" * 99, ""))).encode(),
+        ],
+        ids=["sans fond", "sans fin", "page", "date"],
+    )
+    def test_an_absurd_answer_costs_only_its_company_and_is_never_quoted(
+        self, sec: _Sec, tmp_path: Path, damaged: bytes
+    ) -> None:
+        sec.damaged = damaged
+        found, report = _update(tmp_path, "12")
+        assert (found, report.status) == ({}, Status.FAILED)
+        (problem,) = report.problems
+        assert problem.startswith("société 12 : ")
+        assert len(problem) < 200 and "<" not in problem
+
     def test_a_damaged_file_of_the_night_before_is_read_again(
         self, sec: _Sec, tmp_path: Path
     ) -> None:
         path = tmp_path / AMERICAN_EVENTS.file_name()
-        write_json(path, {"12": {"read_on": "2026-12-25"}})
-        found, report = _update(tmp_path, "13")
-        assert set(found) == {"13"}
-        assert report.status is Status.SUCCESS
+        filing = {"day": "0001-01-01", "form": "8-K", "items": [], "source": _PAGE}
+        for damaged in ({"read_on": "2026-12-25"}, {"read_on": "0001-01-01", "filings": [filing]}):
+            write_json(path, {"12": damaged})
+            found, report = _update(tmp_path, "13")
+            assert set(found) == {"13"}
+            assert report.status is Status.SUCCESS
+
+    def test_its_family_is_completed_and_may_shrink(self) -> None:
+        """Sinon une panne perdrait la dernière lecture, et une bourse en hausse la publication."""
+        assert AMERICAN_EVENTS in FAMILIES
+        assert AMERICAN_EVENTS.completed and AMERICAN_EVENTS.may_shrink
+
+    def test_the_sec_is_never_asked_too_fast(self) -> None:
+        """Dix demandes par seconde au plus, pour tous ses sites réunis."""
+        assert web._SPACING_S[american_events.HOST] >= 0.2
 
 
 class TestFile:

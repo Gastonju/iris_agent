@@ -1318,6 +1318,12 @@ class TestJob:
             read_events = arguments[-1]
             assert read_events({"1"}) == ({} if "events" in down else {"1": ()})
 
+        def update_events(*arguments: Any) -> Any:
+            # La SEC refuse un programme qui ne dit pas qui il est.
+            assert arguments[0] == contact
+            arguments[-1].measure(companies_expected=1)
+            return source("events", {"1": ()})()
+
         fakes = (
             (euronext_prices, "download_closing_prices", source("euronext", [_price()])),
             (french_accounts, "list_filings", source("france", [])),
@@ -1330,7 +1336,7 @@ class TestJob:
             (american_results, "download_releases", source("releases", [ReleaseDay(_DAY, ())])),
             (ecb_rates, "download_rates", source("rates", {_DAY: dict.fromkeys(Currency, 1.05)})),
             (world_companies, "read_candidates", source("world", [])),
-            (american_events, "update_events", source("events", {"1": ()})),
+            (american_events, "update_events", update_events),
             (ideas, "prepare_ideas", prepare_ideas),
             (sparcero_etfs, "download_fees", source("fees", {})),
             (trends, "prepare_trends", source("trends", None)),
@@ -1533,7 +1539,7 @@ class TestJob:
             ),
             (("world",), {"sparcero_accounts"}, set()),
             (("companies",), {"sec_companies"}, _IDEAS_AND_SHEETS),
-            (("ideas",), {"ideas"}, set()),
+            (("ideas",), {"ideas"}, {"sec_events"}),
             # Les idées sortent, et leur carte dit que ces déclarations n'ont pas été lues.
             (("events",), {"sec_events"}, set()),
             # Sans les frais, les tendances sortent quand même.

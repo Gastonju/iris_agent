@@ -360,7 +360,8 @@ class TestIdeaCard:
             "raison de la chute est peut-être là.",
             "Iris n'a lu que le titre de ses autres déclarations officielles, et n'a pas trouvé "
             "l'évolution de ses commandes sur un an.",
-            "Un départ, une arrivée ou une prime parmi ses dirigeants, le 18 décembre 2026.",
+            "Un départ, une arrivée ou une prime parmi ses dirigeants (déclaration du 18 décembre "
+            "2026).",
             # Deux évènements d'une même déclaration n'ont qu'un lien.
             "Ses autres déclarations : 18 décembre 2026, 20 novembre 2026.",
         ):

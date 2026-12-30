@@ -289,12 +289,14 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   [service officiel de la SEC](https://www.sec.gov/search-filings/edgar-application-programming-interfaces),
   sans clé. Iris en garde le nom du formulaire (8-K, ou NT 10-Q et NT 10-K pour des comptes en retard),
   le numéro des rubriques, le jour et l'adresse (`events-us.json.gz`). **Jamais le texte**, ni un nom de
-  personne : aucun de ces documents n'est ouvert. La question laissée ouverte pour les annonces de
-  résultats, qui sont des textes écrits par les sociétés, ne se pose donc pas ici.
+  personne : aucun de ces documents n'est ouvert, et aucun texte écrit par une société n'est repris.
 - **Quelles sociétés** : seulement celles dont l'action a chuté et dont les ventes montent, une centaine
   par nuit, une demande chacune.
 - **Nombre de demandes** : la même limite que pour les comptes, dix par seconde au plus pour toute la SEC.
   Iris se limite à **cinq par seconde**.
+- **Question ouverte** : la même que pour les comptes. Le [catalogue de la SEC](https://www.sec.gov/data.json)
+  ne dit pas encore si les formulaires 8-K suivent une licence ouverte. C'est la phrase citée en preuve,
+  qui vise ces dépôts, qui fonde la publication.
 - **Exactitude** : un numéro de rubrique dit de quoi parle la déclaration, pas si c'est grave. La carte
   donne le lien vers l'original.
 - **Limite commerciale** : aucune trouvée.
