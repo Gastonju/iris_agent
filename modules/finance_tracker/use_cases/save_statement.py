@@ -172,29 +172,36 @@ def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, .
     return tuple(matches)
 
 
-def linked_accounts(accounts: Iterable[Account], bank_ids: Sequence[str]) -> dict[str, Account]:
-    """Comptes reliés à celui-ci chez la banque : un par devise.
+def linked_accounts(accounts: Iterable[Account], bank_id: str) -> dict[str, Account]:
+    """Comptes reliés à cette empreinte : un par devise.
 
     Args:
         accounts: Ceux du livre.
-        bank_ids: Ses empreintes, la plus sûre en premier : elle passe avant les autres.
+        bank_id: La première d'un compte de la banque : la seule qui soit sûrement la sienne.
     """
-    known, linked = [*accounts], dict[str, Account]()
-    for mark in bank_ids:
-        for account in known:
-            if account.bank_id == mark:
-                linked.setdefault(account.currency, account)
-    return linked
+    return {account.currency: account for account in accounts if account.bank_id == bank_id}
 
 
 def linked_account(ledger: Ledger, part: StatementPart) -> Account | None:
     """Compte déjà relié à celui que la banque a donné, `None` sans lui.
 
+    Le service change parfois d'empreinte, et donne alors l'ancienne derrière la nouvelle. Mais une
+    carte porte aussi celle du compte qu'elle débite : il faut donc une autre preuve, le même solde
+    ou les mêmes opérations.
+
     Args:
         ledger: Le livre.
         part: Un compte lu chez la banque.
     """
-    return linked_accounts(ledger.accounts, part.bank_ids).get(part.currency or "")
+    for rank, mark in enumerate(part.bank_ids):
+        account = linked_accounts(ledger.accounts, mark).get(part.currency or "")
+        if account is None:
+            continue
+        # Un solde nul ne prouverait rien.
+        has_not_moved = bool(part.closing) and part.closing == account.balance
+        if rank == 0 or has_not_moved or _knows_most_of(ledger, part, account.key):
+            return account
+    return None
 
 
 def find_account(ledger: Ledger, part: StatementPart) -> str:
@@ -213,7 +220,7 @@ def find_account(ledger: Ledger, part: StatementPart) -> str:
     possible = [account for account in ledger.accounts if part.currency in (None, account.currency)]
     if part.bank_ids:
         # Son nom vient de la banque, pas d'un relevé : seuls les comptes déjà reliés s'excluent.
-        possible = [account for account in possible if not account.bank_id]
+        possible = [account for account in possible if account.bank_id in ("", *part.bank_ids)]
     elif part.name:
         named = [account.key for account in possible if account.statement_name == part.name]
         # Deux banques ont chacune un « Livret A » : sans numéro, un nom ne prouve rien.
@@ -313,7 +320,7 @@ def _open_account(
     # Un vieux relevé lu après coup ne remplace pas un solde plus récent.
     if part.closing is not None and day and _is_before(account.balance_day or day, day):
         account = replace(account, balance=part.closing, balance_day=day)
-    if part.first_day and part.last_day:
+    if part.first_day and part.last_day and not part.is_partial:
         period = Period(part.first_day, part.last_day)
         if part.bank_ids:
             account = replace(forget_unsure_days(account, period), bank_day=part.last_day)

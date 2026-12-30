@@ -567,6 +567,17 @@ class TestReview:
             "Ne pas garder ce compte",
         ]
 
+    def test_an_account_known_by_an_older_mark_is_offered_without_being_chosen(self) -> None:
+        """C'est peut-être lui sous une nouvelle empreinte, ou sa carte."""
+        older = Account("main", "Compte courant", "EUR", bank_id="b2")
+        screen, _finance = _review(_from_bank(_COFFEE, ids=("a1", "b2")), accounts=(older,))
+        assert "Où enregistrer ces opérations ?" in shown_text(screen)
+        assert _offered(_button(screen, "Compte")) == [
+            "Compte courant (EUR)",
+            "Nouveau compte",
+            "Ne pas garder ce compte",
+        ]
+
     def test_an_account_already_followed_is_not_asked_again(self) -> None:
         followed = Account("main", "Compte & courant", "EUR", bank_id="a1")
         screen, finance = _review(_from_bank(_COFFEE, _LATER), accounts=(followed, SAVINGS))

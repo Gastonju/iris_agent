@@ -134,15 +134,13 @@ class PartDraft:
             for account in finance.accounts
             if part.currency is None or account.currency == part.currency
         ]
-        by_mark = (
-            [account for account in possible if account.bank_id == mark] for mark in part.bank_ids
-        )
-        # La première empreinte est la plus sûre.
-        linked = next(filter(None, by_mark), [])
+        # Sa première empreinte est sûrement la sienne. Une autre désigne parfois un voisin.
+        linked = [account for account in possible if account.bank_id in part.bank_ids[:1]]
         self.is_linked = bool(linked)
         if self.is_from_bank:
             # Un compte d'Iris suit un seul compte de la banque.
-            possible = linked or [account for account in possible if not account.bank_id]
+            marks = ("", *part.bank_ids)
+            possible = linked or [account for account in possible if account.bank_id in marks]
         self.offered: Sequence[AccountItem] = possible
         self.name = self._first_name()
         # Lignes activées ou non par la personne, celles dont elle a dit que l'argent entre, et

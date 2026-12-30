@@ -62,6 +62,11 @@ _BALANCES = f"GET /accounts/{UID}/balances"
 _OTHER_LINES = f"GET /accounts/{_OTHER_UID}/transactions"
 _OTHER_BALANCES = f"GET /accounts/{_OTHER_UID}/balances"
 _MAIN, _SAVINGS = (UID, "empreinte"), (_OTHER_UID, "autre empreinte")
+# Elle porte aussi l'empreinte du compte courant, qu'elle débite.
+_CARD = (_OTHER_UID, "carte", "empreinte")
+# Le service a déjà changé d'empreintes une fois : l'ancienne vient derrière la nouvelle.
+_RENAMED = (UID, "nouvelle", "empreinte")
+_RENAMED_SAVINGS = (_OTHER_UID, "autre nouvelle", "autre empreinte")
 _MONTH = [
     booked("2026-12-28", "VIR SALAIRE DECEMBRE", "1500.00"),
     booked("2026-12-14", "CARTE 13/12 BOULANGERIE DU PORT", "-5.20"),
@@ -147,6 +152,11 @@ class _Site:
         """Un deuxième compte du même numéro, dans cette devise."""
         self._add(account(_OTHER_UID, product="Compte voyage"), currency)
 
+    def add_card(self) -> None:
+        """Une carte, qui a son propre compte chez la banque."""
+        uid, *marks = _CARD
+        self._add(account(uid, marks[0], identification_hashes=marks, product="Carte"))
+
     def _add(self, other: dict[str, Any], currency: str = "EUR") -> None:
         self.bank.answers["POST /sessions"] = {
             "session_id": SESSION,
@@ -210,11 +220,14 @@ def _only_recent(request: httpx.Request) -> object:
     return {"transactions": _MONTH}
 
 
-def _session(*accounts: tuple[str, str]) -> dict[str, object]:
-    """Une connexion acceptée, et ses comptes : le numéro et l'empreinte de chacun."""
+def _session(*accounts: tuple[str, ...]) -> dict[str, object]:
+    """Une connexion acceptée, et ses comptes : le numéro et les empreintes de chacun."""
     return {
         "status": "AUTHORIZED",
-        "accounts_data": [{"uid": uid, "identification_hash": mark} for uid, mark in accounts],
+        "accounts_data": [
+            {"uid": uid, "identification_hash": marks[0], "identification_hashes": marks}
+            for uid, *marks in accounts
+        ],
         "access": {"valid_until": "2027-06-27T09:00:00+00:00"},
     }
 
@@ -953,6 +966,92 @@ def test_a_currency_missing_for_weeks_is_said_then_caught_up(site: _Site) -> Non
     assert (last.label, connection.links[0].problem) == ("HOTEL BROADWAY", "")
 
 
+def test_a_currency_where_nothing_moves_is_not_missing(site: _Site) -> None:
+    """La banque ne dit rien de ce compte-là : ni solde, ni opération."""
+    site.add_twin("USD")
+    finance, connection = site.connect()
+    site.bank.answers[_OTHER_BALANCES] = {"balances": []}
+    site.look(connection, times=2)
+    assert connection.links[0].problem == ""
+    days = [account.bank_day for account in finance.ledger.accounts]
+    assert days == [date(2026, 12, 30)] * 2
+    # Si l'autre ne répond pas, ou n'est pas donné, rien ne dit lequel des deux est vide.
+    alone: list[tuple[str, dict[str, object] | httpx.Response, BankProblem]] = [
+        (_LINES, refusal(500), BankProblem.SILENT_ACCOUNT),
+        (_READ_SESSION, _session((_OTHER_UID, "empreinte")), BankProblem.MISSING_ACCOUNT),
+    ]
+    for asked, answer, problem in alone:
+        site.bank.answers[asked] = answer
+        site.look(connection, times=2)
+        assert connection.links[0].problem == problem
+        assert [account.bank_day for account in finance.ledger.accounts] == days
+
+
+def test_a_twin_silent_for_weeks_is_caught_up(site: _Site) -> None:
+    """Deux comptes du même numéro et de la même devise : Iris n'en suit qu'un."""
+    site.add_twin("EUR")
+    finance, connection = site.connect()
+    site.bank.answers[_OTHER_LINES] = refusal(500)
+    site.look(connection, times=42)
+    assert connection.links[0].problem == BankProblem.SILENT_ACCOUNT
+    site.bank.answers[_OTHER_LINES] = {"transactions": [_COFFEE]}
+    site.look(connection)
+    assert (_labels(finance)[0], connection.links[0].problem) == ("CARTE CAFE DU COIN", "")
+
+
+@pytest.mark.parametrize("is_left_out", [True, False], ids=["laissée de côté", "nouvelle"])
+def test_a_card_is_never_taken_for_the_account_it_debits(site: _Site, is_left_out: bool) -> None:
+    """Le compte courant manque un jour dans la réponse de la banque, et sa carte y est."""
+    nothing = {"balances": [balance("CLBD", "0.00", "2026-12-28")]}
+    if is_left_out:
+        site.add_card()
+    # Leurs soldes sont les mêmes, mais ils sont nuls.
+    site.bank.answers[_BALANCES] = nothing
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    *cards, main = keep_new(finance)
+    assert finance.save_statement([PartChoice("", "", "EUR", {}) for _ in cards] + [main])
+    site.add_card()
+    paid = booked("2026-12-29", "RESTAURANT DU PORT", "-31.00")
+    site.bank.answers |= {
+        _READ_SESSION: _session(_CARD),
+        _OTHER_LINES: {"transactions": [paid]},
+        _OTHER_BALANCES: nothing,
+    }
+    site.look(connection)
+    (bank,) = connection.links
+    assert (bank.problem, bank.new_accounts) == (BankProblem.MISSING_ACCOUNT, not is_left_out)
+    assert (len(finance.accounts), len(finance.operations())) == (1, 3)
+    # Le compte courant revient, et reprend où il en était.
+    site.bank.answers |= {
+        _READ_SESSION: _session(_CARD, _MAIN),
+        _LINES: {"transactions": [_COFFEE, *_MONTH]},
+    }
+    site.look(connection)
+    (bank,) = connection.links
+    assert (_labels(finance)[0], len(finance.operations())) == ("CARTE CAFE DU COIN", 4)
+    assert (bank.problem, bank.new_accounts, bank.to_check) == ("", not is_left_out, 0)
+
+
+def test_accounts_are_still_followed_when_their_marks_change(site: _Site) -> None:
+    site.add_savings()
+    finance, connection = site.connect()
+    # Rien ne bouge sur le livret : seul son solde le fait reconnaître.
+    site.bank.answers |= {
+        _READ_SESSION: _session(_RENAMED, _RENAMED_SAVINGS),
+        _LINES: {"transactions": [_COFFEE, *_MONTH]},
+    }
+    site.look(connection)
+    # Les anciennes ne sont plus données : les nouvelles suffisent.
+    site.bank.answers[_READ_SESSION] = _session(_RENAMED[:2], _RENAMED_SAVINGS[:2])
+    site.look(connection)
+    (bank,) = connection.links
+    assert (bank.problem, bank.new_accounts, bank.to_check) == ("", 0, 0)
+    assert (len(finance.accounts), len(finance.operations())) == (2, 4)
+
+
 def test_a_silent_account_of_the_same_number_makes_nothing_look_withdrawn(site: _Site) -> None:
     """La banque donne deux fois ce compte, et chacun n'a qu'une partie des opérations."""
     site.add_twin("EUR")
@@ -1001,7 +1100,8 @@ def test_an_account_the_bank_gives_twice_counts_once(site: _Site) -> None:
     assert (len(finance.operations()), len(finance.accounts)) == (4, 1)
 
 
-def test_leaving_out_the_dollars_keeps_the_euros(site: _Site) -> None:
+@pytest.mark.parametrize("known", [_MAIN, _RENAMED], ids=["même empreinte", "empreinte changée"])
+def test_leaving_out_the_dollars_keeps_the_euros(site: _Site, known: tuple[str, ...]) -> None:
     site.bank.answers[_BALANCES] = {
         "balances": [
             balance("CLBD", "2894.80", "2026-12-28"),
@@ -1016,6 +1116,7 @@ def test_leaving_out_the_dollars_keeps_the_euros(site: _Site) -> None:
     assert finance.save_statement([euros, PartChoice("", "", "USD", {})])
     # Ce choix est retenu au lancement suivant.
     finance, connection = site.open()
+    site.bank.answers[_READ_SESSION] = _session(known)
     site.bank.answers[_LINES] = {"transactions": [_COFFEE, *_MONTH]}
     site.look(connection)
     assert (_labels(finance)[0], len(finance.accounts)) == ("CARTE CAFE DU COIN", 1)
@@ -1191,16 +1292,18 @@ def test_a_statement_is_not_undone_once_the_bank_has_spoken(
     site: _Site, fresh: list[dict[str, object]]
 ) -> None:
     finance, connection = site.connect()
+    before = finance.ledger.accounts
     older = _SAME_MONTH.replace("/12/2026", "/11/2026")
     site.desk.give(finance, older)
     finance.save_statement(keep_new(finance, finance.accounts[0].key))
     assert finance.last_saved == 3
     site.bank.answers[_LINES] = {"transactions": [*fresh, *_MONTH]}
-    connection.refresh(SESSION)
-    site.go()
+    site.look(connection, times=2)
     # Tant qu'elle n'a rien donné de nouveau, l'annulation reste possible.
     assert (finance.last_saved, finance.undo_statement()) == ((0, False) if fresh else (3, True))
     assert (len(finance.operations()), finance.balance) == (7 if fresh else 3, _D("2894.80"))
+    # Les jours qu'elle a relus depuis ne sont alors plus connus : elle les redonnera.
+    assert (finance.ledger.accounts == before) is not bool(fresh)
 
 
 # ─── Se déconnecter ───────────────────────────────────────────────────────────

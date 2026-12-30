@@ -165,6 +165,8 @@ class StatementPart:
         uncounted: Somme des opérations que `closing` ne compte pas encore : les plus récentes n'ont
             parfois pas de solde, et celles à venir n'en ont jamais.
         opening: Solde de départ écrit à part, `None` si le relevé ne le dit pas.
+        is_partial: Vrai si un autre compte de la banque a le même numéro et n'a pas répondu : des
+            opérations de ces jours manquent peut-être.
     """
 
     name: str = field(repr=False)
@@ -181,6 +183,7 @@ class StatementPart:
     was_left_out: bool = False
     uncounted: Decimal = field(default=Decimal(0), repr=False)
     opening: Decimal | None = field(default=None, repr=False)
+    is_partial: bool = False
 
 
 class Known(StrEnum):

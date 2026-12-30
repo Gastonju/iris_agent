@@ -52,13 +52,10 @@ class Reading:
     Attributes:
         parts: Les comptes lus, un par devise. Le même deux fois si la banque le donne ainsi.
         problem: Ce qui a empêché d'en lire un, `None` si tout est là.
-        silent: Numéros des comptes qui n'ont pas répondu. Un autre compte du même numéro n'est
-            peut-être pas entier.
     """
 
     parts: tuple[StatementPart, ...]
     problem: BankProblem | None = None
-    silent: frozenset[str] = frozenset()
 
 
 # ─── Quand la relire ──────────────────────────────────────────────────────────
@@ -264,15 +261,14 @@ def add_reading(
         if account is not None:
             followed.append(account.key)
             part = _since(part, first_day(account, _day(now)))
-            if part.bank_ids[0] not in reading.silent:
-                part = _with_gone(ledger, part, account)
+            part = _with_gone(ledger, part, account)
             ledger, is_settled = _add_sure(ledger, part, account, shown)
         else:
             is_settled = _is_among(link.skipped, part)
         if not is_settled:
             waiting.append(part)
     # Un compte que la banque n'a pas donné cette fois-ci : ce qui y attendait attend toujours.
-    absent = [known for known in old if not any(_is_same(known, part) for part in given)]
+    absent = [known for known in old if not any(_may_be(known, part) for part in given)]
     left = BankStatement(Layout("", ()), (), tuple(absent), session=session, read_at=now)
     waiting += (part for part, _, _ in _waiting_in(ledger, left))
     link = replace(
@@ -366,7 +362,7 @@ def _one_of_each(parts: Iterable[StatementPart]) -> list[StatementPart]:
     """Un seul compte par numéro et par devise, là où la banque en donne deux."""
     same: defaultdict[tuple[str, str | None], list[StatementPart]] = defaultdict(list)
     for part in parts:
-        same[part.bank_ids[0], part.currency].append(part)
+        same[_identity(part)].append(part)
     return [_together(each) for each in same.values()]
 
 
@@ -396,9 +392,14 @@ def _by_day(lines: Iterable[FoundOperation]) -> tuple[FoundOperation, ...]:
     return tuple(sorted(lines, key=lambda line: line.day or date.max))
 
 
-def _is_same(one: StatementPart, other: StatementPart) -> bool:
-    """Vrai si c'est le même compte de la banque, dans la même devise."""
-    return one.currency == other.currency and not set(one.bank_ids).isdisjoint(other.bank_ids)
+def _identity(part: StatementPart) -> tuple[str, str | None]:
+    """Ce qui distingue un compte de la banque d'un autre : sa première empreinte et sa devise."""
+    return part.bank_ids[0], part.currency
+
+
+def _may_be(before: StatementPart, part: StatementPart) -> bool:
+    """Vrai si c'est peut-être le même compte à la lecture suivante, sous une autre empreinte."""
+    return before.currency == part.currency and before.bank_ids[0] in part.bank_ids
 
 
 def _is_among(accounts: Collection[tuple[str, str]], part: StatementPart) -> bool:
@@ -411,7 +412,7 @@ def _with_older(part: StatementPart, before: Sequence[StatementPart]) -> Stateme
 
     La banque donne tout l'historique pendant une heure, puis seulement les derniers mois.
     """
-    old = next((known for known in before if _is_same(known, part)), None)
+    old = next((known for known in before if _identity(known) == _identity(part)), None)
     if old is None or old.first_day is None or old.last_day is None or part.first_day is None:
         return part
     first, given = part.first_day, set(part.operations)
@@ -437,7 +438,7 @@ def _with_gone(ledger: Ledger, part: StatementPart, account: Account) -> Stateme
 
     S'il en manque plus qu'elle n'en redonne, c'est sans doute sa réponse qui n'est pas entière.
     """
-    if part.first_day is None or part.last_day is None:
+    if part.is_partial or part.first_day is None or part.last_day is None:
         return part
     matches = compare(ledger, part, account.key)
     given = {match.operation for match in matches}

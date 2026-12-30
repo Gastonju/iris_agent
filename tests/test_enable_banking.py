@@ -372,6 +372,23 @@ def test_an_operation_given_on_two_pages_is_asked(api: EnableBanking, server: Fa
     assert {line.doubts for line in asked} == {(LineDoubt.REPEATED,)}
 
 
+def test_a_reference_that_others_share_proves_no_repetition(
+    api: EnableBanking, server: FakeBank
+) -> None:
+    """Tous les achats chez un même commerçant la portent parfois."""
+    coffee, tea = (
+        booked("2026-12-28", name, "-2.50", entry_reference="m-1") for name in ("CAFE", "THE")
+    )
+    pages = {
+        None: {"transactions": [coffee, tea], "continuation_key": "a"},
+        "a": {"transactions": [coffee]},
+    }
+    server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
+    part = _only(api.read(ACCOUNT, None))
+    found = Counter((line.label, line.doubts) for line in part.operations)
+    assert found == {("CAFE", ()): 2, ("THE", ()): 1}
+
+
 def test_a_waiting_operation_given_on_two_pages_is_counted_once(
     api: EnableBanking, server: FakeBank
 ) -> None:
@@ -576,19 +593,23 @@ def test_a_balance_that_cannot_be_read_is_not_an_account(
     api: EnableBanking, server: FakeBank, unreadable: dict[str, object]
 ) -> None:
     server.answers[BALANCES] = {"balances": [unreadable]}
-    assert api.read(ACCOUNT, None) == ()
+    nothing = _only(api.read(ACCOUNT, None))
+    assert (nothing.currency, nothing.operations, nothing.closing) == (None, (), None)
     server.answers[LINES] = {"transactions": [booked("2026-12-01", "A", "-1")]}
     assert _only(api.read(ACCOUNT, None)).currency == "EUR"
 
 
-def test_an_account_already_known_is_read_even_if_nothing_moved(api: EnableBanking) -> None:
-    """Sans cela, Iris ne saurait pas que ces jours sont complets."""
-    (euros,) = api.read(ACCOUNT, date(2026, 12, 18), ("EUR",))
-    assert (euros.currency, euros.operations) == ("EUR", ())
-    assert (euros.first_day, euros.last_day) == (date(2026, 12, 18), date(2026, 12, 29))
+@pytest.mark.parametrize("followed", [(), ("EUR",), ("EUR", "USD")])
+def test_an_account_is_read_even_if_nothing_moved(
+    api: EnableBanking, followed: tuple[str, ...]
+) -> None:
+    """Sans cela, Iris ne saurait pas que ces jours sont complets. Rien ne dit sa devise."""
+    nothing = _only(api.read(ACCOUNT, date(2026, 12, 18), followed))
+    assert (nothing.currency, nothing.operations) == (None, ())
+    assert (nothing.first_day, nothing.last_day) == (date(2026, 12, 18), date(2026, 12, 29))
     # Tout était demandé, et il n'y a rien : le jour de la lecture.
-    (euros,) = api.read(ACCOUNT, None, ("EUR",))
-    assert (euros.first_day, euros.last_day) == (date(2026, 12, 29), date(2026, 12, 29))
+    nothing = _only(api.read(ACCOUNT, None, followed))
+    assert (nothing.first_day, nothing.last_day) == (date(2026, 12, 29), date(2026, 12, 29))
 
 
 def test_a_currency_the_bank_does_not_name_was_not_read(
@@ -596,7 +617,6 @@ def test_a_currency_the_bank_does_not_name_was_not_read(
 ) -> None:
     """Elle est peut-être dans un autre compte du même numéro, qui ne répond pas."""
     day = date(2026, 12, 18)
-    assert api.read(ACCOUNT, day, ("EUR", "USD")) == ()
     server.answers[BALANCES] = {"balances": [balance("CLBD", "20", "2026-12-28", "USD")]}
     for followed in (("EUR", "USD"), ("EUR",)):
         assert _only(api.read(ACCOUNT, day, followed)).currency == "USD"

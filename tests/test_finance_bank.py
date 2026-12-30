@@ -385,6 +385,7 @@ def test_an_operation_the_bank_takes_back_is_asked_once() -> None:
     for kept, count in (({}, 2), ({rank: _D(-150)}, 3)):
         done = follow_bank.add_answer(after, left, [PartChoice("main", "", "EUR", kept)])
         assert (done.refused, done.accounts[0].bank_day) == ((), _LATER)
+        assert follow_bank.count_waiting(done, left) == (0, 0)
         again, none = _read(done, part, now=_NOW + 36 * _HOUR)
         assert (len(again.operations), none.parts) == (count, ())
         # La banque la redonne : elle est là, une seule fois.
@@ -444,12 +445,21 @@ def test_an_answer_that_is_not_whole_asks_nothing() -> None:
         _, left = _read(book, _part(*lines), now=_NOW + 12 * _HOUR)
         assert left.parts == ()
     # Un compte du même numéro n'a pas répondu : cette opération est peut-être à lui.
-    for silent, asked in (("compte-1", 0), ("compte-2", 1)):
-        reading = Reading(
-            (_part(_RENT, _PAY),), BankProblem.SILENT_ACCOUNT, silent=frozenset({silent})
-        )
-        _, left = follow_bank.add_reading(book, "session-1", reading, _NOW + 12 * _HOUR)
+    for is_partial, asked in ((True, 0), (False, 1)):
+        part = replace(_part(_RENT, _PAY), is_partial=is_partial)
+        _, left = _read(book, part, now=_NOW + 12 * _HOUR)
         assert len(left.parts) == asked
+
+
+def test_the_days_of_an_account_half_read_are_not_known() -> None:
+    """Un autre compte du même numéro n'a pas répondu. La réponse de la personne n'y change rien."""
+    fee = found(_TODAY, "FRAIS", None)
+    after, left = _read(_followed(), _part(_BREAD, fee, is_partial=True))
+    assert _labels(after) == [_BREAD.label]
+    assert (after.accounts[0].bank_day, after.accounts[0].known) == (_YESTERDAY, _KNOWN)
+    after = follow_bank.add_answer(after, left, [_NOTHING_KEPT])
+    assert (after.accounts[0].bank_day, after.accounts[0].known) == (_YESTERDAY, _KNOWN)
+    assert after.links[0].shown == (ShownLine("main", fee),)
 
 
 def test_what_the_bank_took_back_still_waits_when_it_gives_less_days() -> None:
@@ -515,6 +525,20 @@ def test_what_waits_stays_while_its_account_says_nothing() -> None:
     done = follow_bank.add_answer(again, still, [PartChoice("main", "", "EUR", {})])
     _, none = follow_bank.add_reading(done, "session-1", reading, _NOW + 48 * _HOUR, before=still)
     assert none.parts == ()
+
+
+def test_an_account_that_waits_is_shown_once_when_its_mark_changes() -> None:
+    _, left = _read(ledger(links=(_LINK,)), _part(_BREAD))
+    renamed = replace(_part(_BREAD), bank_ids=("nouvelle", "compte-1"))
+    _, left = _read(ledger(links=(_LINK,)), renamed, now=_NOW + _HOUR, before=left)
+    assert left.parts == (renamed,)
+
+
+def test_a_card_never_takes_what_waits_on_the_account_it_debits() -> None:
+    _, left = _read(ledger(links=(_LINK,)), _part(_BREAD, _RENT))
+    card = replace(_part(_FUEL, first_day=_FUEL.day), bank_ids=("carte", "compte-1"))
+    _, left = _read(ledger(links=(_LINK,)), card, now=_NOW + _HOUR, before=left)
+    assert [part.operations for part in left.parts] == [(_FUEL,)]
 
 
 def test_a_line_that_cannot_be_kept_is_shown_once() -> None:
@@ -786,6 +810,16 @@ def test_the_account_of_the_bank_is_recognised_by_its_mark_alone() -> None:
         operations=tuple(operation(line.day, line.label, str(line.amount)) for line in _MONTH),  # type: ignore[arg-type]
     )
     assert find_account(same, _part(*_MONTH, bank="compte-9")) == ""
+
+
+def test_an_older_mark_of_an_account_needs_another_proof() -> None:
+    """Une carte porte aussi celle du compte qu'elle débite."""
+    renamed = replace(_part(_PAY), bank_ids=("nouvelle", "compte-1"))
+    book = ledger(accounts=(replace(_LINKED, balance=_D("9.00"), balance_day=_YESTERDAY), SAVINGS))
+    assert find_account(book, renamed) == ""
+    # Son solde n'a pas bougé, ou bien c'est le solde de départ de ce que la banque donne.
+    for closing in ("9.00", "1509.00"):
+        assert find_account(book, replace(renamed, closing=_D(closing))) == "main"
 
 
 def test_the_surest_mark_of_an_account_comes_first() -> None:

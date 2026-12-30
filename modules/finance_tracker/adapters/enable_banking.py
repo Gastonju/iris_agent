@@ -268,12 +268,13 @@ class EnableBanking:
     ) -> tuple[StatementPart, ...]:
         """Les opérations comptabilisées d'un compte et son solde : une partie par devise.
 
+        Si la banque n'en dit rien, il n'y a qu'une partie, vide et sans devise.
+
         Args:
             account: Le compte.
             since: Premier jour voulu, `None` pour tout ce que la banque donne.
-            followed: Devises qu'Iris suit déjà. S'il n'y en a qu'une, elle a sa partie même si
-                rien n'y a bougé. Sinon, rien ne dit laquelle : un autre compte du même numéro
-                a peut-être celle dont la banque ne parle pas ici.
+            followed: Devises qu'Iris suit déjà : une opération sans devise lisible va dans la
+                première.
         """
         today = datetime.fromtimestamp(self._now(), UTC).date()
         lines = self._lines(account.uid, since, today)
@@ -521,11 +522,11 @@ def _parts(
     # Un solde illisible ne prouve pas qu'il y a là un compte de plus.
     with_balance = [currency for currency, number, _ in known if number is not None]
     named = {currency for currency in (*booked, *with_balance) if currency}
-    if "" in booked or (len(followed) == 1 and not named):
+    if "" in booked:
         named |= {*followed[:1]}
     readable = [currency for currency in (*followed, *booked, *with_balance) if currency in named]
     # Une opération sans devise lisible va avec les autres. Sans aucune, la personne la choisira.
-    currencies = tuple(dict.fromkeys(readable)) or (("",) if booked else ())
+    currencies = tuple(dict.fromkeys(readable)) or ("",)
     parts = []
     for rank, currency in enumerate(currencies):
         here = (currency, "") if rank == 0 else (currency,)
