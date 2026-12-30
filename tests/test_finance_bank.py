@@ -426,9 +426,13 @@ _OLD_RENT = (_RENT.day, "LOYER", "-600")
         operation(*_OLD_RENT),
         operation(*_OLD_RENT, account="savings", is_from_bank=True),
         operation(date(2026, 12, 20), "LOYER", "-600", is_from_bank=True),
+        operation(*_OLD_RENT, is_from_bank=True, other_day=date(2026, 12, 17)),
         operation(date(2027, 1, 3), "LOYER", "-600", is_from_bank=True),
     ],
-    ids=["d'un relevé", "d'un autre compte", "des premiers jours relus", "à venir"],
+    ids=[
+        *("d'un relevé", "d'un autre compte", "des premiers jours relus"),
+        *("achetée avant ces jours", "à venir"),
+    ],
 )
 def test_only_what_the_bank_should_give_again_is_asked(line: Operation) -> None:
     withdrawn = operation(_FUEL.day, "ESSENCE", "-150", is_from_bank=True)  # type: ignore[arg-type]
