@@ -36,6 +36,7 @@ from scripts.market_data import __main__ as job
 from scripts.market_data import (
     american_accounts,
     american_companies,
+    american_events,
     american_prices,
     american_results,
     big_holders,
@@ -101,7 +102,7 @@ from tests._young import DEBUT, aided, arrival, raised
 
 _TOTAL, _APPLE = "FR0000120271", "US0378331005"
 _DAY = date(2026, 12, 23)
-_IDEAS_AND_THEIR_OWN_SOURCES = {"sparcero_accounts", "ideas"}
+_IDEAS_AND_THEIR_OWN_SOURCES = {"sparcero_accounts", "sec_events", "ideas"}
 _SHEETS_AND_FUNDS = {"company_directory", "index_funds"}
 _IDEAS_AND_SHEETS = {*_IDEAS_AND_THEIR_OWN_SOURCES, *_SHEETS_AND_FUNDS}
 _ETF = Security("LU1681048804", "Amundi S&P 500 UCITS ETF", SecurityKind.FUND, Income.KEPT, 9)
@@ -1312,6 +1313,11 @@ class TestJob:
             book = HistoryBook(_DAY, (week,), known)
             write_json(directory / datasets.HISTORIES.file_name(), write_histories(book))
 
+        def prepare_ideas(*arguments: Any) -> None:
+            source("ideas", None)()
+            read_events = arguments[-1]
+            assert read_events({"1"}) == ({} if "events" in down else {"1": ()})
+
         fakes = (
             (euronext_prices, "download_closing_prices", source("euronext", [_price()])),
             (french_accounts, "list_filings", source("france", [])),
@@ -1324,7 +1330,8 @@ class TestJob:
             (american_results, "download_releases", source("releases", [ReleaseDay(_DAY, ())])),
             (ecb_rates, "download_rates", source("rates", {_DAY: dict.fromkeys(Currency, 1.05)})),
             (world_companies, "read_candidates", source("world", [])),
-            (ideas, "prepare_ideas", source("ideas", None)),
+            (american_events, "update_events", source("events", {"1": ()})),
+            (ideas, "prepare_ideas", prepare_ideas),
             (sparcero_etfs, "download_fees", source("fees", {})),
             (trends, "prepare_trends", source("trends", None)),
             (press, "read_press", source("press", None)),
@@ -1428,7 +1435,7 @@ class TestJob:
         assert self._run(monkeypatch, tmp_path, **blocked) == 1  # type: ignore[arg-type]
         # Les cours frais, les fiches, les idées, les tendances et ce qui ne sert qu'à elles
         # dépendent des autres : ils sont laissés de côté avant.
-        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 10
+        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 11
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     @pytest.mark.parametrize(
@@ -1527,6 +1534,8 @@ class TestJob:
             (("world",), {"sparcero_accounts"}, set()),
             (("companies",), {"sec_companies"}, _IDEAS_AND_SHEETS),
             (("ideas",), {"ideas"}, set()),
+            # Les idées sortent, et leur carte dit que ces déclarations n'ont pas été lues.
+            (("events",), {"sec_events"}, set()),
             # Sans les frais, les tendances sortent quand même.
             (("fees",), {"sparcero_etfs"}, set()),
             (("trends",), {"trends"}, set()),

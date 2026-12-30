@@ -35,14 +35,15 @@ from modules.portfolio.adapters.shared_feeds import Received, SharedFeeds
 from modules.portfolio.adapters.typed_json import NewerVersion, typed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import Country, Inflation, Position, Rates
-from modules.portfolio.entities.idea import Argument, Doubt
+from modules.portfolio.entities.idea import Argument, Doubt, EventKind
 from modules.portfolio.entities.trend import Caveat
+from shared.launcher.ideas_page import doubt_text
 from shared.web_file import WebFile
 from tests._companies import american, group_files
 from tests._economy import economy_book
 from tests._funds import contents_book, index_fund_book
 from tests._holdings import FULL_YEAR, WORLD, closes, price_book, wave
-from tests._ideas import APPLE, book, edition, idea
+from tests._ideas import APPLE, FILING, book, edition, idea
 from tests._news import news_book
 from tests._securities import securities_edition
 from tests._statements import TODAY
@@ -152,6 +153,22 @@ class TestAdditions:
         content, read = _content("trends")
         content["books"]["EUR"]["trends"][0]["caveats"] = ["bubble"]
         assert read(content, TODAY)[Currency.EURO].trends[0].caveats == (Caveat.NEEDS_UPDATE,)
+
+    def test_a_new_kind_of_declared_event_hides_only_itself(self) -> None:
+        content, read = _content("ideas")
+        found = content["books"]["EUR"]["ideas"][0]
+        event = {"kind": "restructuring", "day": found["high_day"], "source": FILING}
+        found["events"] = [event | {"kind": "cyberattack"}, event]
+        (known, *_) = read(content, TODAY)[Currency.EURO].ideas
+        assert [each.kind for each in known.events] == [EventKind.RESTRUCTURING]
+        # Sans rien d'autre à dire, la page demande de mettre Iris à jour.
+        found["events"], found["arguments"] = (
+            [event | {"kind": "cyberattack"}],
+            [{"doubt": "declared_event", "value": None}],
+        )
+        (known, *_) = read(content, TODAY)[Currency.EURO].ideas
+        assert known.events == ()
+        assert doubt_text(known, known.arguments[0]).endswith("Mets Iris à jour.")
 
     def test_these_codes_are_never_published(self) -> None:
         text = json.dumps([_IDEAS, _TRENDS])

@@ -7,7 +7,7 @@ d'office, à côté de ce qui la soutient.
 from __future__ import annotations
 
 import statistics
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from decimal import Decimal
 
 from modules.portfolio.entities.business import BusinessType
@@ -16,7 +16,9 @@ from modules.portfolio.entities.idea import (
     OWN_FALL,
     Argument,
     ChangeRange,
+    CompanyEvent,
     Doubt,
+    EventKind,
     Market,
     SalesForecast,
 )
@@ -67,6 +69,7 @@ def find_doubts(
     profile: FinancialProfile | None = None,
     forecast: SalesForecast | None = None,
     year_change: float | None = None,
+    events: Iterable[CompanyEvent] = (),
 ) -> tuple[Argument, ...]:
     """Réunit les arguments contre une société en forte croissance.
 
@@ -82,6 +85,7 @@ def find_doubts(
         profile: Sa fiche sur douze mois, avec ce que suppose son prix.
         forecast: Ventes que sa direction prévoit pour le prochain trimestre.
         year_change: Variation de l'action sur un an.
+        events: Ce qu'elle a déclaré à la SEC depuis son plus haut.
 
     Returns:
         Au moins un argument : personne ne sait pourquoi l'action a baissé.
@@ -92,6 +96,10 @@ def find_doubts(
     found = (
         _demanding_price(profile),
         _guided_slowdown(forecast, quarters),
+        # Un départ ou une arrivée parmi ses dirigeants est un simple fait.
+        Argument(Doubt.DECLARED_EVENT)
+        if any(event.kind is not EventKind.LEADERSHIP for event in events)
+        else None,
         Argument(Doubt.COMMODITY_PRICE) if _follows_a_commodity(sic) else None,
         _peak_margin(profile),
         _rebound(quarters),

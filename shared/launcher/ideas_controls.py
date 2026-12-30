@@ -56,6 +56,25 @@ class ForecastItem(Protocol):
         ...
 
 
+class EventItem(Protocol):
+    """Un évènement que la société a déclaré officiellement."""
+
+    @property
+    def kind(self) -> str:
+        """Sa sorte, parmi `ideas_page.EVENT_TEXTS`, ou `leadership`."""
+        ...
+
+    @property
+    def day(self) -> date:
+        """Jour de la déclaration."""
+        ...
+
+    @property
+    def source(self) -> str:
+        """Sa page officielle."""
+        ...
+
+
 class IdeaItem(Protocol):
     """Ce que la page montre d'une idée. Les hausses sont des parts : 0,25 pour 25 %."""
 
@@ -277,6 +296,11 @@ class IdeaItem(Protocol):
     @property
     def fell_like_neighbours(self) -> bool:
         """La baisse de ses voisines suffit à expliquer la sienne."""
+        ...
+
+    @property
+    def events(self) -> Sequence[EventItem] | None:
+        """Évènements déclarés depuis `high_day`, `None` si ces déclarations n'ont pas été lues."""
         ...
 
     @property

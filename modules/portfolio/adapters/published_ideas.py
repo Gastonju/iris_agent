@@ -47,6 +47,7 @@ _NEW_FIELDS = {"is_from_profit": False} | dict.fromkeys(
         "forecast",
         "market_change",
         "neighbours",
+        "events",
     )
 )
 _NEW_TRACKED_FIELDS = {"least_growth": None}
@@ -208,6 +209,7 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
         "montant impossible",
     )
     _check_figures(idea)
+    _check_events(idea, book)
     twelve_months = idea.twelve_months_end
     require(twelve_months is None or twelve_months <= book.searched_on, "dates dans le désordre")
     expected = idea.next_accounts_expected
@@ -220,6 +222,13 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
         and idea.high_day <= idea.price_day <= book.prices_until,
         "dates dans le désordre",
     )
+
+
+def _check_events(idea: Idea, book: IdeaBook) -> None:
+    """Un évènement a son document officiel, et date de la chute."""
+    for event in idea.events or ():
+        require(bool(_OFFICIAL_PAGE[Market.AMERICAN].fullmatch(event.source)), "source inattendue")
+        require(idea.high_day <= event.day <= book.searched_on, "dates dans le désordre")
 
 
 def _check_figures(idea: Idea) -> None:

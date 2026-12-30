@@ -101,8 +101,9 @@ SHORT_PAST_WARNING = (
     "sont des sociétés à étudier, pas de bonnes affaires."
 )
 _PAST_LIMITS = (
-    "Le tri refait sur le passé n'avait ni les annonces de résultats, ni les sociétés des "
-    "autres pays. Les dividendes ne sont comptés ni pour ces sociétés, ni pour le fonds."
+    "Le tri refait sur le passé n'avait ni les annonces de résultats, ni les autres déclarations "
+    "officielles, ni les sociétés des autres pays. Les dividendes ne sont comptés ni pour ces "
+    "sociétés, ni pour le fonds."
 )
 REGION_LABELS = {
     "united_states": "États-Unis",
@@ -155,6 +156,10 @@ OBSTACLE_LABELS = {
     "unclear_accounts": "des comptes qu'Iris ne lit pas avec certitude",
     "no_announcement": "aucune annonce de résultats retrouvée",
     "newer_announcement": "une annonce plus récente que les comptes",
+    "bankruptcy": "une faillite déclarée",
+    "listing_notice": "un avis de leur bourse, qui peut finir par une radiation",
+    "unreliable_accounts": "des comptes passés auxquels elles disent de ne plus se fier",
+    "late_accounts": "des comptes en retard",
 }
 DOUBT_TEXTS = {
     "demanding_price": (
@@ -162,6 +167,10 @@ DOUBT_TEXTS = {
         "{actual} {period}."
     ),
     "guided_slowdown": "Sa direction prévoit un ralentissement : {forecast}, après {growth}.",
+    "declared_event": (
+        "Depuis son plus haut, elle a déclaré officiellement : {events}. La raison de la chute est "
+        "peut-être là."
+    ),
     "commodity_price": (
         "Ses ventes dépendent du prix d'une matière première : elles peuvent retomber avec lui."
     ),
@@ -213,11 +222,20 @@ DOUBT_TEXTS = {
         "lire. Mets Iris à jour."
     ),
 }
+# Ce que dit le titre d'une déclaration officielle, sans son texte.
+EVENT_TEXTS = {
+    "ended_contract": "la fin d'un contrat important",
+    "debt_due": "une dette à rembourser plus tôt que prévu, ou qui grossit",
+    "restructuring": "une restructuration",
+    "impairment": "une perte de valeur de ce qu'elle possède",
+    "new_auditor": "un changement d'auditeur",
+}
 # Durée des croissances que donne le module.
 PAST_PERIODS = {1: "en un an", 3: "par an sur trois ans", 5: "par an sur cinq ans"}
 _NEIGHBOURS_FELL, _UNKNOWN_CAUSE = "neighbours_fell", "unknown_cause"
 _OTHERS_FELL = (_NEIGHBOURS_FELL, "whole_sector")
 _NO_CAUSE = (_UNKNOWN_CAUSE, "unread_news")
+_DECLARED_EVENT, _LEADERSHIP = "declared_event", "leadership"
 _NOT_ITS_FAULT = "La raison ne vient peut-être pas d'elle."
 _FELL_ALONE = (
     "Elle a chuté bien plus que ses voisines, et finit au moins {share} plus bas : il y a sans "
@@ -250,8 +268,9 @@ CARD_INFO = (
     "l'activité une fois ses équipements payés. « Toutes les sociétés » : l'action du milieu, "
     "parmi toutes celles qu'Iris a lues. « Ses voisines » : l'action du milieu, parmi les quinze "
     "qui bougeaient le plus comme la sienne avant sa chute. Ces quinze changent un peu selon la "
-    "façon de les chercher, d'où deux chiffres. Dans ses autres déclarations officielles, il peut "
-    "y avoir un contrat perdu, un changement d'auditeur ou des comptes en retard."
+    "façon de les chercher, d'où deux chiffres. De ses autres déclarations officielles, Iris ne "
+    "lit que le titre : fin d'un contrat, restructuration, perte de valeur, changement d'auditeur. "
+    "Un contrat remplacé le même jour par un autre n'est pas compté."
 )
 STEP_LABELS = {
     _AMERICAN: (
@@ -276,7 +295,8 @@ TRACKED_TITLES = (
 COVERAGE_TEXTS = {
     _AMERICAN: (
         "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque trimestre "
-        "et dont l'action s'échange aussi en Europe, et leurs annonces de résultats."
+        "et dont l'action s'échange aussi en Europe, leurs annonces de résultats et le titre de "
+        "leurs autres déclarations officielles."
     ),
     _WORLD: (
         "Iris part des actions qui ont un cours en euros, et lit les comptes de celles qui ont "
@@ -341,6 +361,18 @@ def doubt_text(idea: IdeaItem, argument: ArgumentItem) -> str:
     value = argument.value
     if argument.doubt in _NO_CAUSE:
         return _no_cause_text(idea, argument)
+    if argument.doubt == _DECLARED_EVENT:
+        told = [
+            tr("{event} ({day})").format(
+                event=tr(EVENT_TEXTS[event.kind]), day=long_date(event.day)
+            )
+            for event in idea.events or ()
+            if event.kind != _LEADERSHIP
+        ]
+        # Une sorte d'évènement ajoutée depuis a été laissée de côté à la lecture.
+        if not told:
+            return tr(DOUBT_TEXTS["needs_update"])
+        return tr(DOUBT_TEXTS[_DECLARED_EVENT]).format(events=", ".join(told))
     if value is None:
         is_debt = argument.doubt == "heavy_debt"
         return tr(_DEBT_WITHOUT_PROFIT if is_debt else DOUBT_TEXTS[argument.doubt])
@@ -374,15 +406,25 @@ def _no_cause_text(idea: IdeaItem, argument: ArgumentItem) -> str:
     # De trop à la suite de la baisse des autres, qui dit déjà d'où la raison peut venir.
     if not said and not any(known.doubt in _OTHERS_FELL for known in idea.arguments):
         said.append(tr(DOUBT_TEXTS[_UNKNOWN_CAUSE]))
-    if idea.backlog_growth is None:
+    is_read, has_backlog = idea.events is not None, idea.backlog_growth is not None
+    if is_read and has_backlog:
+        said.append(tr("Iris n'a lu que le titre de ses autres déclarations officielles."))
+    elif is_read:
+        said.append(
+            tr(
+                "Iris n'a lu que le titre de ses autres déclarations officielles, et n'a pas "
+                "trouvé l'évolution de ses commandes sur un an."
+            )
+        )
+    elif has_backlog:
+        said.append(tr("Iris n'a pas lu ses autres déclarations officielles."))
+    else:
         said.append(
             tr(
                 "Iris n'a pas lu ses autres déclarations officielles, ni trouvé l'évolution de ses "
                 "commandes sur un an."
             )
         )
-    else:
-        said.append(tr("Iris n'a pas lu ses autres déclarations officielles."))
     if idea.neighbours is None:
         said.append(tr("Il n'a pas pu la comparer aux actions qui bougent comme elle."))
     return " ".join(said)
@@ -566,8 +608,13 @@ def make_sources(theme: Theme, idea: IdeaItem, currency: str) -> QLabel:
 
     accounts = link("ses comptes du {day}", idea.accounts_day, idea.accounts_source)
     announcement = link("son annonce du {day}", idea.announcement_day, idea.announcement_source)
+    # Une même déclaration peut porter deux évènements.
+    days = {event.source: event.day for event in idea.events or ()}
+    filings = ", ".join(link("{day}", day, address) for address, day in days.items())
     if idea.market == _AMERICAN:
         parts = [tr("D'après {accounts} et {announcement}.")]
+        if filings:
+            parts.append(tr("Ses autres déclarations : {filings}."))
     else:
         parts = [tr("Chiffres relevés par Sparcero. Document officiel : {accounts}.")]
         if announcement:
@@ -577,7 +624,9 @@ def make_sources(theme: Theme, idea: IdeaItem, currency: str) -> QLabel:
         if currency == _DOLLAR
         else tr("Cours : Sparcero.")
     )
-    text = escape(" ".join(parts)).format(accounts=accounts, announcement=announcement)
+    text = escape(" ".join(parts)).format(
+        accounts=accounts, announcement=announcement, filings=filings
+    )
     return make_rich_text(text, theme.slate_500, size=11)
 
 
@@ -928,6 +977,10 @@ class IdeasPage(QWidget):
             facts.append(backlog.format(growth=percent(idea.backlog_growth, signed=True)))
         if idea.guidance_raised:
             facts.append(tr("Sa direction dit avoir relevé ses prévisions."))
+        for event in idea.events or ():
+            if event.kind == _LEADERSHIP:
+                leaders = tr("Un départ, une arrivée ou une prime parmi ses dirigeants, le {day}.")
+                facts.append(leaders.format(day=long_date(event.day)))
         if idea.traded_a_day is not None:
             traded = tr(
                 "Environ {amount} échangés par jour en Europe : moins il y en a, moins ce cours "

@@ -18,7 +18,9 @@ from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.idea import (
     Argument,
     ChangeRange,
+    CompanyEvent,
     Doubt,
+    EventKind,
     Idea,
     IdeaBook,
     Market,
@@ -339,6 +341,44 @@ class TestIdeaCard:
             f"{base}{unread}, ni trouvé l'évolution de ses commandes sur un an. Il n'a pas pu la "
             "comparer aux actions qui bougent comme elle."
         ]
+
+    def test_what_it_declared_during_its_fall(self, make: Make) -> None:
+        other = FILING.replace("000001-index", "000002-index")
+        found = idea(
+            events=(
+                CompanyEvent(EventKind.LEADERSHIP, date(2026, 12, 18), other),
+                CompanyEvent(EventKind.RESTRUCTURING, date(2026, 11, 20), FILING),
+                CompanyEvent(EventKind.IMPAIRMENT, date(2026, 11, 20), FILING),
+            ),
+            arguments=(Argument(Doubt.DECLARED_EVENT), Argument(Doubt.UNKNOWN_CAUSE)),
+        )
+        page = _page(make(ideas=(found,)))
+        said = shown_text(page)
+        for text in (
+            "Depuis son plus haut, elle a déclaré officiellement : une restructuration (20 "
+            "novembre 2026), une perte de valeur de ce qu'elle possède (20 novembre 2026). La "
+            "raison de la chute est peut-être là.",
+            "Iris n'a lu que le titre de ses autres déclarations officielles, et n'a pas trouvé "
+            "l'évolution de ses commandes sur un an.",
+            "Un départ, une arrivée ou une prime parmi ses dirigeants, le 18 décembre 2026.",
+            # Deux évènements d'une même déclaration n'ont qu'un lien.
+            "Ses autres déclarations : 18 décembre 2026, 20 novembre 2026.",
+        ):
+            assert text in said, text
+        links = [label.text() for label in page.findChildren(QLabel) if other in label.text()]
+        assert len(links) == 1 and FILING in links[0]
+
+    @pytest.mark.parametrize("events", [None, ()])
+    def test_nothing_declared_is_not_the_same_as_not_read(
+        self, make: Make, events: tuple[CompanyEvent, ...] | None
+    ) -> None:
+        (only,) = arguments_against(
+            idea(arguments=(Argument(Doubt.UNKNOWN_CAUSE),), events=events, backlog_growth=0.2)
+        )
+        assert ("n'a pas lu ses autres" in only) is (events is None)
+        assert ("n'a lu que le titre de ses autres" in only) is (events is not None)
+        said = shown_text(_page(make(ideas=(idea(events=events),))))
+        assert "Ses autres déclarations" not in said and "parmi ses dirigeants" not in said
 
     def test_the_bars_of_the_four_questions_stay_side_by_side(self, make: Make) -> None:
         """Une ligne de plus au-dessus d'un seul dessin le décalerait des autres."""
@@ -915,6 +955,7 @@ def test_every_code_has_a_text() -> None:
     """Un code sans texte ferait tomber la page le jour où il apparaît."""
     assert set(DOUBT_TEXTS) == set(Doubt)
     assert set(OBSTACLE_LABELS) == set(Obstacle)
+    assert {*ideas_page.EVENT_TEXTS, ideas_page._LEADERSHIP} == set(EventKind)
     assert set(THEME_LABELS) == set(Theme)
     assert set(REGION_LABELS) == set(Region)
     assert set(CURRENCY_LABELS) == set(Currency) >= set(ideas_page._SYMBOLS)
@@ -945,6 +986,7 @@ def test_every_text_of_the_page_is_translated() -> None:
         DISCLAIMER,
         ideas_page._DEBT_WITHOUT_PROFIT,
         *ideas_page.PAST_PERIODS.values(),
+        *ideas_page.EVENT_TEXTS.values(),
     }
     texts |= {ideas_page.PAST_WARNING, ideas_page.SHORT_PAST_WARNING}
     texts |= {text for figure in ideas_page.PAST_FIGURES for text in figure}

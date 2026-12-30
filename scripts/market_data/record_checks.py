@@ -19,6 +19,7 @@ from typing import Any
 from modules.portfolio.adapters.published_accounts import UnreadableAccounts
 from modules.portfolio.adapters.published_contents import UnreadableContents, read_contents
 from modules.portfolio.adapters.published_economy import UnreadableEconomy, read_economy
+from modules.portfolio.adapters.published_filings import UnreadableFilings, read_filings
 from modules.portfolio.adapters.published_groups import UnreadableGroup, read_member
 from modules.portfolio.adapters.published_histories import UnreadableHistories, read_histories
 from modules.portfolio.adapters.published_holders import UnreadableHolders, read_holders
@@ -175,6 +176,15 @@ def check_releases(content: Mapping[str, Any], today: date) -> dict[str, str]:
     """Contrôle les annonces de résultats, rangées par jour."""
     seen: set[str] = set()
     return _problems(content, partial(_check_release_day, today, seen))
+
+
+def check_events(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle les déclarations à la SEC, en les relisant comme le fera la recherche des idées."""
+    try:
+        read_filings(content, today)
+    except UnreadableFilings as error:
+        return {"events": str(error)}
+    return {}
 
 
 def check_ideas(content: Mapping[str, Any], today: date) -> dict[str, str]:

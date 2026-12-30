@@ -12,6 +12,7 @@ from datetime import date
 from enum import StrEnum
 
 from modules.portfolio.entities.corporate_action import PriceJump
+from modules.portfolio.entities.official_filing import OfficialFiling
 from modules.portfolio.entities.quote import Quote
 from modules.portfolio.entities.statement import StatementHistory
 
@@ -67,6 +68,12 @@ class Obstacle(StrEnum):
     NO_ANNOUNCEMENT = "no_announcement"
     # Une annonce plus récente que les comptes : ils ne disent plus où en est la société.
     NEWER_ANNOUNCEMENT = "newer_announcement"
+    # D'après la rubrique d'une déclaration à la SEC, dans l'année écoulée.
+    BANKRUPTCY = "bankruptcy"
+    LISTING_NOTICE = "listing_notice"
+    UNRELIABLE_ACCOUNTS = "unreliable_accounts"
+    # Elle a prévenu que ses prochains comptes ne sortiraient pas à temps.
+    LATE_ACCOUNTS = "late_accounts"
 
 
 class Doubt(StrEnum):
@@ -75,6 +82,8 @@ class Doubt(StrEnum):
     # Son prix suppose, dix ans de suite, une croissance plus forte que celle qu'elle a eue.
     DEMANDING_PRICE = "demanding_price"
     GUIDED_SLOWDOWN = "guided_slowdown"
+    # Pendant sa chute, elle a dû déclarer un évènement : `Idea.events` dit lequel.
+    DECLARED_EVENT = "declared_event"
     COMMODITY_PRICE = "commodity_price"
     PEAK_MARGIN = "peak_margin"
     # Les ventes ne font que revenir à leur niveau d'il y a deux ans.
@@ -106,6 +115,18 @@ class Doubt(StrEnum):
         return cls.NEEDS_UPDATE
 
 
+class EventKind(StrEnum):
+    """Évènement qu'une société américaine a déclaré, d'après sa seule rubrique."""
+
+    ENDED_CONTRACT = "ended_contract"
+    DEBT_DUE = "debt_due"
+    RESTRUCTURING = "restructuring"
+    IMPAIRMENT = "impairment"
+    NEW_AUDITOR = "new_auditor"
+    # Un départ, une arrivée ou une prime : la rubrique ne dit pas lequel. Un simple fait.
+    LEADERSHIP = "leadership"
+
+
 # Ils disent ce qu'Iris ignore, pas ce qui ne va pas : seuls, ils ne contredisent rien.
 _VAGUE_DOUBTS = frozenset(
     {Doubt.MAYBE_BOUGHT, Doubt.UNKNOWN_CAUSE, Doubt.UNREAD_NEWS, Doubt.NEEDS_UPDATE}
@@ -124,6 +145,15 @@ class Argument:
 
     doubt: Doubt
     value: float | None = None
+
+
+@dataclass(frozen=True)
+class CompanyEvent:
+    """Un évènement déclaré à la SEC, le jour de sa déclaration, et l'adresse de celle-ci."""
+
+    kind: EventKind
+    day: date
+    source: str
 
 
 @dataclass(frozen=True)
@@ -228,6 +258,8 @@ class Candidate:
         abroad: Ce qu'on sait d'elle si ses comptes ne sont pas à la SEC.
         quote: Le cours qu'emploie sa fiche, quelle que soit la devise de ses titres. `None` si elle
             n'en a pas : ce que suppose son prix est alors inconnu.
+        filings: Ses autres déclarations à la SEC de l'année écoulée. `None` si Iris ne les a pas
+            lues.
     """
 
     company: str
@@ -238,6 +270,7 @@ class Candidate:
     announcements: tuple[Announcement, ...] = ()
     abroad: Abroad | None = None
     quote: Quote | None = None
+    filings: tuple[OfficialFiling, ...] | None = None
 
     @property
     def market(self) -> Market:
@@ -309,6 +342,8 @@ class Idea:
             `high_day`.
         neighbours: Ce qu'a fait depuis `high_day` l'action du milieu, parmi les quinze qui
             bougeaient le plus comme la sienne avant ce jour.
+        events: Évènements déclarés à la SEC depuis `high_day`, le dernier de chaque sorte. `None`
+            si ces déclarations n'ont pas été lues.
     """
 
     company: str
@@ -354,6 +389,7 @@ class Idea:
     forecast: SalesForecast | None = None
     market_change: float | None = None
     neighbours: ChangeRange | None = None
+    events: tuple[CompanyEvent, ...] | None = None
 
     @property
     def can_be_shown(self) -> bool:

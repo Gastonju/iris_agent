@@ -14,6 +14,7 @@ from modules.portfolio.entities.business import FINANCIAL, BusinessType
 from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.entities.idea import Announcement, Market, Obstacle
 from modules.portfolio.entities.metric import Metric
+from modules.portfolio.entities.official_filing import OfficialFiling
 from modules.portfolio.entities.statement import APPROXIMATE, Amount, Caveat, Statement
 from modules.portfolio.use_cases.calculate_metrics import (
     calculate_metric,
@@ -23,6 +24,7 @@ from modules.portfolio.use_cases.calculate_metrics import (
 from modules.portfolio.use_cases.derive_amounts import find_amount
 from modules.portfolio.use_cases.metric_catalog import CATALOG
 from modules.portfolio.use_cases.read_backlog import read_backlog
+from modules.portfolio.use_cases.read_events import filing_obstacles
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
 
 _DEFINITIONS = {definition.id: definition for definition in CATALOG}
@@ -49,6 +51,7 @@ def find_obstacles(
     business: BusinessType,
     announcements: Iterable[Announcement],
     market: Market = Market.AMERICAN,
+    filings: Iterable[OfficialFiling] = (),
 ) -> frozenset[Obstacle]:
     """Cherche toutes les raisons d'écarter une société.
 
@@ -58,6 +61,7 @@ def find_obstacles(
         announcements: Ses annonces de résultats connues.
         market: Où ses comptes sont lus. Hors des États-Unis, ses annonces ne le sont pas : ce
             n'est pas un obstacle, mais un argument contre elle, toujours affiché.
+        filings: Ses autres déclarations à la SEC de l'année écoulée.
     """
     if business in _NOT_SALES:
         return frozenset({Obstacle.OTHER_BUSINESS})
@@ -66,6 +70,7 @@ def find_obstacles(
     if market is Market.WORLD:
         return frozenset(found | _in_the_purchases(quarters) | _before_tax(latest))
     found |= _in_the_goodwill(quarters) | _in_the_announcements(quarters, announcements)
+    found |= filing_obstacles(filings, latest.filing.published)
     return frozenset(found)
 
 

@@ -7,7 +7,14 @@ from dataclasses import dataclass, replace
 import pytest
 
 from modules.portfolio.entities.business import BusinessType
-from modules.portfolio.entities.idea import Argument, Doubt, Market, SalesForecast
+from modules.portfolio.entities.idea import (
+    Argument,
+    CompanyEvent,
+    Doubt,
+    EventKind,
+    Market,
+    SalesForecast,
+)
 from modules.portfolio.entities.price_story import (
     USUAL_GAIN,
     Expectation,
@@ -19,6 +26,7 @@ from modules.portfolio.entities.profile import CompanyRecord, FinancialProfile
 from modules.portfolio.use_cases.build_financial_profile import build_financial_profile
 from modules.portfolio.use_cases.find_doubts import find_doubts
 from modules.portfolio.use_cases.prepare_statements import prepare_history
+from tests._ideas import FILING
 from tests._statements import TODAY, filed_quarters, filed_years
 
 _M = 1e6
@@ -396,10 +404,12 @@ class TestOrder:
             profile=replace(profile, expectation=price),
             forecast=_forecast(0.1),
             year_change=0.3,
+            events=(CompanyEvent(EventKind.IMPAIRMENT, TODAY, FILING),),
         )
         assert [argument.doubt for argument in found] == [
             Doubt.DEMANDING_PRICE,
             Doubt.GUIDED_SLOWDOWN,
+            Doubt.DECLARED_EVENT,
             Doubt.COMMODITY_PRICE,
             Doubt.PEAK_MARGIN,
             Doubt.REBOUND,

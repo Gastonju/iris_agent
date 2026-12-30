@@ -57,6 +57,7 @@ from modules.portfolio.use_cases.identify_business import identify_business
 from modules.portfolio.use_cases.identify_theme import identify_theme
 from modules.portfolio.use_cases.quote_company import with_quote
 from modules.portfolio.use_cases.read_backlog import read_backlog
+from modules.portfolio.use_cases.read_events import read_events
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
 from modules.portfolio.use_cases.read_sales_forecast import read_sales_forecast
 
@@ -163,7 +164,11 @@ def find_ideas(
         obstacles: Counter[Obstacle] = Counter()
         for case in both:
             found = find_obstacles(
-                case.quarters, case.business, case.candidate.announcements, market
+                case.quarters,
+                case.business,
+                case.candidate.announcements,
+                market,
+                case.candidate.filings or (),
             )
             obstacles.update(found)
             if not found:
@@ -186,6 +191,28 @@ def find_ideas(
     shown = {idea.company for idea in choose_ideas(linked)}
     bets = count_bets([case.prices for case in cases if case.candidate.company in shown])
     return IdeaSearch(tuple(sorted(linked, key=_by_name)), steps, bets)
+
+
+def growing_and_fallen(candidates: Iterable[Candidate], today: date) -> frozenset[str]:
+    """Sociétés américaines dont il reste à chercher la raison de la chute.
+
+    Seules leurs autres déclarations à la SEC sont lues : les demander toutes prendrait une heure.
+
+    Args:
+        candidates: Toutes les sociétés connues.
+        today: Jour du tri.
+    """
+    found = set()
+    for candidate in candidates:
+        if candidate.market is not Market.AMERICAN:
+            continue
+        priced = _read_price(candidate, today)
+        if priced is None or not has_fallen(priced.decline):
+            continue
+        case = _read_accounts(priced, today, {})
+        if case is not None and case.growth > _LEAST_GROWTH:
+            found.add(candidate.company)
+    return frozenset(found)
 
 
 def choose_ideas(ideas: Iterable[Idea]) -> tuple[Idea, ...]:
@@ -375,6 +402,8 @@ def _describe(
     year_change = None if year is None or year.is_worst_case else year.value
     expected = next_report(candidate.history, today, is_sure=True)
     forecast = read_sales_forecast(candidate.announcements, candidate.history)
+    filings = candidate.filings
+    events = None if filings is None else read_events(filings, case.decline.high_day)
     whole_year = _figures(profile.metrics if profile else ())
     of_period = _figures(profile.quarter_metrics if profile else ())
     price = profile.expectation if profile else None
@@ -417,6 +446,7 @@ def _describe(
             profile=profile,
             forecast=forecast,
             year_change=year_change,
+            events=events or (),
         ),
         next_accounts_by=deadline,
         traded_a_day=statistics.median(_recent_trades(case.listing, today)),
@@ -434,6 +464,7 @@ def _describe(
         forecast=forecast,
         market_change=market_change,
         neighbours=neighbours,
+        events=events,
     )
 
 

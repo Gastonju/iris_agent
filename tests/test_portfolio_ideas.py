@@ -17,7 +17,9 @@ from modules.portfolio.entities.idea import (
     Announcement,
     Argument,
     Candidate,
+    CompanyEvent,
     Doubt,
+    EventKind,
     Idea,
     Listing,
     Market,
@@ -27,11 +29,17 @@ from modules.portfolio.entities.idea import (
     Theme,
     TradedPrice,
 )
+from modules.portfolio.entities.official_filing import OfficialFiling
 from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.entities.statement import StatementHistory
 from modules.portfolio.use_cases.count_bets import count_bets
 from modules.portfolio.use_cases.expect_growth import price_of_cash
-from modules.portfolio.use_cases.find_ideas import choose_ideas, find_ideas, has_fallen
+from modules.portfolio.use_cases.find_ideas import (
+    choose_ideas,
+    find_ideas,
+    growing_and_fallen,
+    has_fallen,
+)
 from modules.portfolio.use_cases.follow_prices import (
     Decline,
     measure_decline,
@@ -40,6 +48,7 @@ from modules.portfolio.use_cases.follow_prices import (
 )
 from modules.portfolio.use_cases.identify_theme import identify_theme
 from modules.portfolio.use_cases.prepare_statements import prepare_history
+from modules.portfolio.use_cases.read_events import read_events
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
 from tests._ideas import (
     APPLE,
@@ -47,6 +56,8 @@ from tests._ideas import (
     LAST_DAY,
     MICROSOFT,
     candidate,
+    filed,
+    foreign,
     foreign_idea,
     idea,
     listing,
@@ -550,6 +561,27 @@ class TestObstacles:
     ) -> None:
         assert _obstacles(candidate(announcements=announcements)) == {expected}
 
+    @pytest.mark.parametrize(
+        ("filing", "expected"),
+        [
+            # Même longtemps avant la chute.
+            (filed(date(2026, 1, 5), "1.03", "9.01"), {Obstacle.BANKRUPTCY}),
+            (filed(date(2026, 1, 5), "3.01"), {Obstacle.LISTING_NOTICE}),
+            (filed(date(2026, 1, 5), "2.02", "4.02"), {Obstacle.UNRELIABLE_ACCOUNTS}),
+            (filed(date(2026, 1, 5), "4.02", form="8-K/A"), {Obstacle.UNRELIABLE_ACCOUNTS}),
+            (filed(date(2026, 11, 6), form="NT 10-Q"), {Obstacle.LATE_ACCOUNTS}),
+            (filed(date(2026, 11, 6), form="NT 10-K"), {Obstacle.LATE_ACCOUNTS}),
+            # Les comptes en retard sont sortis depuis, au plus tard ce jour-là.
+            (filed(date(2026, 11, 5), form="NT 10-Q"), set()),
+            (filed(date(2026, 11, 6), "1.02", "2.04", "2.05", "2.06", "4.01", "5.02"), set()),
+        ],
+    )
+    def test_official_filings(self, filing: OfficialFiling, expected: set[Obstacle]) -> None:
+        known = _filed_on(date(2026, 11, 5), date(2025, 12, 31))
+        announcements = _said("Results", date(2026, 11, 5))
+        found = candidate(history=known, announcements=announcements, filings=(filing,))
+        assert _obstacles(found) == expected
+
     def test_every_reason_is_counted(self) -> None:
         both = candidate(history=quarters({"diluted_shares": 20 * _M, "goodwill": 500 * _M}))
         unclear = candidate("2", history=quarters({"assets": None}))
@@ -559,6 +591,72 @@ class TestObstacles:
             Obstacle.BOUGHT_GROWTH: 1,
             Obstacle.UNCLEAR_ACCOUNTS: 1,
         }
+
+
+class TestEvents:
+    """Une rubrique dit de quoi parle une déclaration, jamais si c'est grave."""
+
+    _SINCE = date(2026, 10, 1)
+
+    def _kinds(self, *filings: OfficialFiling) -> list[tuple[EventKind, date]]:
+        return [(event.kind, event.day) for event in read_events(filings, self._SINCE)]
+
+    def test_the_latest_of_each_kind_the_most_recent_first(self) -> None:
+        first, second, third = (date(2026, month, 1) for month in (10, 11, 12))
+        found = self._kinds(
+            filed(first, "2.05", "2.06"),
+            filed(third, "5.02", "9.01"),
+            filed(second, "2.05", "2.04"),
+            filed(first - timedelta(1), "4.01"),
+        )
+        assert found == [
+            (EventKind.LEADERSHIP, third),
+            (EventKind.RESTRUCTURING, second),
+            (EventKind.DEBT_DUE, second),
+            (EventKind.IMPAIRMENT, first),
+        ]
+
+    def test_a_contract_replaced_the_same_day_is_not_lost(self) -> None:
+        day = date(2026, 11, 2)
+        assert self._kinds(filed(day, "1.01", "1.02", "2.03")) == []
+        ended = [(EventKind.ENDED_CONTRACT, day)]
+        assert self._kinds(filed(day, "1.02")) == ended
+        # Un autre contrat, signé un autre jour, ne le remplace pas.
+        assert self._kinds(filed(day, "1.02"), filed(day + timedelta(1), "1.01")) == ended
+
+    def test_an_event_during_the_fall_is_an_argument(self) -> None:
+        day = date(2026, 12, 1)
+        found = _only(candidate(filings=(filed(day, "4.01"),)))
+        assert found.high_day < day
+        assert found.events == (CompanyEvent(EventKind.NEW_AUDITOR, day, FILING),)
+        assert Argument(Doubt.DECLARED_EVENT) in found.arguments
+        assert Doubt.UNKNOWN_CAUSE in {argument.doubt for argument in found.arguments}
+        before = _only(candidate(filings=(filed(found.high_day - timedelta(1), "4.01"),)))
+        assert before.events == ()
+        assert Argument(Doubt.DECLARED_EVENT) not in before.arguments
+
+    def test_a_change_among_the_leaders_is_only_a_fact(self) -> None:
+        found = _only(candidate(filings=(filed(date(2026, 12, 1), "5.02"),)))
+        assert [event.kind for event in found.events or ()] == [EventKind.LEADERSHIP]
+        assert Argument(Doubt.DECLARED_EVENT) not in found.arguments
+
+    def test_not_read_is_not_nothing(self) -> None:
+        assert _only(candidate()).events is None
+        assert _only(candidate(filings=())).events == ()
+
+    def test_only_the_growing_and_fallen_american_companies_are_asked(self) -> None:
+        dilution = quarters({"diluted_shares": 20 * _M})
+        known = [
+            candidate("1"),
+            # Écartée ensuite pour une autre raison : ce sont les étapes qui le diront.
+            candidate("2", history=dilution),
+            candidate("3", listings=(listing(last=90.0),)),
+            candidate("4", history=quarters(sales=(110, 110, 110, 110, 100, 100, 100, 100, 80))),
+            candidate("5", listings=()),
+            # La SEC ne la connaît pas.
+            foreign("DE0007164600"),
+        ]
+        assert growing_and_fallen(known, TODAY) == {"1", "2"}
 
 
 class TestDoubts:
