@@ -255,7 +255,7 @@ def add_reading(
     old = before.parts if before else ()
     shown, followed, waiting = list(link.shown), list(link.accounts), []
     given = _one_of_each(reading.parts)
-    seen = [_as_it_waited(part, old) for part in given]
+    seen = [_as_it_waited(ledger, part, old) for part in given]
     for part, known in zip(given, seen, strict=True):
         part = _with_older(part, known)
         account = linked_account(ledger, part)
@@ -398,18 +398,24 @@ def _identity(part: StatementPart) -> tuple[str, str | None]:
     return part.bank_ids[0], part.currency
 
 
-def _as_it_waited(part: StatementPart, old: Sequence[StatementPart]) -> StatementPart | None:
+def _as_it_waited(
+    ledger: Ledger, part: StatementPart, old: Sequence[StatementPart]
+) -> StatementPart | None:
     """Ce compte tel qu'il attendait déjà, `None` s'il n'attendait pas.
 
     Sous une nouvelle empreinte, l'ancienne ne suffit pas à le prouver : une carte porte aussi celle
-    du compte qu'elle débite (voir `linked_account`).
+    du compte qu'elle débite (voir `linked_account`). Il faut encore que le compte soit déjà suivi
+    sous l'ancienne, ou que les deux lectures se ressemblent.
     """
     for known in old:
         if _identity(known) == _identity(part):
             return known
+    account = linked_account(ledger, part)
     for known in old:
-        has_its_mark = known.currency == part.currency and known.bank_ids[0] in part.bank_ids
-        if has_its_mark and _is_alike(known, part):
+        if known.currency != part.currency or known.bank_ids[0] not in part.bank_ids:
+            continue
+        is_followed = account is not None and account.bank_id == known.bank_ids[0]
+        if is_followed or _is_alike(known, part):
             return known
     return None
 

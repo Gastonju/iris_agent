@@ -567,6 +567,16 @@ def test_an_account_that_waits_is_shown_once_when_its_mark_changes(
     assert (part.bank_ids, part.operations) == (renamed.bank_ids, (old, *lines))
 
 
+def test_a_question_waits_once_when_the_mark_of_its_account_changes() -> None:
+    """De ses deux opérations de ces jours-là, la banque a retiré l'une."""
+    book, _ = _read(_followed(), _part(_BREAD, _FUEL))
+    book, left = _read(book, _part(_BREAD), now=_NOW + 12 * _HOUR)
+    moved = _part(_BREAD, _PAY, closing=_D("3646.30"), last_day=_LATER)
+    renamed = replace(moved, bank_ids=("nouvelle", "compte-1"))
+    book, left = _read(book, renamed, now=_NOW + 24 * _HOUR, before=left)
+    assert follow_bank.count_waiting(book, left) == (0, 1)
+
+
 def test_a_card_never_takes_what_waits_on_the_account_it_debits() -> None:
     """La banque ne donne que la carte, d'abord nouvelle puis connue : l'autre attend toujours."""
     # Leurs soldes sont les mêmes, mais ils sont nuls.
