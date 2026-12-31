@@ -1613,10 +1613,59 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Mieux que le fonds": "Better than the fund",
     "Moins bien": "Worse",
-    "Hausse des ventes sur un an": "Sales growth over a year",
-    "Baisse de l'action": "Fall in the share price",
-    "Au plus haut": "At its high",
-    "du {high_day} au {day}": "from {high_day} to {day}",
+    "Est-ce que ça vend ?": "Is it selling?",
+    "de ventes sur un an": "in sales over a year",
+    "Sa prévision": "Its forecast",
+    "Est-ce que ça rapporte ?": "Is it making money?",
+    "Marge nette : {share}": "Net margin: {share}",
+    "Marge nette : inconnue": "Net margin: unknown",
+    "Argent libre : {amount} par an": "Free cash: {amount} a year",
+    "Argent libre : {amount} par an, au {day}": "Free cash: {amount} a year, to {day}",
+    "Argent libre : inconnu": "Free cash: unknown",
+    "Combien ça coûte ?": "What does it cost?",
+    "de croissance supposée pendant dix ans": "growth assumed for ten years",
+    "Supposé par son prix": "Assumed by its price",
+    "Réalisé {period}": "Achieved {period}",
+    "Argent libre : {share} du prix": "Free cash: {share} of the price",
+    "Argent libre face au prix : inconnu": "Free cash against the price: unknown",
+    "Iris n'a pas de quoi faire ce calcul avec certitude.": (
+        "Iris does not have what it takes to work this out with certainty."
+    ),
+    (
+        "Son prix suppose que ce qu'elle gagne va baisser : l'année écoulée est peut-être "
+        "exceptionnelle."
+    ): "Its price assumes that what it earns will fall: the past year may be exceptional.",
+    "Calculé sur ses bénéfices, faute d'argent libre connu.": (
+        "Worked out from its earnings, as its free cash is unknown."
+    ),
+    "D'après ses comptes au {day}, les derniers d'une année entière.": (
+        "From its accounts to {day}, the latest ones that cover a whole year."
+    ),
+    "Argent libre : {share} du prix. Prêter dix ans à l'État américain rapporte {rate}.": (
+        "Free cash: {share} of the price. Lending to the US government for ten years pays {rate}."
+    ),
+    "Qu'a fait l'action ?": "What has the share done?",
+    "Toutes les sociétés": "All companies",
+    (
+        "Des ventes sous {amount} ({growth}) au prochain trimestre, le bas de sa propre prévision."
+    ): "Sales below {amount} ({growth}) next quarter, the bottom of its own forecast.",
+    (
+        "« Combien ça coûte » : pour que l'action rapporte 9 % par an à ce prix, l'argent libre de "
+        "la société, ou à défaut ses bénéfices, devrait grandir d'autant chaque année, dix ans de "
+        "suite. Sous zéro, elle rapporterait autant même si cet argent baissait. C'est un calcul, "
+        "pas une prévision : sa fiche le détaille, et dit si l'année est inhabituelle. La marge "
+        "opérationnelle est ce qui reste des ventes avant les intérêts et l'impôt ; l'argent "
+        "libre, ce que laisse l'activité une fois ses équipements payés. « Toutes les sociétés » : "
+        "l'action du milieu, parmi toutes celles qu'Iris a lues."
+    ): (
+        "“What does it cost”: for the share to return 9% a year at this price, the company's free "
+        "cash, or failing that its earnings, would have to grow by that much every year, ten years "
+        "in a row. Below zero, it would return as much even if that cash fell. It is a "
+        "calculation, not a forecast: its sheet gives the details, and says if the year is "
+        "unusual. The operating margin is what is left of sales before interest and tax; free cash "
+        "is what the business leaves once its equipment is paid for. “All companies”: the share in "
+        "the middle of all those Iris has read."
+    ),
     "{amount} au trimestre fini le {day}": "{amount} in the quarter ended {day}",
     "{amount} au semestre fini le {day}": "{amount} in the half-year ended {day}",
     "Trimestre d'avant": "Quarter before",
@@ -1624,10 +1673,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Semestre d'avant": "Half-year before",
     "Dernier semestre": "Latest half-year",
     "L'action sur un an : {change}": "Share price over a year: {change}",
-    "avant intérêts et impôt": "before interest and tax",
-    "avant intérêts et impôt, gains exceptionnels compris": (
-        "before interest and tax, one-off gains included"
-    ),
+    "de marge opérationnelle": "operating margin",
+    "Gains exceptionnels compris.": "One-off gains included.",
+    "De {high} à {price}, le {day}": "From {high} to {price}, on {day}",
     "Commandes à livrer : {growth} sur un an.": "Orders still to deliver: {growth} in a year.",
     "Sa direction dit avoir relevé ses prévisions.": "Its management says it raised its forecasts.",
     "Environ {amount} échangés par jour en Europe : moins il y en a, moins ce cours est sûr.": (
@@ -1726,6 +1774,43 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "des comptes qu'Iris ne lit pas avec certitude": "accounts Iris cannot read with certainty",
     "aucune annonce de résultats retrouvée": "no earnings announcement found",
     "une annonce plus récente que les comptes": "an announcement more recent than the accounts",
+    (
+        "Son prix suppose une croissance de {share} par an pendant dix ans. Ses ventes ont fait "
+        "{actual} {period}."
+    ): (
+        "Its price assumes growth of {share} a year for ten years. Its sales have grown {actual} "
+        "{period}."
+    ),
+    "par an sur trois ans": "per year over three years",
+    "par an sur cinq ans": "per year over five years",
+    "Sa direction prévoit un ralentissement : {forecast}, après {growth}.": (
+        "Its management expects a slowdown: {forecast}, after {growth}."
+    ),
+    "{low} à {high}\u202f%": "{low} to {high}%",
+    "Ses ventes dépendent du prix d'une matière première : elles peuvent retomber avec lui.": (
+        "Its sales depend on the price of a raw material: they may fall back with it."
+    ),
+    (
+        "Sa marge opérationnelle sur douze mois vaut {times} fois son niveau habituel : elle peut "
+        "redescendre."
+    ): (
+        "Its operating margin over twelve months is {times} times its usual level: it may come "
+        "back down."
+    ),
+    (
+        "Elle paie une partie des salaires en actions, l'équivalent de {share} de l'argent que "
+        "rapporte son activité : la part de chaque actionnaire peut diminuer."
+    ): (
+        "It pays part of its wages in shares, worth {share} of the cash its business brings in: "
+        "each shareholder's stake may shrink."
+    ),
+    (
+        "Son action vaut encore plus qu'il y a un an ({percent}) : sa chute n'a repris qu'une "
+        "partie de sa hausse."
+    ): (
+        "Its share price is still higher than a year ago ({percent}): its fall has only taken "
+        "back part of its rise."
+    ),
     (
         "Ses ventes ne font peut-être que revenir à leur niveau d'il y a deux ans : {percent} "
         "depuis."

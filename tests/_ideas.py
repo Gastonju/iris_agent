@@ -79,8 +79,24 @@ FILING = "https://www.sec.gov/Archives/edgar/data/1/000000000126000001-index.htm
 APPLE, MICROSOFT, NVIDIA = "US0378331005", "US5949181045", "US67066G1040"
 FRENCH_DOCUMENT = "https://fr.ftp.opendatasoft.com/datadila/INFOFI/rapport-2026.pdf"
 _MILLION = 1e6
-# Ce que les idées des éditions d'avant ne disaient pas.
-NEW_FIELDS = ("traded_a_day", "year_change", "next_accounts_expected")
+# Ce que les idées des éditions d'avant ne disaient pas, avec la valeur lue à la place.
+NEW_FIELDS: dict[str, Any] = {"is_from_profit": False} | dict.fromkeys(
+    (
+        "traded_a_day",
+        "year_change",
+        "next_accounts_expected",
+        "net_margin",
+        "free_cash_flow",
+        "cash_yield",
+        "twelve_months_end",
+        "needed_growth",
+        "unusual_cash",
+        "actual_growth",
+        "actual_years",
+        "forecast",
+        "market_change",
+    )
+)
 # Ventes des neuf derniers trimestres, en millions : +60 % sur un an, contre +50 % juste avant.
 _SALES = (160, 150, 140, 130, 100, 100, 100, 100, 80)
 _STEADY = {
@@ -297,6 +313,8 @@ def first_version(content: IdeaBook) -> dict[str, Any]:
             {name.replace("period_end", "quarter_end"): value for name, value in row.items()}
             for row in new[key]
         ]
+    for row in old["tracked"]:
+        del row["least_growth"]
     for row in old["ideas"]:
         for name in ("market", "region", "country", "theme", *NEW_FIELDS):
             del row[name]

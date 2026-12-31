@@ -23,6 +23,25 @@ class ArgumentItem(Protocol):
         ...
 
 
+class ForecastItem(Protocol):
+    """Ventes que la direction prévoit pour le prochain trimestre."""
+
+    @property
+    def low(self) -> float:
+        """Le bas de sa prévision, dans la devise des ventes."""
+        ...
+
+    @property
+    def least_growth(self) -> float:
+        """Hausse sur un an que donnerait ce bas."""
+        ...
+
+    @property
+    def most_growth(self) -> float:
+        """Hausse sur un an que donnerait le haut."""
+        ...
+
+
 class IdeaItem(Protocol):
     """Ce que la page montre d'une idée. Les hausses sont des parts : 0,25 pour 25 %."""
 
@@ -179,6 +198,61 @@ class IdeaItem(Protocol):
     @property
     def next_accounts_expected(self) -> date | None:
         """Jour vers lequel ses prochains comptes sont attendus, s'il est connu."""
+        ...
+
+    @property
+    def net_margin(self) -> float | None:
+        """Marge nette de la période, si elle est connue."""
+        ...
+
+    @property
+    def free_cash_flow(self) -> float | None:
+        """Argent resté sur douze mois une fois payés les équipements, dans la devise des ventes."""
+        ...
+
+    @property
+    def cash_yield(self) -> float | None:
+        """Ce même argent, en part de ce que vaut la société en bourse."""
+        ...
+
+    @property
+    def twelve_months_end(self) -> date | None:
+        """Dernier jour des douze mois dont viennent cet argent et la croissance supposée."""
+        ...
+
+    @property
+    def needed_growth(self) -> float | None:
+        """Croissance annuelle que son prix suppose, dix ans de suite, comme dans sa fiche."""
+        ...
+
+    @property
+    def is_from_profit(self) -> bool:
+        """Elle part de ses bénéfices, faute d'argent libre connu."""
+        ...
+
+    @property
+    def unusual_cash(self) -> float | None:
+        """Son argent libre, en nombre de fois son habitude, si l'année est inhabituelle."""
+        ...
+
+    @property
+    def actual_growth(self) -> float | None:
+        """Croissance annuelle de ses ventes, sur `actual_years` ans."""
+        ...
+
+    @property
+    def actual_years(self) -> int | None:
+        """Nombre d'années de cette croissance, parmi `ideas_page.PAST_PERIODS`."""
+        ...
+
+    @property
+    def forecast(self) -> ForecastItem | None:
+        """Ventes que sa direction prévoit pour le prochain trimestre, si elle le dit."""
+        ...
+
+    @property
+    def market_change(self) -> float | None:
+        """Ce que l'action du milieu, parmi toutes les sociétés lues, a fait depuis `high_day`."""
         ...
 
     @property

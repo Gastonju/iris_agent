@@ -21,24 +21,32 @@ from modules.portfolio.adapters.published_ideas import (
     read_stop,
     write_books,
 )
+from modules.portfolio.adapters.published_quotes import write_directory
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
+    Argument,
     Candidate,
+    Doubt,
+    Idea,
     IdeaBook,
     IdeaSearch,
     Market,
     Region,
+    SalesForecast,
     SearchSteps,
     Theme,
     TrackedIdea,
     TradedPrice,
 )
+from modules.portfolio.entities.listed_company import ListedCompany
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
+from scripts.market_data import __main__ as night_job
 from scripts.market_data import datasets, ideas
 from scripts.market_data.publish import read_json, write_json
-from scripts.market_data.run_report import SourceReport
+from scripts.market_data.run_report import SourceReport, Status
+from tests._companies import RATES, quote
 from tests._ideas import (
     APPLE,
     FILING,
@@ -73,6 +81,25 @@ def _update(
     return update_book(before, search, candidates, _FUND if fund is None else fund, today)
 
 
+def _with_forecast() -> Idea:
+    """Une idée dont Iris connaît tout : ce que suppose son prix, et ce que prévoit sa direction."""
+    return idea(
+        net_margin=0.08,
+        free_cash_flow=1.0e8,
+        cash_yield=0.02,
+        needed_growth=0.21,
+        actual_growth=0.09,
+        actual_years=5,
+        forecast=SalesForecast(120.0, 130.0, 100.0),
+        market_change=-0.03,
+        arguments=(
+            Argument(Doubt.DEMANDING_PRICE, 0.21),
+            Argument(Doubt.GUIDED_SLOWDOWN, 0.3),
+            Argument(Doubt.UNKNOWN_CAUSE),
+        ),
+    )
+
+
 def _followed(
     before: TrackedIdea, found: Candidate | None = None, today: date = TODAY
 ) -> TrackedIdea:
@@ -92,6 +119,22 @@ class TestTracking:
         assert (first.found_on, first.price_day, first.measured_on) == (TODAY, LAST_DAY, LAST_DAY)
         assert (first.price, first.gain, first.fund_gain) == (found.ideas[0].price, 0.0, 0.0)
         assert (first.growth, first.held) == (pytest.approx(0.6), None)
+
+    def test_its_threshold_is_fixed_the_first_night(self) -> None:
+        """Une prévision qui change ensuite ne doit pas déplacer le but."""
+        found = idea(forecast=SalesForecast(145.0, 150.0, 100.0))
+        first = update_book(None, IdeaSearch((found,), {}), [candidate()], _FUND, TODAY)
+        assert first.tracked[0].least_growth == pytest.approx(0.45)
+        lower = replace(found, forecast=SalesForecast(105.0, 110.0, 100.0))
+        next_day = TODAY + timedelta(1)
+        second = update_book(first, IdeaSearch((lower,), {}), [candidate()], _FUND, next_day)
+        assert [known.least_growth for known in second.tracked] == [pytest.approx(0.45)]
+
+    def test_an_idea_already_tracked_keeps_its_old_rule(self) -> None:
+        before = book(tracked=(tracked(),))
+        found = idea(forecast=SalesForecast(145.0, 150.0, 100.0))
+        after = update_book(before, IdeaSearch((found,), {}), [candidate()], _FUND, TODAY)
+        assert [known.least_growth for known in after.tracked] == [None]
 
     def test_every_idea_is_tracked_even_those_not_shown(self) -> None:
         # Sans argument précis contre elle, une société n'est pas montrée. Elle est suivie.
@@ -230,6 +273,23 @@ class TestTracking:
         found = _followed(tracked(period_end=history.quarters[1].end), candidate(history=history))
         assert (found.next_period_end, found.held) == (history.quarters[0].end, None)
 
+    def test_growth_holds_at_what_was_said_the_day_the_idea_came_out(self) -> None:
+        """Une idée d'avant ce seuil garde la règle qu'elle avait : la moitié de sa hausse."""
+        promised = tracked(growth=0.6, least_growth=0.4)
+        assert replace(promised, next_growth=0.4).held is True
+        assert replace(promised, next_growth=0.39).held is False
+        assert replace(promised, next_growth=0.39, least_growth=None).held is True
+        assert promised.held is None
+
+    def test_sales_right_at_the_bottom_of_the_forecast_hold(self) -> None:
+        """Le même chiffre, calculé de deux façons, n'est pas en dessous de lui-même."""
+        assert tracked(least_growth=0.1 + 0.2, next_growth=0.3).held is True
+
+    def test_the_forecast_replaces_half_the_growth(self) -> None:
+        assert idea(growth=0.6).least_growth == 0.3
+        told = idea(growth=0.6, forecast=SalesForecast(145, 150, 100))
+        assert told.least_growth == pytest.approx(0.45)
+
     def test_growth_holds_at_half_its_strength(self) -> None:
         assert tracked(growth=0.6, next_growth=0.3).held is True
         assert tracked(growth=0.6, next_growth=0.29).held is False
@@ -346,6 +406,16 @@ class TestFile:
         with pytest.raises(UnreadableIdeas, match="source manquante"):
             self._read(content, TODAY)
 
+    def test_a_past_growth_and_its_length_go_together(self) -> None:
+        for growth, years in ((None, 5), (0.09, None)):
+            wrong = replace(idea(), actual_growth=growth, actual_years=years)
+            with pytest.raises(UnreadableIdeas, match="durée inconnue"):
+                self._read(self._content(book(ideas=(wrong,))), TODAY)
+
+    def test_what_the_price_and_the_management_say(self) -> None:
+        told = book(ideas=(_with_forecast(),), tracked=(tracked(least_growth=0.21),))
+        assert self._read(self._content(told), TODAY) == told
+
     def test_an_edition_from_before_these_fields_is_read(self) -> None:
         """Le fichier déjà en ligne ne dit rien de l'année, de la date attendue, ni des paris."""
         content = json.loads(json.dumps(write_books({Currency.EURO: book(bets=1.6)})))
@@ -353,8 +423,9 @@ class TestFile:
         del content["stopped_on"], old["bets"]
         for name in NEW_FIELDS:
             del old["ideas"][0][name]
+        del old["tracked"][0]["least_growth"]
         assert read_stop(content, TODAY) is None
-        expected = book(ideas=(idea(**dict.fromkeys(NEW_FIELDS)),), bets=None)
+        expected = book(ideas=(idea(**NEW_FIELDS),), bets=None)
         assert read_books(content, TODAY) == {Currency.EURO: expected}
 
     @pytest.mark.parametrize("stopped_on", ["2027-01-01", "hier", 3, True])
@@ -366,7 +437,7 @@ class TestFile:
     def test_first_version_keeps_every_idea(self) -> None:
         """Les idées publiées avant la recherche hors des États-Unis restent dans le bilan."""
         answered = tracked("2", next_period_end=LAST_DAY, next_growth=0.4)
-        before = idea(**dict.fromkeys(NEW_FIELDS))
+        before = idea(**NEW_FIELDS)
         now = book(tracked=(tracked(), answered), ideas=(before,))
         old = first_version(now)
         assert read_books(old, TODAY) == {Currency.EURO: now}
@@ -402,10 +473,24 @@ class TestFile:
             ("next_accounts_expected", "2026-12-26"),
             ("next_accounts_expected", "2027-03-31"),
             ("next_accounts_expected", "bientôt"),
+            ("needed_growth", -1.0),
+            ("market_change", -1.0),
+            # Les durées que la page sait dire : un, trois ou cinq ans.
+            ("actual_years", None),
+            ("actual_years", 4),
+            ("twelve_months_end", "2026-12-27"),
+            ("forecast", {"low": 130.0, "high": 120.0, "year_ago": 100.0}),
+            ("forecast", {"low": 0.0, "high": 120.0, "year_ago": 100.0}),
+            ("forecast", {"low": 120.0, "high": 130.0, "year_ago": 0.0}),
+            ("forecast", {"low": 120.0, "high": 130.0}),
+            # Un argument sans les chiffres que cite sa phrase.
+            ("arguments", [{"doubt": "still_high", "value": None}]),
+            ("forecast", None),
+            ("needed_growth", None),
         ],
     )
     def test_idea_that_must_not_be_shown(self, field: str, value: object) -> None:
-        content = self._content(book())
+        content = self._content(book(ideas=(_with_forecast(),)))
         content["ideas"][0][field] = value
         with pytest.raises(UnreadableIdeas):
             self._read(content, TODAY)
@@ -472,6 +557,8 @@ class TestFile:
             ("found_on", "2027-01-01"),
             ("is_stale", None),
             ("is_worst_case", 1),
+            ("least_growth", -1.0),
+            ("least_growth", "0.2"),
         ],
     )
     def test_tracked_idea(self, field: str, value: object) -> None:
@@ -578,6 +665,43 @@ class TestNight:
         # Sans les taux de change, aucune liste en dollars.
         assert set(self._published(night)) == {Currency.EURO}
         assert report.problems == []
+
+    def test_the_price_is_the_one_of_the_company_sheet(self, night: Path) -> None:
+        """Le répertoire que lit l'application donne le cours et le taux de change des deux."""
+        path = night / "quarters-us.json.gz"
+        accounts = json.loads(gzip.decompress(path.read_bytes()))
+        for period in accounts["1"]["periods"]:
+            period["figures"]["capex"] = 5e6
+        accounts["1"]["tags"]["capex"] = "capex"
+        _json(night, path.name, accounts)
+        without, _ = self._prepare(night)
+        assert (without.ideas[0].free_cash_flow, without.ideas[0].cash_yield) == (60e6, None)
+        listed = ListedCompany("1", "36", {APPLE: quote("60", LAST_DAY)})
+        _json(night, "company-directory.json.gz", write_directory([listed], RATES))
+        found, _ = self._prepare(night)
+        # 60 M$ d'argent libre par an, et dix millions d'actions à 75 $.
+        assert found.ideas[0].cash_yield == pytest.approx(60 / 750)
+
+    def test_the_sheets_are_ready_before_the_ideas(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """La nuit ne reprend pas le répertoire de la veille : avant lui, aucun prix n'est connu."""
+        steps: list[str] = []
+        for name in [name for name in vars(night_job) if name.startswith("_update_")]:
+            monkeypatch.setattr(night_job, name, lambda *_, _name=name: steps.append(_name))
+        monkeypatch.setattr(night_job, "_read_rates", lambda _: {})
+        monkeypatch.setattr(night_job, "_prepare_release", lambda *_: None)
+        monkeypatch.setattr(night_job, "overall_status", lambda _: Status.SUCCESS)
+        monkeypatch.setattr(night_job._Night, "attempt", lambda *_: None)
+        monkeypatch.setattr("sys.argv", ["market_data", str(tmp_path)])
+        night_job.main()
+        wanted = ["_update_trends", "_update_company_files", "_update_ideas", "_update_news"]
+        assert [step for step in steps if step in wanted] == wanted
+
+    def test_a_damaged_directory_stops_the_search(self, night: Path) -> None:
+        _json(night, "company-directory.json.gz", {"version": 1})
+        with pytest.raises(ValueError, match="champs absents"):
+            self._prepare(night)
 
     def test_ideas_from_abroad_join_the_american_ones(self, night: Path) -> None:
         report = SourceReport()

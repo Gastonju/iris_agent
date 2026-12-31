@@ -222,7 +222,9 @@ class OverviewPage(QWidget):
             column.addStretch(1)
             figures.addLayout(column, 1)
         layout.addLayout(figures)
-        layout.addWidget(make_paragraph(doubt_text(idea.arguments[0]), theme.amber_dark, size=12))
+        layout.addWidget(
+            make_paragraph(doubt_text(idea, idea.arguments[0]), theme.amber_dark, size=12)
+        )
         layout.addStretch(1)
         layout.addWidget(make_sources(theme, idea, self._portfolio.currency))
         return box

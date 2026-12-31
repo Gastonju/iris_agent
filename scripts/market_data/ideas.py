@@ -28,6 +28,7 @@ from modules.portfolio.adapters.published_ideas import (
     write_books,
 )
 from modules.portfolio.adapters.published_prices import UnreadablePrices, read_jumps
+from modules.portfolio.adapters.published_quotes import UnreadableDirectory, read_directory
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
     Announcement,
@@ -38,6 +39,8 @@ from modules.portfolio.entities.idea import (
     SearchSteps,
     TradedPrice,
 )
+from modules.portfolio.entities.listed_company import CompanyDirectory
+from modules.portfolio.entities.quote import Quote
 from modules.portfolio.use_cases.convert_prices import convert_candidate, convert_closes
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.prepare_statements import prepare_history
@@ -49,6 +52,7 @@ from scripts.market_data.datasets import (
     AMERICAN_QUARTERS,
     AMERICAN_RELEASES,
     AMERICAN_TICKERS,
+    COMPANY_DIRECTORY,
     EURONEXT_PRICES,
     IDEAS,
     SPARCERO_PRICES,
@@ -96,17 +100,25 @@ def prepare_ideas(
         if path.exists():
             published = read_json(path)
             books, stopped_on = read_books(published, today), read_stop(published, today)
-        candidates = [*_read_candidates(directory, today), *abroad]
+        known_quotes = _read_directory(directory, today)
+        candidates = [*_read_candidates(directory, today, known_quotes), *abroad]
         fund = _read_prices(directory, EURONEXT_PRICES, {WORLD_FUND}).get(WORLD_FUND, {})
-    except (UnreadableIdeas, UnreadableAccounts, UnreadableCompanies, UnreadablePrices) as error:
+    except (
+        UnreadableIdeas,
+        UnreadableAccounts,
+        UnreadableCompanies,
+        UnreadablePrices,
+        UnreadableDirectory,
+    ) as error:
         raise ValueError(str(error)) from error
     if today - max(fund, default=date.min) > _OLDEST_FUND:
         raise ValueError(f"fonds Monde {WORLD_FUND} sans cours depuis plus de dix jours")
     closes = {day: price.close for day, price in fund.items()}
     latest = rates[max(rates)] if rates else {}
+    quote_rates = known_quotes.rates if known_quotes else None
 
     def update(currency: Currency, known: Sequence[Candidate], world: Mapping[date, float]) -> None:
-        search = find_ideas(known, today, latest)
+        search = find_ideas(known, today, latest, quote_rates)
         examined = search.steps.get(Market.AMERICAN, SearchSteps()).examined
         if examined < _FEWEST_EXAMINED:
             raise ValueError(f"seulement {examined} sociétés lisibles en {currency}")
@@ -137,7 +149,15 @@ def _measure(book: IdeaBook, currency: Currency, report: SourceReport) -> None:
     )
 
 
-def _read_candidates(directory: Path, today: date) -> Iterator[Candidate]:
+def _read_directory(directory: Path, today: date) -> CompanyDirectory | None:
+    """Le répertoire dont l'application tire le cours de chaque fiche, `None` s'il manque."""
+    path = directory / COMPANY_DIRECTORY.file_name()
+    return read_directory(read_json(path), today) if path.exists() else None
+
+
+def _read_candidates(
+    directory: Path, today: date, known_quotes: CompanyDirectory | None
+) -> Iterator[Candidate]:
     quarters = read_json(directory / AMERICAN_QUARTERS.file_name())
     years = read_json(directory / AMERICAN_ACCOUNTS.file_name())
     if not quarters or not years:
@@ -166,7 +186,14 @@ def _read_candidates(directory: Path, today: date) -> Iterator[Candidate]:
             prepare_history(full.filed if full else None, recent.filed, today),
             tuple(listings[company]),
             tuple(announcements.get(company, ())),
+            quote=_quote_of(company, known_quotes),
         )
+
+
+def _quote_of(company: str, known: CompanyDirectory | None) -> Quote | None:
+    """Cours de sa fiche : celui de son titre le plus échangé."""
+    listed = known.companies.get(company) if known else None
+    return next(iter(listed.quotes.values()), None) if listed else None
 
 
 def _read_prices(directory: Path, family: Family, wanted: Collection[str]) -> _Prices:
