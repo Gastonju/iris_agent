@@ -6,7 +6,7 @@ Assistant IA ambiant pour Windows (support macOS/Linux en cours, voir Roadmap) �
 
 ## Vision
 
-Iris observe l'écran en continu, écoute via micro, analyse le contexte en temps réel et intervient de façon proactive : alertes de portefeuille, résumés d'articles, tutorat, coaching email/écriture, gestion de la concentration, et — sur les plans supérieurs — actions autonomes (réservations et messages préparés, aujourd'hui ; appels et paiements, plus tard). Activable par hotword **"Hi Iris"** ou `Ctrl+Espace`.
+Iris observe l'écran en continu, écoute via micro, analyse le contexte en temps réel et intervient de façon proactive : alertes de portefeuille, résumés d'articles, tutorat, coaching email/écriture, gestion de la concentration, et — sur les plans supérieurs — actions autonomes (réservations et messages préparés, aujourd'hui ; appels et paiements, plus tard). Aujourd'hui, on l'ouvre par sa fenêtre ou son icône ; l'appel **"Hi Iris"** et le raccourci `Ctrl+Espace` sont prévus, pas encore faits.
 
 ## Architecture
 
