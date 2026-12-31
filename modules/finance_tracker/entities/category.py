@@ -21,6 +21,8 @@ class Category(StrEnum):
     TAXES = "taxes"
     BANK_FEES = "bank_fees"
     CASH = "cash"
+    # Vers quelqu'un, ou rendu par lui : le libellé ne dit pas pourquoi.
+    TRANSFERS = "transfers"
     OTHER = "other"
     INCOME = "income"
     # Entre ses propres comptes, épargne comprise : ni dépense ni revenu.

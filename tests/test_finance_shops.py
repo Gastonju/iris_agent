@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import lzma
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -19,6 +20,7 @@ import pytest
 from modules.finance_tracker.adapters.shop_guide import (
     GUIDE_FILE,
     HEADER_BYTES,
+    IDEA_FLOORS,
     ShopGuideFile,
     load_shop_guide,
 )
@@ -33,6 +35,7 @@ from modules.finance_tracker.use_cases.guess_shops import (
     left_to_accept,
     name_key,
     name_pieces,
+    propose,
 )
 from modules.finance_tracker.use_cases.name_merchant import read_label
 from shared.bookkeeping import UnsortedMerchant
@@ -45,14 +48,17 @@ _OUTINGS, _SHOPPING = Category.OUTINGS, Category.SHOPPING
 
 
 class _Guide:
-    """Un guide qui connaît quelques noms, et retient ceux qu'on lui demande."""
+    """Un guide qui connaît quelques noms, hésite sur d'autres, et retient ce qu'on lui demande."""
 
-    def __init__(self, **known: Category) -> None:
-        self.known, self.asked = known, list[str]()
+    def __init__(self, ideas: Mapping[str, Category] | None = None, **known: Category) -> None:
+        self.known, self.ideas, self.asked = known, ideas or {}, list[str]()
 
     def category_of(self, words: tuple[str, ...]) -> Category | None:
         self.asked.append(" ".join(words))
         return self.known.get("_".join(words))
+
+    def idea_of(self, words: tuple[str, ...]) -> Category | None:
+        return self.ideas.get(" ".join(words))
 
 
 def _guess(book: Ledger, guide: _Guide) -> dict[str, Category]:
@@ -140,6 +146,66 @@ def test_a_shop_accepted_once_is_not_asked_again() -> None:
     assert left_to_accept(other, guessed) == guessed
 
 
+def test_the_shop_behind_a_go_between_is_guessed() -> None:
+    guide = _Guide(zorglubar=_OUTINGS, abc_mirliton=_SHOPPING, mirliton=Category.HEALTH)
+    book = ledger(
+        operation(TODAY, "CARTE 12/12/26 ABC*ZORGLUBAR CB*1234", "-21", key="behind"),
+        # Le nom entier passe avant : il dit davantage.
+        operation(TODAY, "CARTE 12/12/26 ABC *MIRLITON CB*1234", "-9", key="whole"),
+        # Rien ne suit l'étoile qu'un numéro.
+        operation(TODAY, "CARTE 12/12/26 QUINCAMPOIX CB*1234", "-9", key="alone"),
+    )
+    assert _guess(book, guide) == {"behind": _OUTINGS, "whole": _SHOPPING}
+    assert guide.asked == ["abc zorglubar", "zorglubar", "abc mirliton", "quincampoix"]
+
+
+# ─── Ce qui se propose ────────────────────────────────────────────────────────
+
+
+def test_a_doubtful_shop_and_a_transfer_are_only_proposed() -> None:
+    guide = _Guide({"zorglubar": _OUTINGS, "mirliton": _SHOPPING, "durand": _SHOPPING})
+    book = ledger(
+        operation(TODAY, "CARTE 12/12/26 ABC*ZORGLUBAR CB*1234", "-21", key="shop"),
+        operation(TODAY, "VIR INST DURAND PAUL", "-80", key="sent"),
+        operation(TODAY, "VIR SEPA DURAND PAUL", "30", key="returned"),
+        operation(TODAY, "VIR SEPA ZORGLUB SARL", "1800", key="wages"),
+        operation(TODAY, "VIR SEPA", "-15", key="to_nobody"),
+        # Un achat rendu par virement n'est pas un revenu : Iris demande.
+        operation(TODAY, "CARTE 12/12/26 QUINCAMPOIX CB*1234", "-50", key="bought"),
+        operation(TODAY, "VIR SEPA QUINCAMPOIX", "50", key="given_back"),
+        operation(TODAY, "PRLV SEPA MIRLITON", "-9", key="debit"),
+        operation(TODAY, "CHEQUE 1234567", "-9", key="cheque"),
+        operation(TODAY, "CARTE MIRLITON", "-9", key="left", choice=Category.TO_SORT),
+        operation(TODAY, "VIR SEPA LOYER DURAND ANNE", "-500", key="known"),
+    )
+    found = {
+        "shop": _OUTINGS,
+        "sent": Category.TRANSFERS,
+        "returned": Category.TRANSFERS,
+        "wages": Category.INCOME,
+        "to_nobody": Category.TRANSFERS,
+    }
+    assert propose(book, classify(book), guide) == found
+    # Un virement se voit sans guide.
+    del found["shop"]
+    assert propose(book, classify(book), None) == found
+
+
+def test_what_is_guessed_is_not_proposed_too() -> None:
+    guide = _Guide({"zorglubar": _SHOPPING}, zorglubar=_OUTINGS)
+    book = ledger(operation(TODAY, "CARTE ZORGLUBAR", "-21", key="a"))
+    assert propose(book, classify(book) | _guess(book, guide), guide) == {}
+
+
+def test_a_transfer_to_nobody_accepted_once_says_nothing_of_the_next() -> None:
+    book = ledger(
+        operation(TODAY, "VIR SEPA", "-15", key="old", choice=Category.TRANSFERS),
+        operation(TODAY, "VIR SEPA", "-900", key="new"),
+    )
+    ideas = propose(book, classify(book), None)
+    assert left_to_accept(book, ideas) == ideas == {"new": Category.TRANSFERS}
+
+
 # ─── Dans le module ───────────────────────────────────────────────────────────
 
 
@@ -185,6 +251,40 @@ def test_only_the_guesses_of_the_shown_currency_are_accepted(tmp_path: Path) -> 
     assert finance.accept_guesses()
     choices = {line.key: line.choice for line in finance.ledger.operations}
     assert choices == {"eur": None, "usd": _OUTINGS}
+
+
+@pytest.mark.usefixtures("qt_app")
+def test_a_proposal_counts_only_once_accepted_then_for_the_next_ones(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    desk.guide = _Guide({"mirliton": _SHOPPING})
+    finance = desk.open(
+        ledger(
+            operation(TODAY, "CARTE MIRLITON", "-5", key="a"),
+            operation(TODAY, "VIR INST DURAND PAUL", "-80", key="b"),
+            operation(TODAY, "CARTE QUINCAMPOIX", "-7", key="c"),
+        )
+    )
+
+    def categories() -> dict[str, str]:
+        return {line.key: line.category for line in finance.operations()}
+
+    assert [(shop.key, shop.guess) for shop in finance.proposed] == [
+        ("b", "transfers"),
+        ("a", "shopping"),
+    ]
+    assert [merchant.key for merchant in finance.unsorted] == ["c"]
+    # Rien n'est rangé en silence.
+    assert categories() == dict.fromkeys("abc", "to_sort") and finance.unsorted_count == 3
+    assert finance.guessed == ()
+
+    assert finance.accept_proposals()
+    assert categories() == {"a": "shopping", "b": "transfers", "c": "to_sort"}
+    assert (finance.proposed, finance.unsorted_count) == ((), 1)
+    # Le mois suivant, ce oui vaut encore : rien n'est redemandé.
+    book = finance.ledger
+    again = operation(TODAY, "CARTE 14/12 MIRLITON", "-6", key="d")
+    finance = desk.open(replace(book, operations=(*book.operations, again)))
+    assert categories()["d"] == "shopping" and finance.proposed == ()
 
 
 @pytest.mark.usefixtures("qt_app")
@@ -320,8 +420,10 @@ def test_an_unknown_name_is_recognised_by_its_pieces_or_left_alone(tmp_path: Pat
     assert guide is not None
     assert guide.category_of(("tavernettes",)) is _OUTINGS
     assert guide.category_of(("quincampoix",)) is None
-    # L'annuaire l'a dit douteux : le modèle ne tranche pas à sa place.
+    # L'annuaire l'a dit douteux : le modèle ne tranche pas à sa place, mais il a son idée.
     assert guide.category_of(("tavernette",)) is None
+    assert guide.idea_of(("tavernette",)) is _OUTINGS
+    assert guide.idea_of(("quincampoix",)) is None
 
 
 @pytest.mark.parametrize(
@@ -407,6 +509,14 @@ def test_the_guide_knows_what_a_name_does_not_say(
 def test_a_town_hall_is_not_a_hotel(name: str, category: Category) -> None:
     """Le guide y verrait un voyage : les mots le disent avant lui."""
     assert recognise(read_label(f"CARTE 12/12/26 {name} CB*1234"), Decimal(-20)) is category
+
+
+def test_a_doubtful_name_still_gives_an_idea(guide: ShopGuideFile) -> None:
+    assert guide.category_of(("chez", "mirlitou")) is None
+    assert guide.idea_of(("chez", "mirlitou")) is _OUTINGS
+    # Jamais ce qui n'a pas été mesuré, ni un genre que le guide ne connaît pas.
+    assert IDEA_FLOORS.keys() <= set(guide.categories)
+    assert not IDEA_FLOORS.keys() & {Category.HOUSING, Category.INSURANCE, Category.TO_SORT}
 
 
 def test_the_guide_never_answers_what_was_not_measured(guide: ShopGuideFile) -> None:

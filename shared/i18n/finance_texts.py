@@ -74,6 +74,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "Impôts": "Taxes",
     "Frais bancaires": "Bank fees",
     "Retraits d'espèces": "Cash withdrawals",
+    "Virements": "Transfers",
     "Divers": "Miscellaneous",
     "Revenus": "Income",
     "Entre tes comptes": "Between your accounts",
@@ -154,6 +155,13 @@ FINANCE_TEXTS: dict[str, str] = {
     "qui est faux, puis accepte le reste d'un clic.": (
         "From their names, without sending anything. Iris is wrong about one time in ten: "
         "correct what is wrong, then accept the rest in one click."
+    ),
+    "{n} proposition d'Iris": "{n} suggestion from Iris",
+    "{n} propositions d'Iris": "{n} suggestions from Iris",
+    "Iris n'en est pas sûr : pour un commerce, il se trompe une fois sur trois. Rien n'est rangé "
+    "avant ton accord. Corrige ce qui est faux, puis accepte le reste d'un clic.": (
+        "Iris is not sure: for a shop, it is wrong one time in three. Nothing is sorted before you "
+        "agree. Correct what is wrong, then accept the rest in one click."
     ),
     "Tout accepter": "Accept all",
     "Catégorie devinée par Iris": "Category guessed by Iris",

@@ -81,6 +81,8 @@ _TOWNS = {
 # dans l'annuaire, puis avec le modèle, qui en perd moins.
 _WANTED = 0.93
 _WANTED_OF_MODEL = 0.92
+# Ce qui n'est que proposé peut se tromper davantage : la personne le relit avant de l'accepter.
+_WANTED_OF_IDEAS = 0.65
 # Un seuil tiré de moins de réponses que cela serait un hasard.
 _LEAST_ANSWERS = 25
 # La plupart des banques coupent les noms vers là.
@@ -213,9 +215,12 @@ def _measure(work: Path) -> None:
         shops, known = _shops(work, with_town=with_town)
         print("Avec la ville derrière le nom" if with_town else "Le nom seul")
         guessed: dict[str, list[bool | None]] = {town: [] for town in _TOWNS}
+        ideas: dict[str, list[bool]] = {town: [] for town in _TOWNS}
         for shop in shops:
             said = guide.category_of(shop.words)
             guessed[shop.town].append(said.value == shop.category if said else None)
+            if not said and (idea := guide.idea_of(shop.words)):
+                ideas[shop.town].append(idea.value == shop.category)
         for name, town in _TOWNS.items():
             note = " (réglage)" if town.is_tuned_on else ""
             print(f"  {name + note:<24}{_shares([name], known, guessed)}")
@@ -226,6 +231,10 @@ def _measure(work: Path) -> None:
                 if town.is_french == is_french and not town.is_tuned_on
             ]
             print(f"  {where + ', contrôle':<24}{_shares(names, known, guessed)}")
+            asked = sum(len(known[name]) + len(guessed[name]) for name in names)
+            proposed = [is_right for name in names for is_right in ideas[name]]
+            part, right = len(proposed) / asked, sum(proposed) / len(proposed)
+            print(f"  {'':<24}proposés en plus {part:4.0%}, {right:.1%} justes")
 
 
 def _shares(
@@ -267,6 +276,12 @@ def _tune(work: Path) -> None:
     shares /= shares.sum(axis=1, keepdims=True)
     guessed = (shares.argmax(axis=1), shares.max(axis=1), truth)
     print("FLOORS", _floors(*guessed, ~is_known, _WANTED_OF_MODEL))
+    # Les idées ne servent que là où le guide livré se tait : le refaire d'abord.
+    guide = load_shop_guide()
+    is_silent = np.array([not (guide and guide.category_of(shop.words)) for shop in shops])
+    shares[:, CATEGORIES.index(NOT_A_SHOP)] = 0
+    ideas = (shares.argmax(axis=1), shares.max(axis=1), truth)
+    print("IDEA_FLOORS", _floors(*ideas, is_silent, _WANTED_OF_IDEAS))
 
 
 def _floors(

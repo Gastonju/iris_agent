@@ -103,6 +103,9 @@ _EXCHANGE = re.compile(
 _SPACED_PAIR = re.compile(r"\b([^\W\d_]) & ([^\W\d_])\b")
 # « G20 » ou « O2 » : un nom, s'il vient en premier. Ailleurs, c'est un numéro.
 _SHORT_NAME = re.compile(r"[a-wyz]\d{1,2}[a-z]?")
+# « 5KxRt3ab » ou « ABC-05-20260512 », derrière le nom d'un prélèvement : une référence, qui
+# change à chaque fois.
+_CODE = re.compile(r"(?=[^\W_]*\d)(?=[^\W_]*[^\W\d_])[^\W_]{6,}|\b[^\W\d_]{1,5}(?:-\d+)*-\d{4,}")
 _JOINTS = frozenset(".-'’&")
 
 # Tous ces mots sont retirés du nom. Sans sens (`None`), ils n'apprennent rien d'autre.
@@ -261,6 +264,8 @@ def read_label(label: str) -> Label:
         means.add(Means.TRANSFER)
     if not _REFERENCES.keys().isdisjoint(words):
         removed.update(_reference_places(label, words))
+    if Means.DEBIT in means:
+        removed.update(_code_places(label, words, removed))
     return Label(words, _name_places(words, removed), frozenset(means))
 
 
@@ -316,6 +321,20 @@ def _reference_places(label: str, words: tuple[str, ...]) -> Iterator[int]:
             yield index
         elif (value := _REFERENCES.get(word)) and (rest := value.match(label, found.end())):
             end = rest.end()
+            yield index
+
+
+def _code_places(label: str, words: tuple[str, ...], removed: set[int]) -> Iterator[int]:
+    """Places des mots pris dans un code, derrière le premier mot qui nomme quelqu'un."""
+    name = next((at for at, word in enumerate(words) if at not in removed and _is_name(word)), None)
+    if name is None:
+        return
+    places = [found.span() for found in _WORD.finditer(label)]
+    # Collé au nom lui-même, « LIDL1234 » en fait partie.
+    codes = [code.span() for code in _CODE.finditer(label, places[name][1])]
+    for index in range(name + 1, len(words)):
+        start, end = places[index]
+        if any(first <= start and end <= last for first, last in codes):
             yield index
 
 

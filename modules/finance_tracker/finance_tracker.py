@@ -11,7 +11,7 @@ import logging
 import threading
 import uuid
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -40,7 +40,12 @@ from modules.finance_tracker.use_cases.classify import classify, list_guessed, l
 from modules.finance_tracker.use_cases.column_contents import MONEY
 from modules.finance_tracker.use_cases.find_dues import find_silent_accounts, find_upcoming
 from modules.finance_tracker.use_cases.follow_bank import add_answer
-from modules.finance_tracker.use_cases.guess_shops import ShopGuide, guess_shops, left_to_accept
+from modules.finance_tracker.use_cases.guess_shops import (
+    ShopGuide,
+    guess_shops,
+    left_to_accept,
+    propose,
+)
 from modules.finance_tracker.use_cases.name_merchant import merchant_of, read_label
 from modules.finance_tracker.use_cases.read_statement import read_statement
 from modules.finance_tracker.use_cases.report_months import list_months, report_month, total_months
@@ -105,11 +110,17 @@ class _Book:
 
     @cached_property
     def categories(self) -> dict[str, Category]:
-        return self.certain | self._guesses
+        known = {key: idea for key, idea in self._ideas.items() if key not in self.proposed}
+        return self.certain | self._guesses | known
 
     @cached_property
     def guessed(self) -> dict[str, Category]:
         return left_to_accept(self.ledger, self._guesses)
+
+    @cached_property
+    def proposed(self) -> dict[str, Category]:
+        """Pas comptées : elles attendent un oui."""
+        return left_to_accept(self.ledger, self._ideas)
 
     @cached_property
     def certain(self) -> dict[str, Category]:
@@ -119,6 +130,10 @@ class _Book:
     @cached_property
     def _guesses(self) -> dict[str, Category]:
         return guess_shops(self.ledger, self.certain, self._guide) if self._guide else {}
+
+    @cached_property
+    def _ideas(self) -> dict[str, Category]:
+        return propose(self.ledger, self.certain | self._guesses, self._guide)
 
     @cached_property
     def merchants(self) -> dict[str, str]:
@@ -437,7 +452,9 @@ class FinanceTracker(QObject):
         """Marchands à classer, ceux qui pèsent le plus en premier."""
         currency, book = self.chosen_currency, self._shown
         return book.once(
-            lambda: list_unsorted(book.ledger, book.categories, currency), "unsorted", currency
+            lambda: list_unsorted(book.ledger, book.categories | book.proposed, currency),
+            "unsorted",
+            currency,
         )
 
     @property
@@ -446,6 +463,14 @@ class FinanceTracker(QObject):
         currency, book = self.chosen_currency, self._shown
         return book.once(
             lambda: list_guessed(book.ledger, book.guessed, currency), "guessed", currency
+        )
+
+    @property
+    def proposed(self) -> tuple[UnsortedMerchant, ...]:
+        """Marchands à classer dont Iris propose la catégorie, sans l'avoir comptée."""
+        currency, book = self.chosen_currency, self._shown
+        return book.once(
+            lambda: list_guessed(book.ledger, book.proposed, currency), "proposed", currency
         )
 
     @property
@@ -482,12 +507,19 @@ class FinanceTracker(QObject):
 
     def accept_guesses(self) -> bool:
         """Retient d'un coup tout ce qu'Iris a deviné dans la devise montrée."""
-        book, currency = self._shown, self.chosen_currency
+        return self._accept(self._shown.guessed)
+
+    def accept_proposals(self) -> bool:
+        """Retient d'un coup tout ce qu'Iris propose dans la devise montrée."""
+        return self._accept(self._shown.proposed)
+
+    def _accept(self, found: Mapping[str, Category]) -> bool:
+        currency = self.chosen_currency
         shown = {account.key for account in self.accounts if account.currency == currency}
         guesses = {
-            line.key: book.guessed[line.key]
-            for line in book.ledger.operations
-            if line.key in book.guessed and line.account in shown
+            line.key: found[line.key]
+            for line in self.ledger.operations
+            if line.key in found and line.account in shown
         }
         return self._change(lambda ledger: edit_ledger.accept_guesses(ledger, guesses))
 

@@ -44,6 +44,7 @@ class _When(Enum):
     OPENING = auto()
     OPENING_BY_CARD = auto()
     OPENING_BY_DEBIT = auto()
+    BY_DEBIT = auto()
     # Ces mots n'apprennent rien, mais ils en cachent un autre : « hôtel de ville ».
     NEVER = auto()
 
@@ -350,8 +351,8 @@ _SERVICES: Mapping[Category, str] = {
         croix rouge, unicef, restos du coeur, action contre la faim, medecins sans frontieres,
         medecins du monde, telethon, greenpeace, wwf, amnesty international, secours populaire,
         secours catholique, rotes kreuz, cruz roja, croce rossa, punane rist, red cross,
-        la poste, mondial relay, relais colis, chronopost, colissimo, poste italiane, postnl,
-        omniva, royal mail, usps, fedex
+        la poste, mondial relay, relais colis, colis prive, chronopost, colissimo, dhl, inpost,
+        poste italiane, postnl, bpost, omniva, royal mail, evri, usps, fedex
     """,
 }
 
@@ -432,6 +433,7 @@ _OPENING: Mapping[Category, str] = {
     Category.SUBSCRIPTIONS: "sfr",
     Category.HEALTH: "hopital, clinique, klinik, clinica, hospital",
     Category.EDUCATION: "universite, lycee, ecole",
+    Category.OTHER: "ups, dpd, gls",
     Category.TRANSPORT: "garage",
     Category.OUTINGS: """
         cinema, cinemas, cine, kino, theatre, theater, teatro, musee, museum, museo, concert,
@@ -454,6 +456,15 @@ _OPENING_BY_DEBIT: Mapping[Category, str] = {
     Category.SUBSCRIPTIONS: "free, orange",
     Category.HOUSING: "total, total energies, totalenergies, eni, repsol, alexela",
     Category.INSURANCE: "pacifica",
+    # Une aide versée en trop, que l'organisme reprend.
+    Category.OTHER: "caf, caisse d allocations familiales, france travail, pole emploi",
+}
+# Payer un club de sport tous les mois, c'est un abonnement. Par carte, ce peut être un magasin.
+_BY_DEBIT: Mapping[Category, str] = {
+    Category.SUBSCRIPTIONS: """
+        sport, sports, fitness, gym, crossfit, musculation, yoga, pilates, fitnessstudio, gimnasio,
+        palestra, sportschool, jousaal, spordiklubi
+    """,
 }
 
 _SHOPS: Mapping[Category, str] = {
@@ -660,7 +671,11 @@ _FLOORS: tuple[tuple[tuple[_When, Mapping[Category, str]], ...], ...] = (
         (_When.OPENING_BY_DEBIT, _OPENING_BY_DEBIT),
     ),
     ((_When.SPENT_ON_SITE, _SHOPS),),
-    ((_When.SPENT_ON_SITE, _OTHERWISE), (_When.OPENING, _NOT_HOTELS)),
+    (
+        (_When.SPENT_ON_SITE, _OTHERWISE),
+        (_When.OPENING, _NOT_HOTELS),
+        (_When.BY_DEBIT, _BY_DEBIT),
+    ),
     ((_When.NEVER, _HIDING),),
 )
 _RULES = Phrases(
@@ -754,5 +769,7 @@ def _counts(when: _When, means: frozenset[Means], amount: Decimal, is_opening: b
             return Means.CARD in means and is_on_site and is_opening
         case _When.OPENING_BY_DEBIT:
             return Means.DEBIT in means and is_opening
+        case _When.BY_DEBIT:
+            return Means.DEBIT in means
         case _When.NEVER:
             return False

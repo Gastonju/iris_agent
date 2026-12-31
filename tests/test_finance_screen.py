@@ -610,14 +610,16 @@ class TestSpending:
         pick(screen, "Catégorie de QUINCAILLERIE BONVIS", "Logement")
         assert REFUSED not in shown_text(screen)
 
-    def test_five_merchants_then_the_others_in_the_operations(self) -> None:
+    def test_five_merchants_then_the_others_on_demand(self) -> None:
         finance = two_months()
         finance.lines += [
             line(date(2026, 12, 9), f"MARCHAND {rank}", f"-{rank}.00") for rank in range(1, 7)
         ]
         screen = open_screen(finance)
         said = shown_text(screen)
-        assert "MARCHAND 3" in said and "MARCHAND 2" not in said and "et 2 de plus" in said
+        assert "MARCHAND 3" in said and "MARCHAND 2" not in said
+        _press(shown_button(screen, "Voir plus (2)"))
+        assert "MARCHAND 1" in shown_text(screen)
         _press(named(screen, QPushButton, "Tout voir : Opérations"))
         assert "8 opérations · Argent entré moins argent sorti : −171,00 €" in shown_text(screen)
         assert named(screen, QPushButton, "Catégorie").text().startswith("À classer")
@@ -642,6 +644,28 @@ class TestSpending:
         assert [asked[0] for asked in finance.asked] == ["choose_category", "accept_guesses"]
         said = shown_text(screen)
         assert "classé par Iris" not in said and "À classer\nTous mois confondus" in said
+
+    def test_what_iris_proposes_waits_for_one_click(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 12, 9), "ZORGLUBAR", "-21.00", idea="outings"),
+            line(date(2026, 12, 4), "DURAND PAUL", "-80.00", idea="transfers"),
+            line(date(2026, 12, 4), "MIRLITON", "-12.00", "shopping", is_guessed=True),
+        ]
+        screen = open_screen(finance)
+        said = shown_text(screen)
+        assert "2 propositions d'Iris" in said and "Rien n'est rangé avant ton accord" in said
+        # Ce dont Iris est sûr, ce qu'il propose, puis ce dont il ne sait rien.
+        assert said.index("classé par Iris") < said.index("propositions") < said.index("Tous mois")
+        assert "ZORGLUBAR" not in said[said.index("Tous mois") :]
+        idea = named(screen, QPushButton, "Catégorie de DURAND PAUL")
+        assert idea.text().startswith("Virements")
+        pick(screen, "Catégorie de ZORGLUBAR", "Études")
+        assert "1 proposition d'Iris" in shown_text(screen)
+        _press(named(screen, QPushButton, "Tout accepter : 1 proposition d'Iris"))
+        assert [asked[0] for asked in finance.asked] == ["choose_category", "accept_proposals"]
+        said = shown_text(screen)
+        assert "proposition" not in said and "1 commerce classé par Iris" in said
 
     def test_guesses_are_shown_a_few_at_a_time(self) -> None:
         finance = FakeFinance(

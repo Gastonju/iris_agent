@@ -58,6 +58,15 @@ def _category(label: str, amount: str, **changes: object) -> Category:
         ("CARTE 12/12/26 SUMUP *CHEZ LULU", "CARTE 19/12/26 CHEZ LULU", "chez lulu"),
         ("CARTE SQ *CHEZ LULU", "CARTE ZETTLE_*CHEZ LULU", "chez lulu"),
         ("PRLV PAYPAL EUROPE 4512", "PRLV SEPA PAYPAL EUROPE", "paypal europe"),
+        # Derrière un prélèvement, un code change à chaque fois.
+        (
+            "PRLV SEPA CLUB MIRLITON - Port-Vert 123456789012345 -5KxRt3ab",
+            "PRLV SEPA CLUB MIRLITON - Port-Vert MIR-05-20260512 -12KqZbTu",
+            "club mirliton port vert",
+        ),
+        ("PRLV SEPA LILI PRELEV123 --123456", "PRLV SEPA LILI PRELEV124", "lili"),
+        # Collé au nom, il en fait partie : le numéro d'un magasin.
+        ("PRLV LIDL1234", "PRLV SEPA LIDL 4321", "lidl"),
         ("VIR SEPA MARTIN PAUL REF : 2026-ABC-12", "VIR INST MARTIN PAUL", "martin paul"),
         (
             "Kartenzahlung REWE SAGT DANKE. 12345//BERLIN/DE 2026-12-12T12:34:56",
@@ -234,6 +243,8 @@ _SPENT: dict[Category, list[str]] = {
         "PRLV SEPA ORANGE",
         "PRLV SEPA SFR",
         "PRLV SEPA BASIC FIT FRANCE",
+        "PRLV SEPA MIRLITON SPORT PORT-VERT",
+        "PRLV CROSSFIT DU PORT",
         "Lastschrift 1&1 Telecom GmbH",
         "RECIBO MOVISTAR",
         "INCASSO ZIGGO SERVICES",
@@ -302,6 +313,10 @@ _SPENT: dict[Category, list[str]] = {
         "CARTE LA POSTE 123456",
         "CARTE SUMUP *SALON DE COIFFURE",
         "CARTE RELAY 1234 LYON",
+        "CARTE UPS 1234 LYON",
+        "CARTE DHL EXPRESS",
+        # Une aide que l'organisme reprend.
+        "PRLV SEPA CAF DU PORT",
         "Kartenzahlung Friseursalon Berlin",
         "TARJETA PELUQUERIA DEL PUERTO",
     ],

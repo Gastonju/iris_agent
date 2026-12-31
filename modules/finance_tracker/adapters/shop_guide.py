@@ -12,7 +12,7 @@ import lzma
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.use_cases.guess_shops import name_key, name_pieces
@@ -28,6 +28,19 @@ HEADER_BYTES = 4
 _TOWN_WORDS = 4
 # Sans la ville, il doit rester un vrai nom.
 _LEAST_LETTERS = 3
+# Certitude à partir de laquelle une idée du modèle est juste deux fois sur trois, là où le guide se
+# tait. Une catégorie absente n'est jamais proposée. Réglé par `measure_shop_guide.py --tune`.
+IDEA_FLOORS = {
+    Category.GROCERIES: 0.013,
+    Category.HEALTH: 0.08,
+    Category.OTHER: 0.54,
+    Category.OUTINGS: 0.711,
+    Category.SHOPPING: 0.719,
+    Category.TRANSPORT: 0.025,
+    Category.TRAVEL: 0.458,
+    Category.EDUCATION: 0.366,
+    Category.SUBSCRIPTIONS: 0.047,
+}
 
 
 @dataclass(frozen=True)
@@ -65,7 +78,20 @@ class ShopGuideFile:
             place = _find(self.shops, name_key(name))
             if place is not None:
                 return self.categories[int(self.ranks[place])]
-        return self._recognise(names[-1])
+        shares = self._shares(names[-1])
+        rank = int(shares.argmax())
+        return self.categories[rank] if shares[rank] >= self.floors[rank] else None
+
+    def idea_of(self, words: tuple[str, ...]) -> Category | None:
+        """Donne sa meilleure idée d'un commerce dont il doute, `None` si elle ne vaut rien.
+
+        Args:
+            words: Les mots de son nom, en minuscules et sans accent.
+        """
+        shares = self._shares(list(self._without_town(words))[-1])
+        named = zip(shares.tolist(), self.categories, strict=True)
+        share, idea = max((share, category) for share, category in named if category)
+        return idea if idea in IDEA_FLOORS and share >= IDEA_FLOORS[idea] else None
 
     def _without_town(self, words: tuple[str, ...]) -> Iterator[tuple[str, ...]]:
         """Le nom entier, puis sans la ville que la banque écrit derrière, s'il y en a une."""
@@ -77,16 +103,15 @@ class ShopGuideFile:
                 yield name
                 return
 
-    def _recognise(self, words: tuple[str, ...]) -> Category | None:
+    def _shares(self, words: tuple[str, ...]) -> NDArray[Any]:
+        """Ce que le modèle donne à chaque catégorie, 1 en tout."""
         import numpy
 
         size = self.weights.shape[1]
         pieces = sorted({piece % size for piece in name_pieces(words)})
         sums = self.weights[:, pieces].sum(axis=1) * self.scale / len(pieces) ** 0.5
         shares = 1 / (1 + numpy.exp(-(sums + self.biases)))
-        shares /= shares.sum()
-        rank = int(shares.argmax())
-        return self.categories[rank] if shares[rank] >= self.floors[rank] else None
+        return cast("NDArray[Any]", shares / shares.sum())
 
 
 def load_shop_guide(path: Path = GUIDE_FILE) -> ShopGuideFile | None:

@@ -575,12 +575,17 @@ class FinanceControls(ModuleControls, Protocol):
 
     @property
     def unsorted(self) -> Sequence[UnsortedMerchant]:
-        """Marchands à classer, ceux qui pèsent le plus en premier."""
+        """Marchands à classer dont Iris ne sait rien, ceux qui pèsent le plus en premier."""
         ...
 
     @property
     def guessed(self) -> Sequence[UnsortedMerchant]:
         """Marchands dont Iris a deviné la catégorie, ceux qui pèsent le plus en premier."""
+        ...
+
+    @property
+    def proposed(self) -> Sequence[UnsortedMerchant]:
+        """Marchands à classer dont Iris propose la catégorie, sans l'avoir comptée."""
         ...
 
     @property
@@ -613,6 +618,10 @@ class FinanceControls(ModuleControls, Protocol):
 
     def accept_guesses(self) -> bool:
         """Retient d'un coup tout ce qu'Iris a deviné dans la devise montrée."""
+        ...
+
+    def accept_proposals(self) -> bool:
+        """Retient d'un coup tout ce qu'Iris propose dans la devise montrée."""
         ...
 
     def remove_operation(self, key: str) -> bool:

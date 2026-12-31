@@ -67,6 +67,7 @@ class Line:
     account: str = "main"
     is_chosen: bool = False
     is_guessed: bool = False
+    idea: str = ""
 
 
 def line(
@@ -78,11 +79,12 @@ def line(
     merchant: str | None = None,
     account: str = "main",
     is_guessed: bool = False,
+    idea: str = "",
 ) -> Line:
     """Une opération. Son numéro et son marchand se déduisent du libellé, sauf s'ils sont donnés."""
     named, key = label if merchant is None else merchant, f"{day}-{label}-{amount}"
     exact = Decimal(amount)
-    return Line(key, day, label, exact, category, named, account, is_guessed=is_guessed)
+    return Line(key, day, label, exact, category, named, account, is_guessed=is_guessed, idea=idea)
 
 
 class FakeFinance(QObject):
@@ -200,11 +202,17 @@ class FakeFinance(QObject):
 
     @property
     def unsorted(self) -> Sequence[UnsortedMerchant]:
-        return self._merchants([line for line in self._shown() if line.category == "to_sort"])
+        return self._merchants(
+            [line for line in self._shown() if line.category == "to_sort" and not line.idea]
+        )
 
     @property
     def guessed(self) -> Sequence[UnsortedMerchant]:
         return self._merchants([shown for shown in self._shown() if shown.is_guessed])
+
+    @property
+    def proposed(self) -> Sequence[UnsortedMerchant]:
+        return self._merchants([shown for shown in self._shown() if shown.idea])
 
     def _merchants(self, asked: Sequence[Line]) -> Sequence[UnsortedMerchant]:
         merchants: dict[str, list[Line]] = defaultdict(list)
@@ -217,7 +225,7 @@ class FakeFinance(QObject):
                 len(lines),
                 sum((shown.amount for shown in lines), Decimal(0)),
                 self.chosen_currency,
-                lines[-1].category if lines[-1].is_guessed else "",
+                lines[-1].category if lines[-1].is_guessed else lines[-1].idea,
             )
             for lines in merchants.values()
         ]
@@ -273,7 +281,7 @@ class FakeFinance(QObject):
         def classify() -> None:
             alike = [key, *(self._alike(key, category) if for_all else ())]
             self.lines = [
-                replace(shown, category=category, is_chosen=True, is_guessed=False)
+                replace(shown, category=category, is_chosen=True, is_guessed=False, idea="")
                 if shown.key in alike
                 else shown
                 for shown in self.lines
@@ -289,6 +297,17 @@ class FakeFinance(QObject):
             ]
 
         return self._do(accept, "accept_guesses")
+
+    def accept_proposals(self) -> bool:
+        def accept() -> None:
+            self.lines = [
+                replace(shown, category=shown.idea, is_chosen=True, idea="")
+                if shown.idea
+                else shown
+                for shown in self.lines
+            ]
+
+        return self._do(accept, "accept_proposals")
 
     def remove_operation(self, key: str) -> bool:
         def remove() -> None:

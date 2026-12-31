@@ -802,7 +802,7 @@ par un numéro et un métier, d'après ces sources publiques. Hors de France, l'
 les noms portés par deux lieux au moins.
 
 **OpenStreetMap** ne fournit ni nom ni lieu au guide : sa licence s'étendrait à la base qui en serait
-tirée. Il sert à le mesurer et à régler ses 26 seuils (`scripts/measure_shop_guide.py`). Ces seuils et
+tirée. Il sert à le mesurer et à régler ses 35 seuils (`scripts/measure_shop_guide.py`). Ces seuils et
 les chiffres du README contiennent des informations d'[OpenStreetMap](https://www.openstreetmap.org/copyright),
 mises à disposition sous [licence ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 
