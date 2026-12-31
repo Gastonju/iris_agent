@@ -443,6 +443,7 @@ class FinanceTracker(QObject):
                     category=kind,
                     is_chosen=line.choice is not None or is_learned,
                     is_guessed=line.key in book.guessed,
+                    idea=book.proposed.get(line.key, ""),
                 )
             )
         return tuple(found)

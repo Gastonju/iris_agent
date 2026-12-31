@@ -10,7 +10,7 @@ import json
 import logging
 import lzma
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -66,6 +66,10 @@ class ShopGuideFile:
     scale: float
     biases: NDArray[Any]
     floors: tuple[float, ...]
+    # Les mêmes noms reviennent à chaque changement du livre.
+    _answers: dict[tuple[str, ...], NDArray[Any]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def category_of(self, words: tuple[str, ...]) -> Category | None:
         """Donne la catégorie d'un commerce, `None` dans le doute.
@@ -107,11 +111,14 @@ class ShopGuideFile:
         """Ce que le modèle donne à chaque catégorie, 1 en tout."""
         import numpy
 
+        if (known := self._answers.get(words)) is not None:
+            return known
         size = self.weights.shape[1]
         pieces = sorted({piece % size for piece in name_pieces(words)})
         sums = self.weights[:, pieces].sum(axis=1) * self.scale / len(pieces) ** 0.5
         shares = 1 / (1 + numpy.exp(-(sums + self.biases)))
-        return cast("NDArray[Any]", shares / shares.sum())
+        self._answers[words] = cast("NDArray[Any]", shares / shares.sum())
+        return self._answers[words]
 
 
 def load_shop_guide(path: Path = GUIDE_FILE) -> ShopGuideFile | None:

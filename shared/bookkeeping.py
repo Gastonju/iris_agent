@@ -26,6 +26,7 @@ class BankLine:
         category: Sa catégorie.
         is_chosen: Vrai si la personne a choisi cette catégorie, pour cette ligne ou ce marchand.
         is_guessed: Vrai si Iris l'a devinée d'après le nom du commerce, sans en être sûr.
+        idea: Pour une opération à classer, la catégorie qu'Iris propose, vide s'il n'en a pas.
     """
 
     key: str
@@ -37,6 +38,7 @@ class BankLine:
     category: str
     is_chosen: bool
     is_guessed: bool = False
+    idea: str = ""
 
 
 @dataclass(frozen=True)

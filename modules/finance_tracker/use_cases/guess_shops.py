@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import re
 import zlib
-from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache
 from typing import Protocol
@@ -30,8 +29,8 @@ _KEPT_LETTERS = 18
 _NOT_IN_A_SHOP = frozenset({Means.TRANSFER, Means.CHEQUE, Means.DEBIT})
 # Reçu ainsi, l'argent vient d'un achat rendu.
 _GIVEN_BACK = frozenset({Means.CARD, Means.REFUND})
-# « ZTL*CHEZ LULU » : celui qui encaisse, puis le commerce.
-_GO_BETWEEN = re.compile(r"[^\W_]{2}\s?\*\s?(?=[^\W\d_]{2})")
+# « ZTL*CHEZ LULU » : celui qui encaisse, puis le commerce. Derrière PayPal, c'est parfois un ami.
+_GO_BETWEEN = re.compile(r"(?<!payp)[^\W_]{2}\s?\*\s?(?=[^\W\d_]{2})", re.IGNORECASE)
 
 
 class ShopGuide(Protocol):
@@ -89,19 +88,21 @@ def propose(
         Les catégories proposées, par numéro d'opération, et rien pour les autres.
     """
     ask = lru_cache(maxsize=None)(guide.idea_of) if guide else None
-    paid: dict[str, set[bool]] = defaultdict(set)
-    for operation in ledger.operations:
-        if operation.amount < 0:
-            paid[merchant_of(operation.label)].add(_is_transfer(operation))
+    shops = {
+        merchant_of(operation.label)
+        for operation in ledger.operations
+        if operation.amount < 0 and not _is_transfer(operation)
+    }
     ideas: dict[str, Category] = {}
     for operation in _open_operations(ledger, categories):
         if not _is_transfer(operation):
             idea = _first_answer(ask, reversed(_shop_names(operation))) if ask else None
-        elif operation.amount < 0 or True in paid[merchant_of(operation.label)]:
+        elif operation.amount < 0:
             idea = Category.TRANSFERS
         else:
             # Reçu d'un magasin où l'on achète : un remboursement, pas un revenu.
-            idea = None if paid[merchant_of(operation.label)] else Category.INCOME
+            merchant = merchant_of(operation.label)
+            idea = None if merchant and merchant in shops else Category.INCOME
         if idea:
             ideas[operation.key] = idea
     return ideas
@@ -110,20 +111,22 @@ def propose(
 def left_to_accept(ledger: Ledger, guessed: Mapping[str, Category]) -> dict[str, Category]:
     """Retire ce que la personne a déjà accepté : la même catégorie, chez le même commerce.
 
+    Un virement se redemande toujours : le même nom peut être un ami, un loyer ou un employeur.
+
     Args:
         ledger: Le livre de la personne.
         guessed: Les catégories devinées ou proposées, par numéro d'opération.
     """
     accepted = {
-        (merchant, line.choice)
+        (merchant_of(line.label), line.choice)
         for line in ledger.operations
-        # Un libellé qui ne nomme personne ne ressemble à aucun autre.
-        if line.choice and (merchant := merchant_of(line.label))
+        if line.choice and not _is_transfer(line)
     }
     return {
         line.key: guessed[line.key]
         for line in ledger.operations
-        if line.key in guessed and (merchant_of(line.label), guessed[line.key]) not in accepted
+        if line.key in guessed
+        and (_is_transfer(line) or (merchant_of(line.label), guessed[line.key]) not in accepted)
     }
 
 

@@ -246,6 +246,11 @@ class OperationsPage(FinancePage):
         details = [
             *([line.account] if shown.has_account else ()),
             *([tr("Catégorie devinée par Iris")] if line.is_guessed else ()),
+            *(
+                [tr("Iris propose : {category}").format(category=category_name(line.idea))]
+                if line.idea
+                else ()
+            ),
         ]
         label = label_text(line.label)
         column.addWidget(make_entry(theme, label, " · ".join(details), amount, [category, remove]))

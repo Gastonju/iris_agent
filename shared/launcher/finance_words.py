@@ -39,7 +39,7 @@ CATEGORY_LABELS = {
     "taxes": "Impôts",
     "bank_fees": "Frais bancaires",
     "cash": "Retraits d'espèces",
-    "transfers": "Virements",
+    "transfers": "Virements à quelqu'un",
     "other": "Divers",
     INCOME: "Revenus",
     _INTERNAL: "Entre tes comptes",

@@ -248,6 +248,7 @@ class FakeFinance(QObject):
             category=shown.category,
             is_chosen=shown.is_chosen,
             is_guessed=shown.is_guessed,
+            idea=shown.idea,
         )
 
     def count_alike(self, key: str, category: str) -> int:

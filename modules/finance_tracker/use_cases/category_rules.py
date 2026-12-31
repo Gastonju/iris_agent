@@ -462,8 +462,8 @@ _OPENING_BY_DEBIT: Mapping[Category, str] = {
 # Payer un club de sport tous les mois, c'est un abonnement. Par carte, ce peut être un magasin.
 _BY_DEBIT: Mapping[Category, str] = {
     Category.SUBSCRIPTIONS: """
-        sport, sports, fitness, gym, crossfit, musculation, yoga, pilates, fitnessstudio, gimnasio,
-        palestra, sportschool, jousaal, spordiklubi
+        fitness, gym, crossfit, musculation, yoga, pilates, fitnessstudio, gimnasio, palestra,
+        sportschool, jousaal, spordiklubi
     """,
 }
 
@@ -770,6 +770,6 @@ def _counts(when: _When, means: frozenset[Means], amount: Decimal, is_opening: b
         case _When.OPENING_BY_DEBIT:
             return Means.DEBIT in means and is_opening
         case _When.BY_DEBIT:
-            return Means.DEBIT in means
+            return Means.DEBIT in means and Means.PURCHASE not in means
         case _When.NEVER:
             return False

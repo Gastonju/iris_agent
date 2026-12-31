@@ -113,7 +113,9 @@ def _by_merchant(
     for operation in operations:
         if operation.account in accounts:
             merchant = merchant_of(operation.label)
-            merchants[merchant, "" if merchant else operation.key].append(operation)
+            # Un achat et un virement du même nom peuvent être devinés différemment.
+            guess = guessed.get(operation.key, "")
+            merchants[merchant, guess if merchant else operation.key].append(operation)
     lines = [_unsorted(alike, currency, guessed) for alike in merchants.values()]
     return tuple(sorted(lines, key=lambda line: (-abs(line.amount), -line.count, line.key)))
 

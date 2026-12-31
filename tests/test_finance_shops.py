@@ -159,14 +159,23 @@ def test_the_shop_behind_a_go_between_is_guessed() -> None:
     assert guide.asked == ["abc zorglubar", "zorglubar", "abc mirliton", "quincampoix"]
 
 
+def test_a_friend_paid_by_paypal_is_not_a_shop() -> None:
+    guide = _Guide({"durand paul": _SHOPPING}, durand_paul=Category.HEALTH)
+    book = ledger(operation(TODAY, "CARTE 12/12/26 PayPal *DURAND PAUL", "-21", key="a"))
+    assert _guess(book, guide) == propose(book, classify(book), guide) == {}
+
+
 # ─── Ce qui se propose ────────────────────────────────────────────────────────
 
 
 def test_a_doubtful_shop_and_a_transfer_are_only_proposed() -> None:
-    guide = _Guide({"zorglubar": _OUTINGS, "mirliton": _SHOPPING, "durand": _SHOPPING})
+    # Pour une idée, le nom du commerce seul passe avant : l'autre mot la brouille.
+    ideas = {"zorglubar": _OUTINGS, "abc zorglubar": _SHOPPING, "mirliton": _SHOPPING}
+    guide = _Guide({**ideas, "durand paul": _SHOPPING})
     book = ledger(
         operation(TODAY, "CARTE 12/12/26 ABC*ZORGLUBAR CB*1234", "-21", key="shop"),
         operation(TODAY, "VIR INST DURAND PAUL", "-80", key="sent"),
+        # Compté comme reçu avant et après l'accord : jamais une dépense négative.
         operation(TODAY, "VIR SEPA DURAND PAUL", "30", key="returned"),
         operation(TODAY, "VIR SEPA ZORGLUB SARL", "1800", key="wages"),
         operation(TODAY, "VIR SEPA", "-15", key="to_nobody"),
@@ -181,7 +190,7 @@ def test_a_doubtful_shop_and_a_transfer_are_only_proposed() -> None:
     found = {
         "shop": _OUTINGS,
         "sent": Category.TRANSFERS,
-        "returned": Category.TRANSFERS,
+        "returned": Category.INCOME,
         "wages": Category.INCOME,
         "to_nobody": Category.TRANSFERS,
     }
@@ -197,13 +206,37 @@ def test_what_is_guessed_is_not_proposed_too() -> None:
     assert propose(book, classify(book) | _guess(book, guide), guide) == {}
 
 
-def test_a_transfer_to_nobody_accepted_once_says_nothing_of_the_next() -> None:
+@pytest.mark.parametrize("label", ["VIR SEPA", "VIR INST DURAND PAUL"])
+def test_a_transfer_accepted_once_says_nothing_of_the_next(label: str) -> None:
     book = ledger(
-        operation(TODAY, "VIR SEPA", "-15", key="old", choice=Category.TRANSFERS),
-        operation(TODAY, "VIR SEPA", "-900", key="new"),
+        operation(TODAY, label, "-15", key="old", choice=Category.TRANSFERS),
+        operation(TODAY, label, "-900", key="new"),
+        operation(TODAY, label, "1800", key="received"),
     )
     ideas = propose(book, classify(book), None)
-    assert left_to_accept(book, ideas) == ideas == {"new": Category.TRANSFERS}
+    assert ideas == {"new": Category.TRANSFERS, "received": Category.INCOME}
+    assert left_to_accept(book, ideas) == ideas
+
+
+def test_money_received_from_nobody_known_is_not_a_refund() -> None:
+    book = ledger(
+        operation(TODAY, "CHEQUE 1234567", "-9", key="cheque"),
+        operation(TODAY, "VIR SEPA", "1800", key="received"),
+    )
+    assert propose(book, classify(book), None) == {"received": Category.INCOME}
+
+
+def test_a_purchase_and_a_transfer_of_one_name_are_two_lines() -> None:
+    guide = _Guide({"chez mirlitou": _OUTINGS})
+    book = ledger(
+        operation(TODAY, "CARTE CHEZ MIRLITOU", "-20", key="shop"),
+        operation(TODAY, "VIR INST CHEZ MIRLITOU", "-90", key="sent"),
+    )
+    lines = list_guessed(book, propose(book, classify(book), guide), "EUR")
+    assert [(line.key, line.count, line.guess) for line in lines] == [
+        ("sent", 1, Category.TRANSFERS),
+        ("shop", 1, _OUTINGS),
+    ]
 
 
 # ─── Dans le module ───────────────────────────────────────────────────────────
@@ -280,11 +313,28 @@ def test_a_proposal_counts_only_once_accepted_then_for_the_next_ones(tmp_path: P
     assert finance.accept_proposals()
     assert categories() == {"a": "shopping", "b": "transfers", "c": "to_sort"}
     assert (finance.proposed, finance.unsorted_count) == ((), 1)
-    # Le mois suivant, ce oui vaut encore : rien n'est redemandé.
+    # Le mois suivant, le oui vaut encore pour le commerce, mais un virement se redemande.
     book = finance.ledger
-    again = operation(TODAY, "CARTE 14/12 MIRLITON", "-6", key="d")
-    finance = desk.open(replace(book, operations=(*book.operations, again)))
-    assert categories()["d"] == "shopping" and finance.proposed == ()
+    again = (
+        operation(TODAY, "CARTE 14/12 MIRLITON", "-6", key="d"),
+        operation(TODAY, "VIR INST DURAND PAUL", "-650", key="e"),
+    )
+    finance = desk.open(replace(book, operations=(*book.operations, *again)))
+    assert (categories()["d"], categories()["e"]) == ("shopping", "to_sort")
+    assert [merchant.key for merchant in finance.proposed] == ["e"]
+
+
+@pytest.mark.usefixtures("qt_app")
+def test_accepting_money_received_never_makes_spending_negative(tmp_path: Path) -> None:
+    finance = Desk(tmp_path).open(
+        ledger(
+            operation(TODAY, "VIR SEPA DURAND PAUL", "1800", key="wages"),
+            operation(TODAY, "VIR INST DURAND PAUL", "-35", key="gift"),
+        )
+    )
+    assert finance.accept_proposals()
+    report = finance.report(TODAY.replace(day=1))
+    assert (report.income, report.spent) == (1800, 35)
 
 
 @pytest.mark.usefixtures("qt_app")

@@ -65,6 +65,11 @@ def _category(label: str, amount: str, **changes: object) -> Category:
             "club mirliton port vert",
         ),
         ("PRLV SEPA LILI PRELEV123 --123456", "PRLV SEPA LILI PRELEV124", "lili"),
+        # Un nom suivi d'une date reste un nom, et ces deux-là restent différents.
+        ("PRLV SEPA CLUB JUDO2026", "PRLV SEPA CLUB JUDO2027", "club judo"),
+        ("PRLV SEPA CREDIT AUTO-20260512", "PRLV SEPA CREDIT AUTO", "credit auto"),
+        # Ailleurs qu'en prélèvement, un code peut être le nom.
+        ("CARTE CLUB 5KxRt3ab", "CARTE 12/12 CLUB 5KxRt3ab", "club kxrt"),
         # Collé au nom, il en fait partie : le numéro d'un magasin.
         ("PRLV LIDL1234", "PRLV SEPA LIDL 4321", "lidl"),
         ("VIR SEPA MARTIN PAUL REF : 2026-ABC-12", "VIR INST MARTIN PAUL", "martin paul"),
@@ -243,7 +248,7 @@ _SPENT: dict[Category, list[str]] = {
         "PRLV SEPA ORANGE",
         "PRLV SEPA SFR",
         "PRLV SEPA BASIC FIT FRANCE",
-        "PRLV SEPA MIRLITON SPORT PORT-VERT",
+        "PRLV SEPA MIRLITON FITNESS PORT-VERT",
         "PRLV CROSSFIT DU PORT",
         "Lastschrift 1&1 Telecom GmbH",
         "RECIBO MOVISTAR",

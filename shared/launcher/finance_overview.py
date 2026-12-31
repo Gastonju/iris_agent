@@ -8,8 +8,8 @@ from datetime import date
 from decimal import Decimal
 from functools import partial
 
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QLocale, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.bookkeeping import UnsortedMerchant
 from shared.i18n import month_and_year, tr, translator
@@ -110,6 +110,7 @@ class OverviewPage(FinancePage):
         self._month: date | None = None
         # Par carte, combien de marchands y sont montrés.
         self._merchants_shown: defaultdict[str, int] = defaultdict(lambda: _MERCHANTS_SHOWN)
+        self._has_just_accepted = False
         self.refresh()
 
     def _content(self) -> list[QWidget]:
@@ -328,7 +329,7 @@ class OverviewPage(FinancePage):
             len(merchants), "{n} commerce classé par Iris", "{n} commerces classés par Iris"
         )
         note = tr(
-            "D'après leur nom, sans rien envoyer. Iris se trompe environ une fois sur dix : "
+            "Tous mois confondus, et déjà comptés. Iris se trompe environ une fois sur dix : "
             "corrige ce qui est faux, puis accepte le reste d'un clic."
         )
         return self._to_accept("guessed", title, note, merchants, self._finance.accept_guesses)
@@ -338,8 +339,9 @@ class OverviewPage(FinancePage):
         merchants = self._finance.proposed
         title = counted(len(merchants), "{n} proposition d'Iris", "{n} propositions d'Iris")
         note = tr(
-            "Iris n'en est pas sûr : pour un commerce, il se trompe une fois sur trois. Rien n'est "
-            "rangé avant ton accord. Corrige ce qui est faux, puis accepte le reste d'un clic."
+            "Tous mois confondus. À vérifier : Iris se trompe sur un commerce sur trois, et ne "
+            "sait pas si un virement va vers un autre compte à toi. Corrige ce qui est faux, puis "
+            "accepte le reste d'un clic. En attendant, ces montants restent dans « À classer »."
         )
         return self._to_accept("proposed", title, note, merchants, self._finance.accept_proposals)
 
@@ -355,10 +357,21 @@ class OverviewPage(FinancePage):
         theme = self._theme
         button = make_button(tr("Tout accepter"), bg=theme.teal, fg=theme.white)
         button.setAccessibleName(f"{button.text()} : {title}")
-        button.clicked.connect(lambda: self._change(accept))
+        button.clicked.connect(lambda: self._accept(accept))
+        if self._has_just_accepted:
+            # La carte d'au-dessus vient de partir, et ce bouton arrive sous la souris : un
+            # double-clic dirait oui aux deux.
+            button.setEnabled(False)
+            wait = QApplication.doubleClickInterval()
+            QTimer.singleShot(wait, button, lambda: button.setEnabled(True))
         card, layout = make_chart_card(theme, title, note=note, action=button)
         self._add_merchants(layout, name, merchants)
         return card
+
+    def _accept(self, accept: Callable[[], bool]) -> None:
+        self._has_just_accepted = True
+        self._change(accept)
+        self._has_just_accepted = False
 
     def _add_merchants(
         self, layout: QVBoxLayout, name: str, merchants: Sequence[UnsortedMerchant]
