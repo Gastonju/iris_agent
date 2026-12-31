@@ -63,7 +63,11 @@ class Gain:
     is_worst_case: bool = False
 
 
-def measure_decline(prices: Mapping[date, float], jumps: Collection[PriceJump]) -> Decline | None:
+def measure_decline(
+    prices: Mapping[date, float],
+    jumps: Collection[PriceJump],
+    window: timedelta = _HIGH_WINDOW,
+) -> Decline | None:
     """Compare le dernier cours au plus haut récent.
 
     Le plus haut est celui de la médiane de trois jours qui se suivent : un seul prix aberrant ne
@@ -72,11 +76,12 @@ def measure_decline(prices: Mapping[date, float], jumps: Collection[PriceJump]) 
     Args:
         prices: Cours bruts, par jour.
         jumps: Sauts de prix du titre.
+        window: Durée où chercher le plus haut.
 
     Returns:
         La comparaison, `None` s'il y a trop peu de cours ou un saut inexpliqué.
     """
-    known = _comparable(prices, jumps, _HIGH_WINDOW)
+    known = _comparable(prices, jumps, window)
     if known is None or len(known) < _FEWEST_PRICES:
         return None
     middles = [

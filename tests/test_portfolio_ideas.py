@@ -494,6 +494,45 @@ class TestObstacles:
     ) -> None:
         assert _obstacles(candidate(history=quarters(now, year_ago))) == set()
 
+    def test_a_purchase_made_during_the_quarter_of_a_year_ago_counts(self) -> None:
+        """Comme Sterling en 2026 : les ventes d'il y a un an n'avaient qu'un mois de ce rachat."""
+        bought = {"goodwill": 101 * _M}
+        history = quarters(bought, bought, just_before={"goodwill": 50 * _M})
+        assert _obstacles(candidate(history=history)) == {Obstacle.BOUGHT_GROWTH}
+        at_the_limit = quarters(bought, bought, just_before={"goodwill": 51 * _M})
+        assert _obstacles(candidate(history=at_the_limit)) == set()
+
+    @pytest.mark.parametrize("opening", [{"goodwill": None, "assets": None}, None])
+    def test_an_unknown_opening_proves_no_purchase(
+        self, opening: Mapping[str, float | None] | None
+    ) -> None:
+        """Comme Progyny en 2020 : arrivée en bourse depuis, elle n'avait rien racheté."""
+        steady = {"goodwill": 101 * _M}
+        history = quarters(steady, steady, just_before=opening)
+        if opening is None:
+            before = replace(history.quarters[4], opening=None)
+            history = replace(
+                history, quarters=(*history.quarters[:4], before, *history.quarters[5:])
+            )
+        assert _obstacles(candidate(history=history)) == set()
+
+    def test_a_doubtful_opening_proves_no_purchase(self) -> None:
+        steady = {"goodwill": 101 * _M}
+        history = quarters(steady, steady, just_before={"goodwill": None})
+        assert _obstacles(candidate(history=history)) == {Obstacle.BOUGHT_GROWTH}
+        before = history.quarters[4]
+        assert before.opening is not None
+        opening = replace(before.opening, rejected={Figure.GOODWILL: Rejection.SELF_CONTRADICTED})
+        doubtful = (*history.quarters[:4], replace(before, opening=opening), *history.quarters[5:])
+        assert _obstacles(candidate(history=replace(history, quarters=doubtful))) == set()
+
+    def test_a_loss_of_value_does_not_hide_a_later_purchase(self) -> None:
+        """Il y a un an, 60 M$ d'anciens rachats ont été effacés, puis un nouveau est venu."""
+        history = quarters(
+            {"goodwill": 101 * _M}, {"goodwill": 40 * _M}, just_before={"goodwill": 100 * _M}
+        )
+        assert _obstacles(candidate(history=history)) == {Obstacle.BOUGHT_GROWTH}
+
     def test_doubtful_goodwill_is_not_zero(self) -> None:
         history = quarters({"goodwill": None})
         rejected = {Figure.GOODWILL: Rejection.SELF_CONTRADICTED}

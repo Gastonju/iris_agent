@@ -408,7 +408,7 @@ class TestIdeaCard:
     def test_the_bad_result_on_the_past_is_said_before_any_idea(self, make: Make) -> None:
         page = _page(make())
         said = shown_text(page)
-        found = "36 / 106\nsociétés ont fait mieux, un an après, qu'un fonds"
+        found = "35 / 104\nsociétés ont fait mieux, un an après, qu'un fonds"
         limit = "Ce sont des sociétés à étudier, pas de bonnes affaires."
         assert said.index(found) < said.index(limit) < said.index("Company Inc.")
         assert ideas_page.PAST_WARNING in told_text(page)
@@ -419,7 +419,7 @@ class TestIdeaCard:
         assert f"Sur les {ideas_page._PAST_FOUND} sociétés" in warning
         assert f"{ideas_page._PAST_AHEAD} seulement ont fait mieux" in warning
         (lead, margin), (half, lost) = ideas_page.PAST_FIGURES
-        assert lead == "−15 points" and "15 points de moins" in warning
+        assert lead == "−16 points" and "16 points de moins" in warning
         assert "de 5 à 26" in margin and "de 5 à 26" in warning
         assert half == "1 sur 5" and f"une sur cinq {lost}" in warning
 
@@ -1026,7 +1026,7 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
         "4 companies, but the equivalent of 1.2 bets: they rise and fall together.",
         "Is it selling?\n+60%\nin sales over a year",
         "Its forecast\n+30 to +35%\n1.20bn USD in the quarter ended 30 September 2026",
-        "36 / 106\ncompanies did better, a year later, than a fund",
+        "35 / 104\ncompanies did better, a year later, than a fund",
         "Iris is not a financial adviser.",
         "Based on its accounts of 5 November 2026",
     ):

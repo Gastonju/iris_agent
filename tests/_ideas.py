@@ -129,12 +129,14 @@ def quarters(
     now: Mapping[str, float | None] | None = None,
     year_ago: Mapping[str, float | None] | None = None,
     sales: Sequence[float] = _SALES,
+    just_before: Mapping[str, float | None] | None = None,
 ) -> StatementHistory:
-    """Comptes sans défaut, avec des chiffres changés ce trimestre ou un an plus tôt."""
+    """Comptes sans défaut, avec des chiffres changés ce trimestre, un an plus tôt, ou juste avant
+    celui d'il y a un an."""
     rows: list[dict[str, float]] = []
     for rank, amount in enumerate(sales):
         revenue = amount * _MILLION
-        changes = {0: now, 4: year_ago}.get(rank) or {}
+        changes = {0: now, 4: year_ago, 5: just_before}.get(rank) or {}
         figures = {**_STEADY, "revenue": revenue, "operating_profit": revenue * 0.2, **changes}
         rows.append({name: value for name, value in figures.items() if value is not None})
     return prepare_history(None, filed_quarters(*rows), TODAY)

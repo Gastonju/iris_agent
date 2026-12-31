@@ -28,10 +28,10 @@ class Result:
         count: Achats comptés, un seul par société et par an.
         gain: Gain moyen.
         median: Gain du milieu : la moitié ont fait pire.
-        lead: Avance moyenne sur le fonds, aux mêmes dates.
+        lead: Avance moyenne sur le repère, un fonds ou le hasard, aux mêmes dates.
         low: Bas de la marge d'erreur de cette avance, neuf chances sur dix.
         high: Haut de cette marge.
-        ahead: Part des achats qui ont battu le fonds.
+        ahead: Part des achats qui ont battu ce repère.
         halved: Part de ceux qui ont perdu au moins la moitié.
         vanished: Part de ceux dont l'action a disparu avant un an.
         by_year: Avance moyenne et nombre d'achats, par année d'achat.
@@ -68,7 +68,7 @@ def once_a_year(moments: Iterable[Moment]) -> list[Moment]:
 def judge(
     moments: Iterable[Moment], fund: Mapping[date, float], keep: Callable[[Moment], bool]
 ) -> Result | None:
-    """Mesure un groupe de sociétés.
+    """Mesure un groupe de sociétés face à un fonds.
 
     Args:
         moments: Tous les moments rejoués.
@@ -78,17 +78,46 @@ def judge(
     Returns:
         Son résultat, `None` si aucun achat ne se compare au fonds.
     """
+    return measure(once_a_year(filter(keep, moments)), against_fund(fund))
+
+
+def against_fund(fund: Mapping[date, float]) -> Callable[[Moment], float | None]:
+    """Repère d'un achat : ce que le fonds a fait entre les deux mêmes jours.
+
+    Args:
+        fund: Cours du fonds, par jour.
+    """
+
+    def expected(moment: Moment) -> float | None:
+        world = measure_gain(fund, (), moment.bought, moment.sold)
+        return world.value if world else None
+
+    return expected
+
+
+def measure(
+    purchases: Iterable[Moment], expected: Callable[[Moment], float | None]
+) -> Result | None:
+    """Mesure des achats face à un repère.
+
+    Args:
+        purchases: Achats, déjà réduits à un par société et par an.
+        expected: Ce que le repère a fait pendant un achat, `None` s'il est inconnu.
+
+    Returns:
+        Leur résultat, `None` si aucun ne se compare au repère.
+    """
     gains, leads = [], []
     by_year: dict[int, list[float]] = defaultdict(list)
     halved = vanished = 0
-    for moment in once_a_year(filter(keep, moments)):
-        world = measure_gain(fund, (), moment.bought, moment.sold)
-        if world is None:
+    for moment in purchases:
+        usual = expected(moment)
+        if usual is None:
             continue
         gain = moment.gain - COSTS
         gains.append(gain)
-        leads.append(gain - world.value)
-        by_year[moment.day.year].append(gain - world.value)
+        leads.append(gain - usual)
+        by_year[moment.day.year].append(gain - usual)
         halved += gain <= -0.5
         vanished += moment.vanished
     if not gains:

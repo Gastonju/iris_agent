@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 
 from modules.portfolio.entities.idea import Obstacle
+from scripts.check_ideas.declarations import Declared
+from scripts.check_ideas.hypotheses import Signal
 from scripts.check_ideas.past_prices import PastPrices, read_past_prices, unpack
 from scripts.check_ideas.replay import Filer, Moment, as_known, keep_needed, read_filers, replay
 from scripts.check_ideas.verdict import COSTS, judge, once_a_year
@@ -130,13 +132,34 @@ class TestReplay:
                     if row["end"] <= "2019-06-30"
                 ]
         expected = _replayed(page, _prices())[0]
-        found = _replayed(ruined, _prices(after=1.0))[0]
+        crashed = {day: price if day <= _DAY else 1.0 for day, price in _prices().items()}
+        found = _replayed(ruined, crashed)[0]
+        assert expected.signals and found.signals == expected.signals
+        assert found.signals[Signal.NEAR_HIGH] == pytest.approx(0.6)
         assert (found.is_idea, found.growth, found.bought) == (
             True,
             expected.growth,
             expected.bought,
         )
         assert found.gain < expected.gain
+
+    @pytest.mark.parametrize(("sic", "is_compared"), [("3570", True), ("6798", False)])
+    def test_real_estate_is_not_compared(self, sic: str, is_compared: bool) -> None:
+        filer = replace(_FILER, sic=sic)
+        (moment,) = replay(filer, keep_needed(_page()), _prices(), [_DAY], True)
+        assert (moment.signals is not None) is is_compared
+
+    def test_what_was_declared_reaches_the_signals(self) -> None:
+        prices = _prices()
+        # Un mercredi : du lundi 12, à 88, au jeudi 15, à 85.
+        declared = Declared((date(2019, 8, 14),), (date(2019, 9, 18),))
+        market = {day: 100.0 for day in prices}
+        (moment,) = _replayed(_page(), prices, days=[_DAY], declared=declared, market=market)
+        assert moment.signals is not None
+        assert moment.signals[Signal.INSIDER_PURCHASE] == 1.0
+        assert moment.signals[Signal.RESULTS_REACTION] == pytest.approx(85 / 88 - 1)
+        (without,) = _replayed(_page(), prices, days=[_DAY])
+        assert without.signals is not None and Signal.INSIDER_PURCHASE not in without.signals
 
     def test_the_accounts_of_a_day_are_those_published_by_then(self) -> None:
         known = as_known(keep_needed(_page()), date(2017, 8, 3))
@@ -243,6 +266,22 @@ class TestPrices:
         assert found[date(2019, 1, 2)] == 11.0 and found[date(2019, 1, 3)] == 12.0
         assert 9.0 not in found.values()
 
+    def test_every_session_is_known_even_when_a_share_has_no_price(self, past: PastPrices) -> None:
+        assert date(2019, 1, 3) in past.sessions and date(2019, 1, 4) in past.sessions
+        assert date(2019, 1, 5) not in past.sessions
+        assert list(past.sessions) == sorted(past.sessions)
+
+    def test_a_session_between_two_settlements_counts(self, tmp_path: Path) -> None:
+        """Columbus Day : la bourse est ouverte, les banques non."""
+        path = _price_file(
+            tmp_path,
+            "201910a",
+            "20191011|111111111|GROW|5|GROWING INC;COM|10.00",
+            "20191015|111111111|GROW|5|GROWING INC;COM|11.00",
+        )
+        sessions = (date(2019, 10, 11), date(2019, 10, 14), date(2019, 10, 15))
+        assert read_past_prices([path], workers=1).sessions == sessions
+
     def test_a_code_alone_does_not_make_the_company(self, past: PastPrices) -> None:
         assert _of_company(past, "GROW", "OTHER CORP") == {}
         assert _of_company(past, "NONE", "GROWING INC") == {}
@@ -262,6 +301,33 @@ class TestPrices:
         )
         found = _of_company(read_past_prices([path], workers=1), "GROW", "GROWING INC")
         assert sorted(found.values()) == [11.0, 25.0]
+
+    @pytest.mark.parametrize(
+        ("prices", "expected"),
+        [
+            # Une ligne de remplissage, seule, répétée, ou au bord de la série.
+            ((77.0, 0.01, 70.0), [77.0, 70.0]),
+            ((47.0, 1.0, 48.0), [47.0, 48.0]),
+            ((14.0, 0.01, 0.01, 12.0), [14.0, 12.0]),
+            ((0.01, 1.24, 1.32), [1.24, 1.32]),
+            ((257.0, 261.0, 0.01), [257.0, 261.0]),
+            # Une vraie faillite, un vrai dollar, et un autre prix isolé : gardés.
+            ((0.09, 0.05, 0.01, 0.01), [0.09, 0.05, 0.01, 0.01]),
+            ((9.0, 1.0, 1.1), [9.0, 1.0, 1.1]),
+            ((50.0, 2.0, 50.0), [50.0, 2.0, 50.0]),
+        ],
+    )
+    def test_a_price_the_sec_did_not_know_is_not_a_price(
+        self, tmp_path: Path, prices: tuple[float, ...], expected: list[float]
+    ) -> None:
+        # Le fichier donne le prix de la veille : la première ligne n'a pas de veille connue.
+        rows = [
+            f"{date(2019, 1, 2) + timedelta(n):%Y%m%d}|111111111|GROW|5|GROWING INC;COM|{price}"
+            for n, price in enumerate((5.0, *prices))
+        ]
+        path = _price_file(tmp_path, "201901a", *rows)
+        found = _of_company(read_past_prices([path], workers=1), "GROW", "GROWING INC")
+        assert list(found.values()) == expected
 
     def test_two_kinds_of_shares_are_never_mixed(self, tmp_path: Path) -> None:
         days = [date(2019, 1, 2) + timedelta(n) for n in range(60)]
