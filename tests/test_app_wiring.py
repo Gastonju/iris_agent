@@ -39,14 +39,16 @@ from modules.article_reader.notebook import Notebook as ReadingNotebook
 from modules.article_reader.reading import ReadingMode
 from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
 from modules.autonomous_actions.autonomous_actions import AutonomousActions
+from modules.autonomous_actions.contact_accounts import ContactAccounts
+from modules.autonomous_actions.hands_free import HandsFree
 from modules.autonomous_actions.voice_request import VoiceRequest
+from modules.autonomous_actions.wake_word import WakeWord
 from modules.email_coach.email_coach import EmailCoach
 from modules.finance_tracker.adapters.ledger_file import LedgerFile
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
-from modules.planner.diary import PlannerDiary
 from modules.planner.planner_db import PlannerDb
 from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
@@ -66,6 +68,7 @@ from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher import home_window, onboarding_wizard
 from shared.launcher.actions_ask_page import ACTIONS_AI_TITLE
 from shared.launcher.actions_screen import ActionsScreen
+from shared.launcher.actions_settings_page import HANDS_FREE_MICROPHONE
 from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.home_window import (
@@ -139,7 +142,7 @@ class _NothingOutside:
 def desktop(monkeypatch: pytest.MonkeyPatch) -> FakeDesktop:
     """Note ce qu'Autonomous Actions ouvrirait."""
     fake = FakeDesktop()
-    monkeypatch.setattr(main, "QtDesktop", lambda: fake)
+    monkeypatch.setattr(main, "QtDesktop", lambda _start_call: fake)
     return fake
 
 
@@ -156,6 +159,7 @@ def launch(
     vault = FakeVault()
     portfolios: list[Portfolio] = []
     actions: list[AutonomousActions] = []
+    hands_free: list[HandsFree] = []
     build_actions = main.build_actions
     memory = SqliteConsentRepository(tmp_path / "iris_memory.db")
     monkeypatch.setattr(main, "SqliteConsentRepository", lambda: memory)
@@ -226,9 +230,11 @@ def launch(
         )
         return portfolios[-1]
 
-    def _build_actions(settings: SettingsStore, diary: PlannerDiary, ear: Ear) -> AutonomousActions:
-        actions.append(build_actions(settings, diary, ear))
-        return actions[-1]
+    def _build_actions(*parts: Any) -> tuple[AutonomousActions, HandsFree]:
+        built = build_actions(*parts)
+        actions.append(built[0])
+        hands_free.append(built[1])
+        return built
 
     def _build_finance(settings: SettingsStore) -> FinanceTracker:
         file = LedgerFile(tmp_path / "finance", vault)
@@ -258,7 +264,7 @@ def launch(
         qt_app.aboutToQuit.disconnect(iris.guard.stop)
         iris.guard.stop()
         server.close()
-    for module in (*coaches, *readers, *portfolios, *actions, *finances):
+    for module in (*coaches, *readers, *portfolios, *actions, *hands_free, *finances):
         qt_app.aboutToQuit.disconnect(module.stop)
         module.stop()
 
@@ -978,6 +984,56 @@ def test_closing_iris_closes_the_microphone(
     launch()
     qt_app.aboutToQuit.emit()
     assert closed == [True]
+
+
+def test_hi_iris_stays_silent_until_it_is_turned_on(
+    launch: _Launch, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Micro fermé au premier lancement, ouvert au suivant si la personne l'a demandé."""
+    calls = list[str]()
+    monkeypatch.setattr(WakeWord, "start", lambda _self: calls.append("start"))
+    monkeypatch.setattr(WakeWord, "stop", lambda _self: calls.append("stop"))
+    _iris, window = launch()
+    assert calls == []
+    listening = window._actions.hands_free
+    assert listening is not None and not listening.is_on
+    listening.set_on(True)
+    assert calls == ["start"]
+    launch()
+    assert calls == ["start", "start"]
+    # « Consentements » montre ce micro, et le ferme.
+    window._navigate(SCREEN_CONSENTS)
+    shown = "\n".join(label.text() for label in window.findChildren(QLabel))
+    assert HANDS_FREE_MICROPHONE in shown
+    window._on_hands_free_toggled(listening, False)
+    assert not listening.is_on
+    listening.set_on(True)
+    # Fermer Iris ferme le micro.
+    qt_app.aboutToQuit.emit()
+    assert calls[-1] == "stop"
+
+
+def test_contacts_of_an_account_are_the_ones_iris_calls(
+    launch: _Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un seul carnet : ce que le compte y range, « Hi Iris » et la fenêtre le voient aussitôt."""
+    started = list[bool]()
+    monkeypatch.setattr(ContactAccounts, "start", lambda _self: started.append(True))
+    _iris, window = launch()
+    actions = _actions(window)
+    assert started == [True] and isinstance(actions.accounts, ContactAccounts)
+    seen = list[bool]()
+    actions.changed.connect(lambda: seen.append(True))
+    accounts = actions.accounts
+    martial = Contact("Martial Dupont", "+33612345678", source="google")
+    assert accounts._keeper.keep_account_contacts("google", (martial,))
+    accounts.changed.emit()
+    assert seen and actions.contacts == (martial,)
+    assert actions.call(martial)
+    # Module éteint : le compte n'est plus relu au lancement.
+    actions.set_enabled(False)
+    launch()
+    assert started == [True]
 
 
 def test_a_tax_to_pay_is_announced_on_the_home_page_without_its_amount(
