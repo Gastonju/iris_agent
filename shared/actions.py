@@ -292,6 +292,8 @@ class Contact:
     name: str = field(repr=False)
     phone: str = field(default="", repr=False)
     email: str = field(default="", repr=False)
+    # Compte d'où il vient, comme « google » ou « icloud ». Vide : la personne l'a écrit elle-même.
+    source: str = ""
 
 
 @dataclass(frozen=True)
