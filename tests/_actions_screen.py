@@ -27,7 +27,7 @@ from shared.actions import (
 )
 from shared.ask_ai import AiProblem
 from shared.clean_text import several_lines
-from shared.launcher.actions_controls import VoiceState
+from shared.launcher.actions_controls import VoiceState, WakeState
 from shared.module_status import ModuleStatus
 
 NOW = datetime(2026, 12, 29, 18, 0)
@@ -84,6 +84,25 @@ class FakeVoice(QObject):
         self.changed.emit()
 
 
+class FakeHandsFree(QObject):
+    """L'écoute de « Hi Iris », sans micro."""
+
+    changed = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.is_on, self.state = False, WakeState.OFF
+
+    def set_on(self, on: bool) -> None:
+        self.is_on = on
+        self.go(WakeState.LISTENING if on else WakeState.OFF)
+
+    def go(self, state: WakeState) -> None:
+        """Change d'état, comme le ferait le module."""
+        self.state = state
+        self.changed.emit()
+
+
 class FakeActions(QObject):
     """Un module en mémoire, qui suit les règles du contrat sans rien ouvrir ni envoyer."""
 
@@ -93,6 +112,7 @@ class FakeActions(QObject):
         super().__init__()
         self._ids = count(1)
         self.voice = voice
+        self.hands_free: FakeHandsFree | None = None
         self.status, self.ai_consent_granted = ModuleStatus.RUNNING, True
         self.request, self.is_thinking = "", False
         self.problem: AiProblem | None = None

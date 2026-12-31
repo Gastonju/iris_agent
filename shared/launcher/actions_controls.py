@@ -27,6 +27,43 @@ class VoiceState(StrEnum):
     FAILED = "failed"
 
 
+class WakeState(StrEnum):
+    """Où en est l'écoute de « Hi Iris »."""
+
+    OFF = "off"
+    # L'oreille d'Iris n'est pas encore téléchargée.
+    NO_EAR = "no_ear"
+    # L'oreille se charge : quelques secondes.
+    STARTING = "starting"
+    LISTENING = "listening"
+    # Iris réessaie toute seule.
+    NO_MICROPHONE = "no_microphone"
+    FAILED = "failed"
+
+
+class HandsFreeControls(Protocol):
+    """« Hi Iris, appelle Martial », sans un clic. Le micro reste ouvert, rien n'est gardé."""
+
+    @property
+    def changed(self) -> Any:
+        """Signal Qt : l'écoute ou son réglage a changé."""
+        ...
+
+    @property
+    def is_on(self) -> bool:
+        """La personne l'a allumée. Non par défaut."""
+        ...
+
+    @property
+    def state(self) -> WakeState:
+        """Où en est l'écoute."""
+        ...
+
+    def set_on(self, on: bool) -> None:
+        """Allume ou éteint l'écoute, et s'en souvient."""
+        ...
+
+
 class VoiceControls(Protocol):
     """Parler à Iris au lieu d'écrire. Tout reste sur l'ordinateur, rien n'est enregistré."""
 
@@ -105,6 +142,11 @@ class ActionsControls(AiModuleControls, Protocol):
     @property
     def voice(self) -> VoiceControls | None:
         """Demande à la voix, `None` si elle n'existe pas ici."""
+        ...
+
+    @property
+    def hands_free(self) -> HandsFreeControls | None:
+        """« Hi Iris, appelle… », `None` si cette écoute n'existe pas ici."""
         ...
 
     # Demander

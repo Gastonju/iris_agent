@@ -113,6 +113,7 @@ from tests._actions_screen import (
     TABLE,
     THOMAS,
     FakeActions,
+    FakeHandsFree,
     FakeVoice,
 )
 from tests._portfolio import shown_button, shown_text
@@ -1121,8 +1122,8 @@ def test_a_missing_field_stops_being_shown_once_filled(show: Show) -> None:
         (
             _TO_CALL,
             "Confirmer et appeler",
-            "Passe ce numéro à l'appli d'appels de ton PC, comme « Mobile connecté » sous Windows. "
-            "C'est toi qui parles.",
+            "Appelle avec ton téléphone, par l'appli d'appels de ton PC, comme « Mobile connecté » "
+            "sous Windows. C'est toi qui parles.",
         ),
         (_COPY, "Confirmer et copier le texte", "Copie le message. Tu le colles où tu veux."),
     ],
@@ -1335,7 +1336,7 @@ def test_the_second_press_of_a_double_click_is_ignored(show: Show) -> None:
         (_BOOK_BY_EMAIL, "La demande est prête dans ton appli de mail.", "C'est réservé"),
         (MESSAGE, "Le message est prêt dans WhatsApp.", "C'est envoyé"),
         (_EMAIL, "Le message est prêt dans ton appli de mail.", "C'est envoyé"),
-        (_TO_CALL, "Ton appli d'appels s'ouvre avec ce numéro.", "C'est fait"),
+        (_TO_CALL, "Ton appli d'appels s'ouvre et l'appel part.", "C'est fait"),
     ],
 )
 def test_an_opened_action_waits_for_the_person(
@@ -3338,6 +3339,7 @@ def test_every_text_exists_in_english() -> None:
         actions_form.WRONG_NOTES,
         actions_step_card.OPENED_TEXTS,
         actions_voice_zone.VOICE_TEXTS,
+        actions_settings_page.WAKE_TEXTS,
     ):
         texts |= set(names.values())
     texts |= {actions_form.TO_FILL, actions_form.WHICH_ONE, actions_form.MORE_PEOPLE}
@@ -3359,7 +3361,7 @@ def test_every_text_exists_in_english() -> None:
                 if isinstance(argument, ast.Constant):
                     texts.add(argument.value)
     assert len(texts) > 120
-    assert texts - set(_EN_TRANSLATIONS) == set()
+    assert texts - {""} - set(_EN_TRANSLATIONS) == set()
 
 
 def test_no_french_is_left_in_english(show: Show) -> None:
@@ -3485,3 +3487,30 @@ def test_the_ai_corrects_the_card_that_is_shown(show: Show, tmp_path: Path) -> N
     assert "21:00" in shown_text(card)
     _click(card, "Confirmer et ouvrir Google Maps")
     assert len(bench.desktop.opened) == 1 and "C'est réservé" in _button_texts(card)
+
+
+def test_the_person_turns_hi_iris_on(show: Show) -> None:
+    """Éteint au départ : le micro resterait ouvert. L'écran dit toujours où en est l'écoute."""
+    actions = FakeActions()
+    actions.hands_free = listening = FakeHandsFree()
+    screen = show(actions, "Réglages")
+    title = actions_settings_page.HANDS_FREE_TITLE
+
+    def switch() -> ToggleSwitch:
+        found = [one for one in screen.findChildren(ToggleSwitch) if one.accessibleName() == title]
+        # Le dernier : la page reconstruite n'a pas encore effacé l'ancien.
+        return found[-1]
+
+    assert not switch().isChecked()
+    assert "Le micro reste ouvert tant que c'est allumé." in shown_text(screen)
+    QTest.mouseClick(switch(), _LEFT)
+    assert listening.is_on
+    assert "Iris t'écoute." in shown_text(screen)
+    for state, text in actions_settings_page.WAKE_TEXTS.items():
+        listening.go(state)
+        assert text in shown_text(screen)
+
+
+def test_without_hi_iris_nothing_is_offered(show: Show) -> None:
+    screen = show(FakeActions(), "Réglages")
+    assert actions_settings_page.HANDS_FREE_TITLE not in shown_text(screen)

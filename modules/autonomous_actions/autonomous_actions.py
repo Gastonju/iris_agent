@@ -1,7 +1,8 @@
 """Module Autonomous Actions : une demande devient des fiches, et chacune attend un clic.
 
-Iris prépare, la personne finit : il ne paie, n'appelle et n'envoie jamais lui-même. L'IA ne fait
-que remplir des fiches. Seul `confirm`, avec la fiche exacte que la personne a vue, agit.
+Iris prépare, la personne finit : il ne paie et n'envoie jamais lui-même. L'IA ne fait que remplir
+des fiches. Seul `confirm`, avec la fiche exacte que la personne a vue, agit. Une exception, voulue
+par Gaston (2026-12-31) : `call`, quand la personne dit « Hi Iris, appelle… » (`hands_free.py`).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from modules.autonomous_actions.use_cases.carry_out import (
     past_of,
     show,
 )
+from modules.autonomous_actions.use_cases.links import call_link
 from modules.autonomous_actions.use_cases.ports import (
     Desktop,
     Diary,
@@ -60,7 +62,7 @@ from shared.clean_text import clean_line, several_lines
 from shared.i18n import tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
-from shared.launcher.actions_controls import VoiceControls, VoiceState
+from shared.launcher.actions_controls import HandsFreeControls, VoiceControls, VoiceState
 from shared.module_status import ModuleStatus
 from shared.phone_number import tidy_phone
 
@@ -121,6 +123,8 @@ class AutonomousActions(QObject):
         self._desktop, self._diary = desktop, diary
         self._create_interpreter = create_interpreter
         self._settings, self._voice = settings, voice
+        # Posée par `main.py` : elle a besoin du module, déjà construit.
+        self.hands_free: HandsFreeControls | None = None
         self._country = country if country is not None else _system_country()
         self._now = now
         self._enabled = settings is None or settings.get(_ENABLED_SETTING) is not False
@@ -461,6 +465,26 @@ class AutonomousActions(QObject):
         else:
             name = self._notebook.booking_name
             self._settle(carry_out(step, name, self._desktop, self._diary))
+        self.changed.emit()
+        return True
+
+    def call(self, contact: Contact) -> bool:
+        """Appelle quelqu'un tout de suite, sans fiche. Seulement si la personne vient de le dire.
+
+        Args:
+            contact: Un contact du carnet. Personne d'autre n'est appelé ainsi.
+
+        Returns:
+            Faux si rien n'est parti.
+        """
+        link = call_link(contact.phone)
+        if link is None or not self._enabled or contact not in self._notebook.contacts:
+            return False
+        if not self._desktop.open(link.address):
+            return False
+        logger.info("Appel demandé à la voix.")
+        message = Message(contact.name, way=Way.PHONE, phone=contact.phone)
+        self._notebook.add_to_history(past_of(message, self._now()))
         self.changed.emit()
         return True
 

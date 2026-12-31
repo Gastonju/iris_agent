@@ -13,7 +13,7 @@ from shared.clean_text import clean_line
 from shared.email_address import is_email
 from shared.i18n import tr
 from shared.launcher.actions_ask_page import ACTIONS_AI_DESCRIPTION, ACTIONS_AI_TITLE
-from shared.launcher.actions_controls import ActionsControls
+from shared.launcher.actions_controls import ActionsControls, VoiceState, WakeState
 from shared.launcher.actions_fields import (
     Cell,
     breakable,
@@ -23,6 +23,7 @@ from shared.launcher.actions_fields import (
     message_phone,
     number_text,
 )
+from shared.launcher.actions_voice_zone import VOICE_TEXTS
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.fit_row import FitRow
 from shared.launcher.holdings_form import REFUSED
@@ -65,6 +66,21 @@ TOTAL = "Contacts : {n}."
 FOUND = "Trouvés : {n} sur {total}."
 NOT_FOUND = "Personne ne correspond à ta recherche."
 FIRST_ONES = "Les {shown} premiers sont affichés : cherche les autres par leur nom."
+HANDS_FREE_TITLE = "Appeler en disant « Hi Iris »"
+HANDS_FREE_TEXT = (
+    "Dis « Hi Iris, appelle Martial » : si Martial est dans tes contacts, l'appel part sans un "
+    "clic. Le micro reste ouvert tant que c'est allumé. Ce qu'Iris entend n'est ni enregistré ni "
+    "envoyé. Prend environ 1 Go de mémoire."
+)
+# Ce qui s'ajoute au texte, selon l'état de l'écoute.
+WAKE_TEXTS = {
+    WakeState.OFF: "",
+    WakeState.NO_EAR: "Télécharge d'abord l'oreille d'Iris, dans l'onglet « Demander ».",
+    WakeState.STARTING: "Iris se prépare à t'écouter…",
+    WakeState.LISTENING: "Iris t'écoute.",
+    WakeState.NO_MICROPHONE: VOICE_TEXTS[VoiceState.NO_MICROPHONE],
+    WakeState.FAILED: "Ça n'a pas marché. Éteins ce réglage, puis rallume-le.",
+}
 STILL_BROKEN = (
     "Le coffre à mots de passe ne répond toujours pas. Redémarre ton ordinateur, puis réessaie."
 )
@@ -105,6 +121,8 @@ class SettingsPage(QWidget):
         self._layout.addWidget(self._contacts)
         self._refresh()
         actions.changed.connect(self._refresh)
+        if actions.hands_free is not None:
+            actions.hands_free.changed.connect(self._refresh)
 
     def hideEvent(self, event: QHideEvent) -> None:
         """Garde le nom, même si la personne quitte la page sans quitter le champ."""
@@ -165,7 +183,9 @@ class SettingsPage(QWidget):
         actions, voice = self._actions, self._actions.voice
         can_speak = voice is not None and voice.can_speak
         speaks = voice is not None and voice.speaks
-        return actions.status, actions.ai_consent_granted, can_speak, speaks
+        listening = actions.hands_free
+        wake = None if listening is None else (listening.is_on, listening.state)
+        return actions.status, actions.ai_consent_granted, can_speak, speaks, wake
 
     def _build_general(self) -> QWidget:
         theme, actions, voice = self._theme, self._actions, self._actions.voice
@@ -191,6 +211,11 @@ class SettingsPage(QWidget):
             toggle = make_toggle(theme, voice.speaks, voice.set_speaks)
             rows.append(build_settings_row(theme, title, text, toggle))
             names.append(title)
+        if (listening := actions.hands_free) is not None:
+            told = " ".join(filter(None, map(tr, (HANDS_FREE_TEXT, WAKE_TEXTS[listening.state]))))
+            toggle = make_toggle(theme, listening.is_on, listening.set_on)
+            rows.append(build_settings_row(theme, tr(HANDS_FREE_TITLE), told, toggle))
+            names.append(tr(HANDS_FREE_TITLE))
         for row, name in zip(rows, names, strict=True):
             for switch in row.findChildren(ToggleSwitch):
                 switch.setAccessibleName(name)
