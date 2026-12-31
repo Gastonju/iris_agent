@@ -123,8 +123,8 @@ class AutonomousActions(QObject):
         self._desktop, self._diary = desktop, diary
         self._create_interpreter = create_interpreter
         self._settings, self._voice = settings, voice
-        # Posée par `main.py` : elle a besoin du module, déjà construit.
-        self.hands_free: HandsFreeControls | None = None
+        # Liée après coup par `attach_hands_free` : l'écoute a besoin du module, déjà construit.
+        self._hands_free: HandsFreeControls | None = None
         self._country = country if country is not None else _system_country()
         self._now = now
         self._enabled = settings is None or settings.get(_ENABLED_SETTING) is not False
@@ -186,6 +186,19 @@ class AutonomousActions(QObject):
     def voice(self) -> VoiceControls | None:
         """Demande à la voix, `None` si elle n'existe pas ici."""
         return self._voice
+
+    @property
+    def hands_free(self) -> HandsFreeControls | None:
+        """« Hi Iris, appelle… », `None` si cette écoute n'existe pas ici."""
+        return self._hands_free
+
+    def attach_hands_free(self, hands_free: HandsFreeControls) -> None:
+        """Lie l'écoute « Hi Iris », qui ne peut naître qu'après le module.
+
+        Args:
+            hands_free: L'écoute que l'écran des réglages montrera.
+        """
+        self._hands_free = hands_free
 
     # ─── Demander ─────────────────────────────────────────────────────────────
 
