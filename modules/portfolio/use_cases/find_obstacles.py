@@ -135,17 +135,22 @@ def _in_the_goodwill(quarters: Sequence[Statement]) -> set[Obstacle]:
     Celui qui le ferme reste : une perte de valeur entre les deux cacherait un rachat fait depuis.
     """
     latest, before = quarters[0], year_before(quarters[0], quarters)
-    opening = before.opening if before else None
-    if before is None or opening is None or Figure.ASSETS not in latest.amounts:
+    if before is None or Figure.ASSETS not in latest.amounts:
         return {Obstacle.UNCLEAR_ACCOUNTS}
-    if Figure.GOODWILL in {*latest.rejected, *before.rejected, *opening.rejected}:
+    if Figure.GOODWILL in {*latest.rejected, *before.rejected}:
         return {Obstacle.UNCLEAR_ACCOUNTS}
+    known = [latest, before]
+    opening = before.opening
+    # Un bilan d'ouverture qui manque, souvent celui d'une société arrivée depuis en bourse, ne
+    # prouve aucun rachat : sans total de l'actif, une ligne absente n'est pas un zéro.
+    if opening and Figure.ASSETS in opening.amounts and Figure.GOODWILL not in opening.rejected:
+        known.append(opening)
     # Sans ligne à ce nom, une société n'a rien racheté : c'est bien zéro.
     bought, *already = (
         statement.amounts[Figure.GOODWILL].value
         if Figure.GOODWILL in statement.amounts
         else Decimal(0)
-        for statement in (latest, before, opening)
+        for statement in known
     )
     too_much = bought - min(already) > latest.amounts[Figure.ASSETS].value * _MOST_BOUGHT
     return {Obstacle.BOUGHT_GROWTH} if too_much else set()
