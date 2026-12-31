@@ -2815,6 +2815,7 @@ def test_a_contact_is_added(show: Show) -> None:
         (("Lea",), actions_settings_page.NO_WAY),
         (("Lea", "612345678"), actions_settings_page.BAD_PHONE),
         (("Lea", "abc"), actions_settings_page.BAD_PHONE),
+        (("Lea", "01 23 45 67 89,,4521"), actions_settings_page.BAD_PHONE),
         (("Lea", "", "lea"), actions_settings_page.BAD_EMAIL),
         (("Lea", "", "lea@example"), actions_settings_page.BAD_EMAIL),
         (("THOMAS", "+33611111111"), actions_settings_page.KNOWN_NAME),
