@@ -14,6 +14,7 @@ from typing import Protocol
 from modules.planner.sync_memory import SentTask, SyncMemory
 from modules.planner.task_list import Task
 from modules.planner.task_title import title_elsewhere
+from shared.accounts.errors import AccountError, NotFoundError, UnavailableError
 from shared.agenda import Agenda, Event, EventKey
 
 IRIS_CALENDAR = "Iris"
@@ -24,28 +25,8 @@ _MAX_EVENTS = 20_000
 _DONE_MARK = "✓ "
 
 
-class AgendaError(Exception):
-    """Le compte en ligne n'a pas répondu comme prévu. Le message ne cite jamais l'agenda."""
-
-
-class SignedOutError(AgendaError):
-    """L'accès a été retiré ou a expiré : l'utilisateur doit se reconnecter."""
-
-
-class MissingAccessError(AgendaError):
-    """L'utilisateur n'a pas donné tous les accès dont Iris a besoin."""
-
-
-class AlreadyConnectedError(AgendaError):
+class AlreadyConnectedError(AccountError):
     """Ce compte est déjà connecté à une autre place."""
-
-
-class UnavailableError(AgendaError):
-    """Pas de réseau, service en panne ou limite atteinte : réessayer plus tard."""
-
-
-class NotFoundError(AgendaError):
-    """L'évènement ou l'agenda n'existe plus."""
 
 
 @dataclass(frozen=True)
@@ -65,7 +46,7 @@ class OnlineCalendar:
 
 
 class OnlineAgenda(Protocol):
-    """Ce que chaque service (Google, Outlook) sait faire. Tout peut lever `AgendaError`."""
+    """Ce que chaque service (Google, Outlook) sait faire. Tout peut lever `AccountError`."""
 
     def calendars(self) -> Sequence[OnlineCalendar]:
         """Tous les agendas du compte, même ceux que l'utilisateur a masqués."""
@@ -93,6 +74,15 @@ class OnlineAgenda(Protocol):
             uid: Nom unique de la tâche : la créer deux fois ne fait pas de doublon.
             title: Titre.
             day: Jour.
+        """
+        ...
+
+    def create(self, calendar_id: str, event: Event) -> str:
+        """Crée un évènement que l'utilisateur vient de demander, et rend son identifiant.
+
+        Args:
+            calendar_id: Agenda « Iris ».
+            event: Évènement. Sa `key` est ignorée, et il n'a pas d'invités.
         """
         ...
 
@@ -150,7 +140,7 @@ def sync(
 
     Raises:
         AlreadyConnectedError: Ce compte est un des `others`. Rien n'y a été changé.
-        AgendaError: Le compte ne répond pas. Ce qui est déjà envoyé est retenu.
+        AccountError: Le compte ne répond pas. Ce qui est déjà envoyé est retenu.
         sqlite3.Error: Disque plein ou fichier abîmé.
     """
     calendars = online.calendars()
@@ -189,6 +179,29 @@ def sync(
     if sum(len(agenda.events) for agenda in agendas) > _MAX_EVENTS:
         raise UnavailableError("trop d'évènements")
     return SyncResult(account_id, owner, tuple(agendas))
+
+
+def add_event(online: OnlineAgenda, memory_of: Callable[[str], SyncMemory], event: Event) -> Event:
+    """Crée un évènement dans l'agenda « Iris » du compte. Jamais pendant un `sync` du même compte.
+
+    Args:
+        online: Compte en ligne.
+        memory_of: Voir `sync`.
+        event: Évènement que l'utilisateur vient de demander.
+
+    Returns:
+        L'évènement, avec sa place dans le compte.
+
+    Raises:
+        AccountError: Le compte ne répond pas.
+        sqlite3.Error: Disque plein ou fichier abîmé.
+    """
+    calendars = online.calendars()
+    account_id = next((calendar.id for calendar in calendars if calendar.is_main), "")
+    iris_id = _iris_calendar(online, memory_of(account_id), calendars, is_needed=True)
+    if iris_id is None:
+        raise UnavailableError("pas d'agenda où écrire")
+    return replace(event, key=EventKey(iris_id, online.create(iris_id, event)))
 
 
 def _iris_calendar(

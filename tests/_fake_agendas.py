@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
 
-from modules.planner.use_cases.sync_agenda import AgendaError, NotFoundError, OnlineCalendar
-from shared.agenda import Event, EventKey
+from modules.planner.use_cases.sync_agenda import OnlineCalendar
+from shared.accounts.errors import AccountError, NotFoundError
+from shared.agenda import MAX_TITLE_CHARS, Event, EventKey
+from shared.clean_text import clean_line
 
 
 @dataclass
@@ -60,11 +62,12 @@ class FakeOnline:
         self.saved: dict[str, tuple[str, date]] = {}
         self.deleted: list[str] = []
         self.told: list[str] = []
+        self.added: list[tuple[str, Event]] = []
         self.changed: list[tuple[EventKey, Event, Event]] = []
         self.new_id = ""
         self.gone: set[str] = set()
         self.created: list[str] = []
-        self.problem: AgendaError | None = None
+        self.problem: AccountError | None = None
         self.saves_before_problem = 1_000
 
     def calendars(self) -> Sequence[OnlineCalendar]:
@@ -85,7 +88,7 @@ class FakeOnline:
         """Voir `OnlineAgenda`."""
         self.created.append(name)
         number = f"iris{len(self.created)}"
-        self.known.append(OnlineCalendar(number, name, "", False, True, True))
+        self.known.append(OnlineCalendar(number, name, "", False, True, True, can_edit=True))
         return number
 
     def save(self, calendar_id: str, event_id: str | None, uid: str, title: str, day: date) -> str:
@@ -98,6 +101,22 @@ class FakeOnline:
         event_id = event_id or f"e-{uid}"
         self.saved[event_id] = (title, day)
         return event_id
+
+    def create(self, calendar_id: str, event: Event) -> str:
+        """Voir `OnlineAgenda`."""
+        if self.problem is not None:
+            raise self.problem
+        self.added.append((calendar_id, event))
+        number = f"n{len(self.added)}"
+        # Relu plus tard comme le font Google et Outlook.
+        read = replace(
+            event,
+            title=clean_line(event.title, MAX_TITLE_CHARS),
+            place=clean_line(event.place, MAX_TITLE_CHARS),
+            key=EventKey(calendar_id, number),
+        )
+        self.shown.setdefault(calendar_id, []).append((number, read))
+        return number
 
     def change(self, key: EventKey, before: Event, after: Event) -> str:
         """Voir `OnlineAgenda`."""

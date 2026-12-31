@@ -26,7 +26,6 @@ from modules.tutor.course_draft import (
     DocumentState,
 )
 from modules.tutor.draft_document_row import DraftDocumentRow
-from modules.tutor.ear_download import EAR_SIZE_MB
 from modules.tutor.flash_card import CARD_WIDTH_PX
 from modules.tutor.parts import (
     SCROLLBAR_WIDTH_PX,
@@ -42,6 +41,7 @@ from shared.pdf_text.pdf_file import PdfProblem
 from shared.side_panel.parts import link_button, panel_button, text_label
 from shared.ui_theme.icons import icon_pixmap
 from shared.ui_theme.theme import theme_manager
+from shared.voice.ear_download import EAR_SIZE_MB
 
 _TEXT_HEIGHT_PX = 84
 _CHOICE_HEIGHT_PX = 112

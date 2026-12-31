@@ -11,16 +11,25 @@ import gc
 import os
 import sqlite3
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import unquote
 
 import groq
 import pytest
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTime, QTimer
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QTimeEdit,
+    QWidget,
+)
 
 import main
 from modules.article_reader import groq_reader
@@ -28,6 +37,12 @@ from modules.article_reader.article_reader import ArticleReader
 from modules.article_reader.groq_reader import GroqReader
 from modules.article_reader.notebook import Notebook as ReadingNotebook
 from modules.article_reader.reading import ReadingMode
+from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
+from modules.autonomous_actions.autonomous_actions import AutonomousActions
+from modules.autonomous_actions.contact_accounts import ContactAccounts
+from modules.autonomous_actions.hands_free import HandsFree
+from modules.autonomous_actions.voice_request import VoiceRequest
+from modules.autonomous_actions.wake_word import WakeWord
 from modules.email_coach.email_coach import EmailCoach
 from modules.finance_tracker.adapters.ledger_file import LedgerFile
 from modules.finance_tracker.finance_tracker import FinanceTracker
@@ -39,15 +54,21 @@ from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
 from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.portfolio import Portfolio
+from modules.tutor.course_draft import CourseDraft
 from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared import app_autostart
+from shared.actions import Contact, NewEvent, NewTask, StepStatus
 from shared.app_settings import SettingsStore
+from shared.ask_ai import AiError
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher import home_window, onboarding_wizard
+from shared.launcher.actions_ask_page import ACTIONS_AI_TITLE
+from shared.launcher.actions_screen import ActionsScreen
+from shared.launcher.actions_settings_page import HANDS_FREE_MICROPHONE
 from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.home_window import (
@@ -63,17 +84,21 @@ from shared.launcher.home_window import (
     SCREEN_WRITING_COACH_DETAIL,
     HomeWindow,
 )
-from shared.launcher.module_catalog import FINANCE_TRACKER_KEY, WRITING_COACH_KEY
+from shared.launcher.module_catalog import FINANCE_TRACKER_KEY, TUTOR_KEY, WRITING_COACH_KEY
 from shared.launcher.onboarding_wizard import OnboardingWizard
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
 from shared.page_corner.page_corner import PageCorner
+from shared.task_kind import TaskKind
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.selection import DragGesture, Selection, SelectionReading
+from shared.voice.ear import Ear
 from shared.web_file import WebFile
+from tests._actions import FakeDesktop, let_ai_finish
 from tests._holdings import FakeVault
 from tests._ideas import book, edition
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
+from tests._portfolio import shown_button, shown_text
 from tests._statements import TODAY
 from tests._writing_coach_scene import wait_for
 from tests.test_article_reader import FakeGroq, ManualExecutor
@@ -114,16 +139,31 @@ class _NothingOutside:
 
 
 @pytest.fixture
+def desktop(monkeypatch: pytest.MonkeyPatch) -> FakeDesktop:
+    """Note ce qu'Autonomous Actions ouvrirait."""
+    fake = FakeDesktop()
+    monkeypatch.setattr(main, "QtDesktop", lambda _start_call: fake)
+    return fake
+
+
+@pytest.fixture
 def launch(
-    qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, desktop: FakeDesktop
 ) -> Iterator[_Launch]:
     """Lance l'app comme `python main.py [--fast]`, sans rien toucher du vrai système."""
+    del desktop
     started: list[tuple[IrisSimulation, QLocalServer]] = []
     coaches: list[WritingCoach | Tutor] = []
     readers: list[ArticleReader] = []
     # Le même coffre à chaque lancement, comme sur un vrai PC.
     vault = FakeVault()
     portfolios: list[Portfolio] = []
+    actions: list[AutonomousActions] = []
+    hands_free: list[HandsFree] = []
+    build_actions = main.build_actions
+    memory = SqliteConsentRepository(tmp_path / "iris_memory.db")
+    monkeypatch.setattr(main, "SqliteConsentRepository", lambda: memory)
+    monkeypatch.setattr(main, "app_data_dir", lambda: tmp_path)
     finances: list[FinanceTracker] = []
     monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
     monkeypatch.setattr(main, "PlannerDb", lambda: PlannerDb(tmp_path / "planner.db"))
@@ -141,10 +181,17 @@ def launch(
         coaches.append(coach)
         return coach
 
-    def _build_tutor(settings: SettingsStore, corner: PageCorner) -> Tutor:
+    def _build_tutor(settings: SettingsStore, corner: PageCorner, ear: Ear) -> Tutor:
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
         notebook = Notebook(tmp_path / "tutor.db")
-        tutor = Tutor(settings, consents, corner, create_reader=lambda: None, notebook=notebook)
+        tutor = Tutor(
+            settings,
+            consents,
+            corner,
+            create_reader=lambda: None,
+            notebook=notebook,
+            draft=CourseDraft(tmp_path, ear),
+        )
         coaches.append(tutor)
         return tutor
 
@@ -183,6 +230,12 @@ def launch(
         )
         return portfolios[-1]
 
+    def _build_actions(*parts: Any) -> tuple[AutonomousActions, HandsFree]:
+        built = build_actions(*parts)
+        actions.append(built[0])
+        hands_free.append(built[1])
+        return built
+
     def _build_finance(settings: SettingsStore) -> FinanceTracker:
         file = LedgerFile(tmp_path / "finance", vault)
         finances.append(FinanceTracker(settings, file, lambda work: work(), lambda: TODAY))
@@ -198,6 +251,7 @@ def launch(
         monkeypatch.setattr(main, "build_article_reader", _build_article_reader)
         monkeypatch.setattr(main, "build_tutor", _build_tutor)
         monkeypatch.setattr(main, "Portfolio", _build_portfolio)
+        monkeypatch.setattr(main, "build_actions", _build_actions)
         monkeypatch.setattr(main, "FinanceTracker", _build_finance)
         args = argparse.Namespace(fast=fast, fast_seconds=20)
         window, _tray, server = main._start_app(qt_app, args)
@@ -210,7 +264,7 @@ def launch(
         qt_app.aboutToQuit.disconnect(iris.guard.stop)
         iris.guard.stop()
         server.close()
-    for module in (*coaches, *readers, *portfolios, *finances):
+    for module in (*coaches, *readers, *portfolios, *actions, *hands_free, *finances):
         qt_app.aboutToQuit.disconnect(module.stop)
         module.stop()
 
@@ -594,7 +648,28 @@ def test_the_tutor_is_not_built_where_it_does_not_exist(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(main, "supported_modules", frozenset)
-    assert main.build_tutor(SettingsStore(tmp_path / "settings.json"), PageCorner()) is None
+    settings = SettingsStore(tmp_path / "settings.json")
+    assert main.build_tutor(settings, PageCorner(), Ear(tmp_path)) is None
+
+
+def test_the_two_modules_that_listen_share_one_ear(launch: _Launch) -> None:
+    """Deux oreilles prendraient deux gigaoctets de mémoire."""
+    _iris, window = launch()
+    ear = cast(VoiceRequest, _actions(window).voice)._ear
+    assert cast(Tutor, window._tutor).room._draft._ear is ear
+
+
+def test_the_real_tutor_listens_with_the_ear_it_is_given(
+    qt_app: QApplication, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`launch` remplace `build_tutor` : ce branchement ne se verrait pas ailleurs."""
+    del qt_app
+    ear = Ear(tmp_path)
+    monkeypatch.setattr(main, "Notebook", lambda: Notebook(tmp_path / "tutor.db"))
+    monkeypatch.setattr(main, "supported_modules", lambda: {TUTOR_KEY})
+    settings = SettingsStore(tmp_path / "settings.json")
+    tutor = main.build_tutor(settings, PageCorner(), ear)
+    assert tutor is not None and tutor.room._draft._ear is ear
 
 
 def _article_reader(window: HomeWindow) -> ArticleReader:
@@ -678,10 +753,11 @@ def test_an_answer_in_the_presentation_goes_through_its_module(
 ) -> None:
     """Lui seul sait arrêter une demande qui part en plusieurs fois."""
     _iris, window = launch()
-    modules: dict[ConsentFeature, WritingCoach | ArticleReader | Tutor] = {
+    modules: dict[ConsentFeature, WritingCoach | ArticleReader | Tutor | AutonomousActions] = {
         ConsentFeature.CLOUD_WRITING: _writing_coach(window),
         ConsentFeature.CLOUD_READING: _article_reader(window),
         ConsentFeature.CLOUD_TUTORING: cast(Tutor, window._tutor),
+        ConsentFeature.CLOUD_ACTIONS: _actions(window),
     }
     told: list[tuple[ConsentFeature, bool]] = []
     for feature, module in modules.items():
@@ -742,6 +818,222 @@ def test_an_idea_found_while_iris_is_running_is_announced(
     _restarted, new_window = launch()
     assert new_window._portfolio is not portfolio
     assert new_window._portfolio is not None and new_window._portfolio.ideas == book().ideas
+
+
+def _actions(window: HomeWindow) -> AutonomousActions:
+    assert isinstance(window._actions, AutonomousActions)
+    return window._actions
+
+
+def test_an_evening_goes_from_the_voice_to_the_calendar(
+    launch: _Launch, desktop: FakeDesktop, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Dite, relue, confirmée, puis notée : le parcours entier, par les boutons de la fenêtre."""
+    day = date.today() + timedelta(days=2)
+    table = {"place": "Chez Ada", "day": day.isoformat(), "time": "20:00", "people": 2}
+    message = {"recipient": "Thomas", "text": "Table à 20 h !", "way": "whatsapp"}
+    asked: list[str] = []
+
+    def ask(_rules: str, text: str, _schema: object, **_: object) -> dict[str, Any]:
+        asked.append(text)
+        return {"cards": [{"type": "table", **table}, {"type": "message", **message}]}
+
+    said: list[str] = []
+    monkeypatch.setattr(VoiceRequest, "say", lambda _self, text: said.append(text))
+    monkeypatch.setattr(main, "AiInterpreter", partial(AiInterpreter, ask=ask))
+    _iris, window = launch()
+    actions = _actions(window)
+    window.open_module_settings("autonomous_actions")
+    screen = window.findChildren(ActionsScreen)[-1]
+    actions.keep_contact(Contact("Thomas", "+33612345678"))
+    voice = cast(VoiceRequest, actions.voice)
+    request = "réserve chez Ada après-demain à 20 h pour deux, et préviens Thomas"
+    voice.heard.emit(request)
+    let_ai_finish()
+    assert asked == [] and actions.steps == ()
+
+    actions.set_ai_consent(True)
+    voice.heard.emit(request)
+    let_ai_finish()
+    assert request in asked[0] and "336" not in asked[0]
+    assert desktop.opened == []
+    shown_button(screen, "Confirmer et ouvrir Google Maps").click()
+    shown_button(screen, "Confirmer et ouvrir WhatsApp").click()
+    assert [unquote(address) for address in desktop.opened] == [
+        "https://www.google.com/maps/search/?api=1&query=Chez Ada",
+        "https://wa.me/33612345678?text=Table à 20 h !",
+    ]
+    calendar = window._calendar
+    assert calendar is not None and calendar.events(day, day) == ()
+
+    # Plus de place à 20 h : l'agenda reçoit l'heure vraiment réservée.
+    clock = next(one for one in screen.findChildren(QTimeEdit) if one.isVisibleTo(screen))
+    clock.setTime(QTime(21, 0))
+    shown_button(screen, "C'est réservé").click()
+    (event,) = calendar.events(day, day)
+    assert (event.title, event.starts.hour) == ("Table : Chez Ada", 21)
+    assert "Tout est prêt" not in shown_text(screen)
+    shown_button(screen, "C'est envoyé").click()
+    assert "Tout est prêt" in shown_text(screen)
+    assert said == ["C'est prêt. Relis, puis confirme.", "Tout est prêt"]
+
+    _restarted, new_window = launch()
+    again = _actions(new_window)
+    assert [past.title for past in again.history] == ["Message à Thomas", "Table : Chez Ada"]
+    assert again.contacts == actions.contacts and again.steps == ()
+    # Sous un autre nom, les carnets déjà écrits ne seraient plus lus.
+    assert (tmp_path / "actions.txt").is_file()
+
+
+def test_an_event_added_by_the_actions_shows_at_once_in_the_calendar(launch: _Launch) -> None:
+    """La fenêtre et les actions se servent du même agenda : deux se marcheraient dessus."""
+    _iris, window = launch()
+    accounts, told = window._agenda_accounts, list[bool]()
+    assert accounts is not None
+    accounts.changed.connect(lambda: told.append(True))
+    actions, event = _actions(window), NewEvent("Dentiste", day=date.today() + timedelta(days=2))
+    assert actions.confirm(actions.add(event), event) and told
+
+
+def test_the_agreement_is_read_again_just_before_a_request_leaves(
+    launch: _Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le dernier contrôle, juste avant l'IA, lit lui aussi le vrai accord."""
+    asked: list[object] = []
+    monkeypatch.setattr(
+        main,
+        "AiInterpreter",
+        partial(AiInterpreter, ask=lambda *_, **__: asked.append(True) or {"cards": []}),
+    )
+    _iris, window = launch()
+    actions = _actions(window)
+    with pytest.raises(AiError):
+        actions._create_interpreter("fr").read("réserve", (), datetime.now())
+    assert asked == []
+    actions.set_ai_consent(True)
+    actions._create_interpreter("fr").read("réserve", (), datetime.now())
+    assert asked == [True]
+
+
+def test_a_confirmed_task_is_in_the_list_of_things_to_do(launch: _Launch) -> None:
+    _iris, window = launch()
+    task = NewTask("Rendre le devoir", TaskKind.HOMEWORK, date.today() + timedelta(days=2))
+    step_id = _actions(window).add(task)
+    todo = window._todo
+    assert todo is not None and todo.all() == ()
+    assert _actions(window).confirm(step_id, task)
+    assert [(one.title, one.kind, one.due) for one in todo.all()] == [
+        (task.title, task.kind, task.due)
+    ]
+    assert _actions(window).steps[0].status is StepStatus.DONE
+
+
+def test_iris_asks_aloud_for_what_is_missing(
+    launch: _Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(VoiceRequest, "say", lambda _self, text: said.append(text))
+    _iris, window = launch()
+    _actions(window).replied.emit("Il me manque l'heure.")
+    assert said == ["Il me manque l'heure."]
+
+
+def test_actions_stay_off_after_a_restart(launch: _Launch) -> None:
+    _iris, window = launch()
+    assert _actions(window).status is ModuleStatus.RUNNING
+    _actions(window).set_enabled(False)
+    _restarted, new_window = launch()
+    assert _actions(new_window) is not _actions(window)
+    assert _actions(new_window).status is ModuleStatus.PAUSED
+
+
+def test_the_agreement_of_the_actions_can_be_withdrawn_in_the_consents(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    """Refusé au départ ; le retirer passe par le module, qui n'attend plus de réponse."""
+    _iris, window = launch()
+    window._navigate(SCREEN_CONSENTS)
+    assert not _consent_toggle(window, ACTIONS_AI_TITLE).isChecked()
+    _actions(window).set_ai_consent(True)
+    wait_for(qt_app, lambda: _consent_toggle(window, ACTIONS_AI_TITLE).isChecked())
+    forgotten = list[bool]()
+    _actions(window).changed.connect(lambda: forgotten.append(True))
+    _consent_toggle(window, ACTIONS_AI_TITLE).toggled.emit(False)
+    assert not _actions(window).ai_consent_granted and forgotten
+
+
+def test_the_window_follows_the_actions(launch: _Launch, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sans attendre son prochain passage, toutes les quelques secondes."""
+    refreshed = list[bool]()
+
+    def schedule_refresh(_window: HomeWindow) -> None:
+        refreshed.append(True)
+
+    monkeypatch.setattr(HomeWindow, "schedule_refresh", schedule_refresh)
+    _iris, window = launch()
+    refreshed.clear()
+    _actions(window).set_enabled(False)
+    assert refreshed
+
+
+def test_closing_iris_closes_the_microphone(
+    launch: _Launch, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed = list[bool]()
+    monkeypatch.setattr(VoiceRequest, "cancel", lambda _self: closed.append(True))
+    launch()
+    qt_app.aboutToQuit.emit()
+    assert closed == [True]
+
+
+def test_hi_iris_stays_silent_until_it_is_turned_on(
+    launch: _Launch, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Micro fermé au premier lancement, ouvert au suivant si la personne l'a demandé."""
+    calls = list[str]()
+    monkeypatch.setattr(WakeWord, "start", lambda _self: calls.append("start"))
+    monkeypatch.setattr(WakeWord, "stop", lambda _self: calls.append("stop"))
+    _iris, window = launch()
+    assert calls == []
+    listening = window._actions.hands_free
+    assert listening is not None and not listening.is_on
+    listening.set_on(True)
+    assert calls == ["start"]
+    launch()
+    assert calls == ["start", "start"]
+    # « Consentements » montre ce micro, et le ferme.
+    window._navigate(SCREEN_CONSENTS)
+    shown = "\n".join(label.text() for label in window.findChildren(QLabel))
+    assert HANDS_FREE_MICROPHONE in shown
+    window._on_hands_free_toggled(listening, False)
+    assert not listening.is_on
+    listening.set_on(True)
+    # Fermer Iris ferme le micro.
+    qt_app.aboutToQuit.emit()
+    assert calls[-1] == "stop"
+
+
+def test_contacts_of_an_account_are_the_ones_iris_calls(
+    launch: _Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un seul carnet : ce que le compte y range, « Hi Iris » et la fenêtre le voient aussitôt."""
+    started = list[Callable[[], bool]]()
+    monkeypatch.setattr(ContactAccounts, "start", lambda _self, is_on: started.append(is_on))
+    _iris, window = launch()
+    actions = _actions(window)
+    (is_on,) = started
+    assert is_on() and isinstance(actions.accounts, ContactAccounts)
+    seen = list[bool]()
+    actions.changed.connect(lambda: seen.append(True))
+    accounts = actions.accounts
+    martial = Contact("Martial Dupont", "+33612345678", source="google")
+    assert accounts._keeper.keep_account_contacts("google", (martial,))
+    accounts.changed.emit()
+    assert seen and actions.contacts == (martial,)
+    assert actions.call(martial)
+    # Module éteint : le compte n'est plus relu.
+    actions.set_enabled(False)
+    assert not is_on()
 
 
 def test_a_tax_to_pay_is_announced_on_the_home_page_without_its_amount(

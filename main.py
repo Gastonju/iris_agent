@@ -25,6 +25,16 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from modules.article_reader.article_reader import ArticleReader
+from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
+from modules.autonomous_actions.adapters.desktop import QtDesktop
+from modules.autonomous_actions.adapters.phone_link import create_phone_link
+from modules.autonomous_actions.adapters.sealed_notebook import SealedNotebook
+from modules.autonomous_actions.adapters.vcard import read_vcards
+from modules.autonomous_actions.autonomous_actions import AutonomousActions
+from modules.autonomous_actions.contact_accounts import ContactAccounts, create_contact_accounts
+from modules.autonomous_actions.hands_free import HandsFree
+from modules.autonomous_actions.voice_request import VoiceRequest
+from modules.autonomous_actions.wake_word import WakeWord
 from modules.email_coach.email_coach import EmailCoach
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
@@ -43,17 +53,22 @@ from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.popups import PopupPresenter
 from modules.focus_guard.window_watcher import get_active_window
 from modules.planner.agenda_sync import create_agenda_sync
+from modules.planner.diary import PlannerDiary
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
 from modules.portfolio.portfolio import Portfolio
+from modules.tutor.course_draft import CourseDraft
+from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
+from shared.accounts.provider import GOOGLE_KEY
 from shared.app_autostart import (
     ensure_autostart_default_on_first_run,
     is_autostart_enabled,
     set_autostart_enabled,
 )
+from shared.app_paths import app_data_dir
 from shared.app_settings import SettingsStore
 from shared.appearance import restore_appearance
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
@@ -75,9 +90,11 @@ from shared.launcher.module_catalog import (
 )
 from shared.launcher.onboarding_wizard import OnboardingWizard, first_step_to_show
 from shared.launcher.tray_icon import AppTrayIcon
+from shared.module_status import ModuleStatus
 from shared.page_corner.page_corner import PageCorner
 from shared.security.shared_key import store_shared_key
 from shared.text_selection.assistant import SelectionAssistant
+from shared.voice.ear import Ear
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +127,8 @@ _IPC_TIMEOUT_MS = 200
 # Noms des réglages de Focus Guard qui ne passent pas par `_settings_setters`.
 _FOCUS_GUARD_ENABLED = "focus_guard_enabled"
 _FOCUS_MODE = "focus_mode"
+# Contacts et historique d'Autonomous Actions, chiffrés.
+_ACTIONS_FILE = "actions.txt"
 
 
 def _format_duration_label(seconds: int) -> str:
@@ -388,11 +407,51 @@ def build_article_reader(settings: SettingsStore, corner: PageCorner) -> Article
     )
 
 
-def build_tutor(settings: SettingsStore, corner: PageCorner) -> Tutor | None:
+def build_tutor(settings: SettingsStore, corner: PageCorner, ear: Ear) -> Tutor | None:
     """Prépare Tutor, `None` là où il n'existe pas encore."""
     if TUTOR_KEY not in supported_modules():
         return None
-    return Tutor(settings, ConsentManager(SqliteConsentRepository()), corner)
+    notebook = Notebook()
+    return Tutor(
+        settings,
+        ConsentManager(SqliteConsentRepository()),
+        corner,
+        notebook=notebook,
+        draft=CourseDraft(notebook.directory, ear),
+    )
+
+
+def build_actions(
+    settings: SettingsStore,
+    diary: PlannerDiary,
+    ear: Ear,
+    notebook: SealedNotebook,
+    accounts: ContactAccounts,
+) -> tuple[AutonomousActions, HandsFree]:
+    """Prépare Autonomous Actions, et le relie à tout ce dont il se sert."""
+    voice, phone = VoiceRequest(settings, ear=ear), create_phone_link()
+    consents = ConsentManager(SqliteConsentRepository())
+    actions = AutonomousActions(
+        consents,
+        notebook,
+        QtDesktop(None if phone is None else phone.call),
+        diary,
+        lambda language: AiInterpreter(language, lambda: actions.ai_consent_granted),
+        settings=settings,
+        voice=voice,
+        accounts=accounts,
+    )
+    voice.setParent(actions)
+    accounts.setParent(actions)
+    accounts.changed.connect(actions.changed)
+    voice.heard.connect(actions.ask)
+    actions.replied.connect(voice.say)
+    wake = WakeWord(ear, actions)
+    hands_free = HandsFree(actions, wake, consents, phone=phone, parent=actions)
+    if phone is not None:
+        phone.setParent(actions)
+    actions.attach_hands_free(hands_free)
+    return actions, hands_free
 
 
 def _bring_existing_instance_to_front() -> bool:
@@ -520,10 +579,32 @@ def _start_app(
     if article_reader is not None:
         app.aboutToQuit.connect(article_reader.stop)
         article_reader.start()
-    tutor = build_tutor(settings, corner)
+    # Une seule pour les deux modules qui écoutent : elle prend un gigaoctet de mémoire.
+    ear = Ear()
+    tutor = build_tutor(settings, corner, ear)
     if tutor is not None:
         app.aboutToQuit.connect(tutor.stop)
         tutor.start()
+
+    planner_db = PlannerDb()
+    tasks = TaskList(planner_db)
+    calendar = PlannerCalendar(planner_db, tasks)
+    agenda_sync = create_agenda_sync(planner_db, calendar, tasks)
+    notebook = SealedNotebook(app_data_dir() / _ACTIONS_FILE)
+    contact_accounts = create_contact_accounts(
+        notebook,
+        read_vcards,
+        settings,
+        lambda: any(
+            one.is_connected and one.key.startswith(GOOGLE_KEY) for one in agenda_sync.accounts()
+        ),
+    )
+    diary = PlannerDiary(agenda_sync, tasks)
+    actions, hands_free = build_actions(settings, diary, ear, notebook, contact_accounts)
+    app.aboutToQuit.connect(contact_accounts.stop)
+    app.aboutToQuit.connect(actions.stop)
+    app.aboutToQuit.connect(hands_free.stop)
+    hands_free.start()
 
     # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`
     # est le seul endroit qui construit une 2e présentation, HomeWindow n'a
@@ -538,6 +619,7 @@ def _start_app(
         ConsentFeature.CLOUD_WRITING: writing_coach,
         ConsentFeature.CLOUD_READING: article_reader,
         ConsentFeature.CLOUD_TUTORING: tutor,
+        ConsentFeature.CLOUD_ACTIONS: actions,
     }
 
     def _set_ai_consent(feature: ConsentFeature, granted: bool) -> None:
@@ -567,11 +649,6 @@ def _start_app(
     finance = FinanceTracker(settings)
     app.aboutToQuit.connect(finance.stop)
     finance.start()
-
-    planner_db = PlannerDb()
-    tasks = TaskList(planner_db)
-    calendar = PlannerCalendar(planner_db, tasks)
-    agenda_sync = create_agenda_sync(planner_db, calendar, tasks)
     window = HomeWindow(
         summary_provider=lambda: _build_summary_view(guard),
         weekly_summary_provider=lambda: _build_range_summary_view(guard.weekly_summary()),
@@ -616,6 +693,7 @@ def _start_app(
         tutor=tutor,
         email_coach=email_coach if writing_coach is not None else None,
         portfolio=portfolio,
+        actions=actions,
         finance=finance,
         todo=tasks,
         calendar=calendar,
@@ -633,12 +711,14 @@ def _start_app(
     if tutor is not None:
         tutor.changed.connect(window.schedule_refresh)
     portfolio.changed.connect(window.schedule_refresh)
+    actions.changed.connect(window.schedule_refresh)
     finance.changed.connect(window.schedule_refresh)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()
     window.showMaximized()
     agenda_sync.start()
+    contact_accounts.start(lambda: actions.status is ModuleStatus.RUNNING)
 
     def _restore_window() -> None:
         window.show()

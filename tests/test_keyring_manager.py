@@ -76,4 +76,7 @@ def test_a_broken_keyring_never_stops_iris(
     assert keyring_manager.delete_api_key(_SERVICE) is False
     assert keyring_manager.get_long_secret(_SERVICE) is None
     assert keyring_manager.set_long_secret(_SERVICE, "sk-super-secret") is False
+    # Il s'y lit encore : il n'est pas effacé.
+    monkeypatch.setattr(keyring, "get_password", lambda *_: "sk-super-secret")
+    assert keyring_manager.delete_long_secret(_SERVICE) is False
     assert "sk-super-secret" not in caplog.text

@@ -8,14 +8,11 @@ from datetime import time as day_time
 from typing import Any
 from urllib.parse import quote
 
-from modules.planner.adapters.web_api import WebApi, identifier, items, text
-from modules.planner.use_cases.sync_agenda import (
-    IRIS_CALENDAR,
-    NotFoundError,
-    OnlineCalendar,
-    UnavailableError,
-)
+from modules.planner.use_cases.sync_agenda import IRIS_CALENDAR, OnlineCalendar
+from shared.accounts.errors import NotFoundError, UnavailableError
+from shared.accounts.web_api import WebApi, identifier, items, next_google_page
 from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Event, EventKey
+from shared.clean_text import clean_line
 
 GOOGLE_API_URL = "https://www.googleapis.com/calendar/v3/"
 _CREATED_BY_IRIS = "Créé par Iris Agent. Created by Iris Agent."
@@ -48,7 +45,9 @@ class GoogleAgenda:
 
     def calendars(self) -> list[OnlineCalendar]:
         """Tous les agendas du compte."""
-        pages = self._api.pages("users/me/calendarList", {}, _next("users/me/calendarList", {}))
+        pages = self._api.pages(
+            "users/me/calendarList", {}, next_google_page("users/me/calendarList", {})
+        )
         return [
             _calendar(item) for page in pages for item in items(page, "items") if item.get("id")
         ]
@@ -66,7 +65,7 @@ class GoogleAgenda:
             "fields": _FIELDS,
         }
         found = []
-        for page in self._api.pages(path, params, _next(path, params)):
+        for page in self._api.pages(path, params, next_google_page(path, params)):
             for item in items(page, "items"):
                 if item.get("id") not in without and _is_wanted(item):
                     event = _event(calendar_id, item)
@@ -97,6 +96,16 @@ class GoogleAgenda:
         except NotFoundError:
             self._api.call("POST", path, body={**body, "id": event_id})
         return event_id
+
+    def create(self, calendar_id: str, event: Event) -> str:
+        """Crée un évènement."""
+        body: dict[str, object] = {"summary": event.title}
+        if event.place:
+            body["location"] = event.place
+        for side, moment in (("start", event.starts), ("end", event.ends)):
+            body[side] = _without_empty(_side(moment, is_all_day=event.is_all_day))
+        path = f"calendars/{quote(calendar_id, safe='')}/events"
+        return identifier(self._api.call("POST", path, params=_NO_MAIL, body=body))
 
     def change(self, key: EventKey, before: Event, after: Event) -> str:
         """Change ce qui diffère entre `before` et `after`."""
@@ -129,8 +138,7 @@ class GoogleAgenda:
         original = self._api.call("GET", path, params={"fields": _COPIED_FIELDS})
         body = {**original, **changes}
         for side in ("start", "end"):
-            # Un vide efface dans un changement, mais n'a pas de sens dans un nouvel évènement.
-            body[side] = {name: value for name, value in body[side].items() if value is not None}
+            body[side] = _without_empty(body[side])
         # La copie d'abord : une panne entre les deux laisse un double, jamais un trou.
         made = self._api.call(
             "POST",
@@ -154,22 +162,14 @@ def _event_path(calendar_id: str, event_id: str) -> str:
     return f"calendars/{quote(calendar_id, safe='')}/events/{quote(event_id, safe='')}"
 
 
-def _next(path: str, params: Mapping[str, str | int]) -> Any:
-    def _page_after(page: Mapping[str, Any]) -> tuple[str, dict[str, str | int]] | None:
-        token = page.get("nextPageToken")
-        return (path, {**params, "pageToken": token}) if isinstance(token, str) else None
-
-    return _page_after
-
-
 def _calendar(item: Mapping[str, Any]) -> OnlineCalendar:
     calendar_id, is_main = str(item["id"]), item.get("primary") is True
-    name = text(item.get("summaryOverride") or item.get("summary"), MAX_NAME_CHARS)
+    name = clean_line(item.get("summaryOverride") or item.get("summary"), MAX_NAME_CHARS)
     return OnlineCalendar(
         id=calendar_id,
         name=name or "Google Agenda",
         # L'agenda principal porte l'adresse du compte.
-        owner=text(calendar_id, MAX_NAME_CHARS) if is_main else "",
+        owner=clean_line(calendar_id, MAX_NAME_CHARS) if is_main else "",
         is_main=is_main,
         # « freeBusyReader » : seulement les heures prises de quelqu'un d'autre, sans titre.
         is_shown=item.get("selected") is True and item.get("accessRole") != "freeBusyReader",
@@ -230,8 +230,8 @@ def _event(calendar_id: str, item: Mapping[str, Any]) -> Event | None:
     except (KeyError, TypeError, ValueError, OSError, OverflowError):
         return None
     title, place = (
-        text(item.get("summary"), MAX_TITLE_CHARS),
-        text(item.get("location"), MAX_TITLE_CHARS),
+        clean_line(item.get("summary"), MAX_TITLE_CHARS),
+        clean_line(item.get("location"), MAX_TITLE_CHARS),
     )
     key = _key(calendar_id, item)
     return Event(title, place, starts, max(starts, ends), is_all_day, key, _tells_guests(item))
@@ -242,6 +242,11 @@ def _side(moment: datetime, *, is_all_day: bool) -> dict[str, str | None]:
     if is_all_day:
         return {"date": moment.date().isoformat(), "dateTime": None, "timeZone": None}
     return {"date": None, "dateTime": moment.astimezone().isoformat()}
+
+
+def _without_empty(side: Mapping[str, Any]) -> dict[str, Any]:
+    """Un vide efface dans un changement, mais n'a pas de sens dans un nouvel évènement."""
+    return {name: value for name, value in side.items() if value is not None}
 
 
 def _local(moment: str) -> datetime:

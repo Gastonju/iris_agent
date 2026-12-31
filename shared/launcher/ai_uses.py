@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
+    AUTONOMOUS_ACTIONS_KEY,
     FOCUS_GUARD_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
@@ -53,6 +54,12 @@ AI_USES: tuple[AiUse, ...] = (
         ARTICLE_READER_KEY,
         "Quand tu demandes un résumé, une explication ou une réponse : le texte choisi, "
         "l'article ou le PDF entier avec ses images, ou l'image que tu entoures à l'écran.",
+    ),
+    AiUse(
+        ConsentFeature.CLOUD_ACTIONS,
+        AUTONOMOUS_ACTIONS_KEY,
+        "Quand tu envoies une demande : ses mots, et ce que disent les fiches pas encore "
+        "terminées. Jamais leurs numéros de téléphone, leurs e-mails, ni ta liste de contacts.",
     ),
 )
 
