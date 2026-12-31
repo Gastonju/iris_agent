@@ -182,7 +182,7 @@ def test_the_sheets_of_a_workbook_are_accounts(tmp_path: Path) -> None:
         ("Novembre", "Décembre"),
         ("Feuil1", "Feuil2"),
         # Un seul est nommé : l'autre est peut-être le même.
-        ("Compte courant", "Opérations à venir"),
+        ("Compte courant", "Opérations du mois"),
         ("Opérations", "Compte courant"),
         ("Account summary", "Account activity (continued)"),
         ("Opérations du compte", "Chèques émis"),
@@ -203,6 +203,25 @@ def test_the_sheets_of_a_workbook_are_accounts(tmp_path: Path) -> None:
 def test_the_same_account_written_twice_is_one(first: str, second: str) -> None:
     (part,) = _two(first, second).parts
     assert (part.name, len(part.operations)) == ("", 5)
+
+
+@pytest.mark.parametrize(
+    ("title", "is_done"),
+    [
+        ("Opérations à venir", False),
+        ("Paiements par carte en cours", False),
+        ("Reverted from May 1, 2026 to May 31, 2026", False),
+        ("Vorgemerkte Umsätze", False),
+        ("Découvert autorisé : 200,00 €", True),
+        ("Authorized user transactions", True),
+        ("Returned checks", True),
+        ("Compte tenu en euros", True),
+    ],
+)
+def test_a_table_of_operations_that_did_not_happen(title: str, is_done: bool) -> None:
+    """Laissées de côté, mais comptées : la personne le voit."""
+    (part,) = _two("Compte courant", title).parts
+    assert (len(part.operations), part.skipped) == ((5, 0) if is_done else (3, 2))
 
 
 def test_an_account_alone_has_no_need_for_a_name() -> None:

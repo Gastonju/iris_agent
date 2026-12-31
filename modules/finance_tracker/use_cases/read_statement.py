@@ -7,7 +7,7 @@ ici : la personne vérifie avant.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -25,6 +25,7 @@ from modules.finance_tracker.entities.bank_statement import (
     StatementPart,
 )
 from modules.finance_tracker.use_cases.account_titles import name_accounts, titles_in
+from modules.finance_tracker.use_cases.card_details import with_card_details, without_their_total
 from modules.finance_tracker.use_cases.check_balance import (
     Step,
     check_both_ends,
@@ -47,9 +48,21 @@ from modules.finance_tracker.use_cases.find_purchase_sign import (
     turn_around,
     with_owed_balance,
 )
+from modules.finance_tracker.use_cases.find_sides import choose_sides, side_said_in
 from modules.finance_tracker.use_cases.find_tables import Table, find_tables
-from modules.finance_tracker.use_cases.guess_columns import guess_roles
-from modules.finance_tracker.use_cases.read_lines import Line, Lines, read_lines, with_sign
+from modules.finance_tracker.use_cases.guess_columns import (
+    guess_roles,
+    ways_to_read_sums,
+    with_hidden_balance,
+)
+from modules.finance_tracker.use_cases.operation_states import is_section_not_done
+from modules.finance_tracker.use_cases.read_lines import (
+    Line,
+    Lines,
+    asks_sign,
+    read_lines,
+    with_sign,
+)
 from modules.finance_tracker.use_cases.read_surroundings import (
     LineKind,
     Surroundings,
@@ -60,6 +73,9 @@ from modules.finance_tracker.use_cases.statement_cells import read_text, tidy
 from shared.table_cells import Cell, Habits, simple_text
 
 _SAMPLES = 3
+# Assez de libellés du même avis pour dire laquelle de deux colonnes est ce qui sort.
+_LEAST_VOTES = 4
+_MOST_VOTES = 0.85
 _SUMS = (ColumnRole.AMOUNT, ColumnRole.DEBIT, ColumnRole.CREDIT, ColumnRole.BALANCE)
 # Un trimestre sans aucune opération se peut. « Taux du 01/01 au 31/12 » parle d'autre chose.
 _LONGEST_GAP = timedelta(days=100)
@@ -119,6 +135,9 @@ def read_statement(
     chosen = roles if roles is not None else known.roles if known else None
     found, is_sure = _roles_of(main) if chosen is None else (_fit(chosen, main.width), True)
     layout = replace(known or Layout(signature, ()), roles=found)
+    if not is_sure and (proven := _proven_roles(tables, main, layout, today)):
+        found, is_sure = proven, True
+        layout = replace(layout, roles=found)
     if not (is_sure and is_understood(found)):
         return BankStatement(layout, _columns(main, found), ())
     alike = [table for table in tables if _plain_titles(table) == _plain_titles(main)]
@@ -132,7 +151,7 @@ def read_statement(
         without = _read_all(tables, main, replace(layout, roles=others), today)
         if _count_links(without) > _count_links(read):
             found, layout, read = others, replace(layout, roles=others), without
-    read = [(around, _with_proven_signs(lines)) for around, lines in read]
+    read = with_card_details([(around, _with_proven_signs(lines)) for around, lines in read])
     lines = [lines for _, lines in read]
     asks_if_card, is_card = ask_if_card(lines, layout.is_card, is_card)
     if asks_if_card:
@@ -166,9 +185,51 @@ def read_statement(
 def _roles_of(table: Table) -> tuple[Roles, bool]:
     """Rôles d'un tableau, et faux s'il faut demander à la personne."""
     roles = find_roles(table.titles or ("",) * table.width, table.rows)
-    if is_understood(roles):
-        return roles, True
-    return guess_roles(table.rows, roles, has_titles=bool(table.titles))
+    is_sure = is_understood(roles)
+    if not is_sure:
+        roles, is_sure = guess_roles(table.rows, roles, has_titles=bool(table.titles))
+    return with_hidden_balance(table.rows, roles), is_sure
+
+
+def _proven_roles(
+    tables: Sequence[Table], main: Table, layout: Layout, today: date
+) -> Roles | None:
+    """Rôles que les soldes prouvent, ou que presque tous les libellés disent, `None` sinon."""
+    if ColumnRole.DAY not in layout.roles:
+        return None
+    ways = [
+        (roles, _read_all(tables, main, replace(layout, roles=roles), today))
+        for roles in ways_to_read_sums(main.rows, layout.roles)
+    ]
+    right = [roles for roles, read in ways if _is_right(read, today)]
+    if len(right) == 1:
+        return right[0]
+    said = [roles for roles, read in ways if not right and _agrees_with_words(read)]
+    return said[0] if len(said) == 1 else None
+
+
+def _is_right(read: Iterable[tuple[Surroundings, Lines]], today: date) -> bool:
+    parts = [
+        _part_or_debt(key, group, today, are_fees_sure=False)
+        for key, group in _gather(read).items()
+    ]
+    return bool(parts) and all(part.check is BalanceCheck.RIGHT for part in parts)
+
+
+def _agrees_with_words(read: Iterable[tuple[Surroundings, Lines]]) -> bool:
+    """Vrai si le sens de presque chaque montant est celui que dit son libellé."""
+    votes = [_vote_of(line) for _, lines in read for line in lines.lines]
+    return votes.count(1) >= _LEAST_VOTES and votes.count(1) > _MOST_VOTES * (
+        votes.count(1) + votes.count(-1)
+    )
+
+
+def _vote_of(line: Line) -> int:
+    """1 si le libellé dit le même sens que le montant, -1 s'il dit l'inverse, 0 s'il se tait."""
+    amount = line.operation.amount
+    if not amount:
+        return 0
+    return side_said_in(line.operation.label) * (1 if amount > 0 else -1)
 
 
 def _fit(roles: Sequence[ColumnRole], width: int) -> Roles:
@@ -211,6 +272,10 @@ def _read_all(
         if is_understood(roles):
             around = replace(text, name=name)
             lines = read_lines(table, roles, month_first, around, layout.currency, today)
+            if table is not main and is_section_not_done(table.heading):
+                # « Reverted from May 1 », « Opérations à venir » : elles n'ont pas eu lieu.
+                skipped = Counter((line.account, line.currency) for line in lines.lines)
+                lines = replace(lines, lines=(), balances=(), skipped=skipped)
             read.append((around, lines))
     return read
 
@@ -280,7 +345,13 @@ def _part_or_debt(key: _Key, group: _Group, today: date, are_fees_sure: bool) ->
 
 def _part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> StatementPart:
     """Un compte du relevé, dont chaque ligne qui parle d'un solde en est un, ou une opération."""
+    group = replace(group, lines=without_their_total(group.lines))
     part = _read_part(key, group, today, are_fees_sure)
+    if any(LineDoubt.NO_SIGN in operation.doubts for operation in part.operations):
+        said = replace(group, lines=without_their_total(_with_said_sides(group.lines, part)))
+        other = _read_part(key, said, today, are_fees_sure)
+        if part.check is not BalanceCheck.RIGHT or other.check is BalanceCheck.RIGHT:
+            group, part = said, other
     lines: list[Line] = []
     found: list[tuple[WrittenBalance, int | None]] = []
     for line in group.lines:
@@ -289,6 +360,12 @@ def _part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> Stateme
             lines.append(line)
         else:
             found.append((WrittenBalance(LineKind.BALANCE, amount, day), len(lines)))
+    if part.check is BalanceCheck.WRONG:
+        # « Total des frais : 1,08 », sous le solde final : sans jour, ce n'est pas une opération.
+        dated = [line for line in group.lines if line.operation.day is not None]
+        other = _read_part(key, replace(group, lines=dated), today, are_fees_sure)
+        if other.check is BalanceCheck.RIGHT:
+            return other
     # Un solde dit où le compte commence ou finit. Un total ne dit rien : il s'oublie.
     for balances in ([*group.balances, *found], group.balances) if found else ():
         without = replace(group, lines=lines, balances=balances)
@@ -300,6 +377,30 @@ def _part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> Stateme
         ):
             return other
     return part
+
+
+def _with_said_sides(lines: Sequence[Line], part: StatementPart) -> list[Line]:
+    """Donne leur sens aux montants sans signe : les mots le disent, les soldes le prouvent.
+
+    Args:
+        lines: Les lignes d'un compte.
+        part: Ce qui en a été lu sans connaître ces sens.
+    """
+    unsaid = [line for line in lines if asks_sign(line)]
+    amounts = [abs(line.operation.amount or Decimal(0)) for line in unsaid]
+    known = [line for line in lines if not asks_sign(line)]
+    # Une dette vue par la banque : les soldes y prouvent l'inverse de ce que disent les mots.
+    are_words_right = sum(map(_vote_of, known)) >= 0
+    said = [
+        side_said_in(line.operation.label) if are_words_right and not line.contradicts_itself else 0
+        for line in unsaid
+    ]
+    sides: Sequence[int] = ()
+    if part.opening is not None and part.closing is not None and not part.uncounted:
+        moved = part.closing - part.opening - _total(map(_amount, known))
+        sides = choose_sides(amounts, said, moved)
+    found = iter(sides or said)
+    return [with_sign(line, next(found)) if asks_sign(line) else line for line in lines]
 
 
 def _are_both_ends(part: StatementPart, sums: Set[Decimal]) -> bool:

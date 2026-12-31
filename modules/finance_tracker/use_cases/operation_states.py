@@ -45,6 +45,18 @@ _NOT_DONE = (
     r"|devolvid\w*|zuruckge\w*|expired|cofniet\w*|zamitnut\w*|elutasit\w*|respins\w*"
     r"|kanseller\w*|avbrut\w*|odbijen\w*|geri alindi|tagasi lukatud)"
 )
+# Au début d'un titre seulement : « Découvert autorisé » et « Returned checks » parlent d'autre
+# chose que d'opérations qui n'ont pas eu lieu.
+_OPERATIONS = (
+    r"(?:transactions?|operations?|mouvements?|payments?|paiements?|virements?|prelevements?|achats?"
+    r"|umsatze|buchungen|movimientos|operaciones|movimenti|operazioni|transacoes|movimentos"
+    r"|transacties|(?:par )?cartes?|card|bancaires?)"
+)
+_SECTION_NOT_DONE = re.compile(
+    rf"(?:{_OPERATIONS} )*(?:pending|upcoming|scheduled|reverted|declined|cancell?ed|failed|a venir"
+    r"|en attente|en cours|annule\w*|refuse\w*|rejete\w*|vorgemerkte?|ausstehende?|offene"
+    r"|pendientes?|pendentes?|in attesa|in sospeso|openstaande?|in behandeling)\b"
+)
 _SAYS_DONE = re.compile(rf"\b{_DONE}\b")
 _SAYS_NOT_DONE = re.compile(rf"\b(?:{_NOT_DONE}|{_NOT} {_DONE})\b")
 
@@ -56,6 +68,15 @@ def is_not_done(text: str) -> bool:
         text: « En attente », « Refusé », « Not booked »…
     """
     return _SAYS_NOT_DONE.search(simple_text(text)) is not None
+
+
+def is_section_not_done(title: str) -> bool:
+    """Vrai si un titre annonce des opérations qui n'ont pas eu lieu, ou pas encore.
+
+    Args:
+        title: « Opérations à venir », « Reverted from May 1 », « Vorgemerkte Umsätze »…
+    """
+    return _SECTION_NOT_DONE.match(simple_text(title)) is not None
 
 
 def is_a_state(text: str) -> bool:

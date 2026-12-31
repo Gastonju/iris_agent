@@ -99,7 +99,7 @@ _TOTALS = frozenset(
 _AROUND_TOTALS = frozenset(
     """
     sous sub general generale operations operation mouvements transactions debit debits credit
-    credits periode period mois month montant montants amount number nombre is
+    credits periode period mois month montant montants amount number nombre is closing ending final
     """.split()
 )
 # « Total deposits and additions » : seulement derrière le mot « total », car « Carte Total » est un
@@ -123,6 +123,11 @@ _MOVEMENTS = frozenset(
 )
 # Des banques datent la ligne qui additionne les mouvements : elle n'est pas une opération.
 _TURNOVERS = frozenset("kaive turnover apgrozijums apyvarta".split())
+# « B/F BALANCE », « BALANCE C/F » : reportée de la page d'avant, ou à la suivante.
+_SHORT_FORMS = (
+    (re.compile(r"\bb f\b"), "brought forward"),
+    (re.compile(r"\bc f\b"), "carried forward"),
+)
 # « S A L D O » : une banque brésilienne espace les lettres de sa dernière ligne.
 _SPACED_OUT = re.compile(r"\b(?:[a-z] ){3,}[a-z]\b")
 _IN_A_TOTAL = _TOTALS | _AROUND_TOTALS | _LINKS
@@ -146,7 +151,7 @@ _ORDINAL = r"(?:er|st|nd|rd|th)"
 # « 30/11/2026 », « 2026-11-30 », « 1er décembre 2026 », « December 1, 2026 ».
 _DATE = re.compile(
     r"\b(?:\d{1,2}([./-])\d{1,2}\1(?:\d{4}|\d{2})|\d{4}([./-])\d{1,2}\2\d{1,2}"
-    rf"|\d{{1,2}}(?:{_ORDINAL}|\.)?\s(?:de\s)?{_A_MONTH}\s(?:de\s)?\d{{4}}"
+    rf"|\d{{1,2}}(?:{_ORDINAL}|\.)?\s?(?:de\s)?{_A_MONTH}\s?(?:de\s)?\d{{4}}"
     rf"|{_A_MONTH}\s\d{{1,2}}{_ORDINAL}?,?\s\d{{4}})\b",
     re.IGNORECASE,
 )
@@ -275,6 +280,8 @@ def _said_in(label: str) -> str:
 
 def _words_of(text: str) -> list[str]:
     plain = simple_text(text)
+    for short, whole in _SHORT_FORMS:
+        plain = short.sub(whole, plain)
     return _SPACED_OUT.sub(lambda found: found[0].replace(" ", ""), plain).split()
 
 
