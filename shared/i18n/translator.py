@@ -756,6 +756,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "{h} h": "{h} h",
     "{h} h {m:02d}": "{h} h {m:02d}",
     "à remplir": "to fill in",
+    "Dans tes contacts, clique sur la bonne personne :": (
+        "In your contacts, click the right person:"
+    ),
+    "Il y en a {n} de plus : écris le nom entier.": "There are {n} more: type the full name.",
     "déjà passé": "already past",
     "déjà passée": "already past",
     "de 1 à {n}": "from 1 to {n}",
@@ -831,15 +835,78 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Appeler à nouveau": "Call again",
     "Confirmer et appeler": "Confirm and call",
     (
-        "Passe ce numéro à l'appli d'appels de ton PC, comme « Mobile connecté » sous Windows. "
-        "C'est toi qui parles."
+        "Appelle avec ton téléphone, par l'appli d'appels de ton PC, comme « Mobile connecté » "
+        "sous Windows. C'est toi qui parles."
     ): (
-        "Gives this number to the calling app of your PC, like Phone Link on Windows. You do the "
-        "talking."
+        "Calls with your phone, through the calling app of your PC, like Phone Link on Windows. "
+        "You do the talking."
     ),
     (
-        "Ton appli d'appels s'ouvre avec ce numéro. Si rien ne vient, compose-le sur ton téléphone."
-    ): "Your calling app opens with this number. If nothing comes, dial it on your phone.",
+        "Ton appli d'appels s'ouvre et l'appel part. Si rien ne vient, appuie sur « Appeler », ou "
+        "compose le numéro sur ton téléphone."
+    ): (
+        "Your calling app opens and the call starts. If nothing comes, press “Call”, or dial the "
+        "number on your phone."
+    ),
+    "Appeler en disant « Hi Iris »": "Call by saying “Hi Iris”",
+    (
+        "Dis « Hi Iris, appelle Martial » : si Martial est dans tes contacts, l'appel part sans un "
+        "clic. Dis « stop » pour l'arrêter."
+    ): (
+        "Say “Hi Iris, call Martial”: if Martial is in your contacts, the call starts without a "
+        "click. Say “stop” to stop it."
+    ),
+    (
+        "Dis « Hi Iris, appelle Martial » : si Martial est dans tes contacts, ton appli d'appels "
+        "s'ouvre avec son numéro, et tu valides."
+    ): (
+        "Say “Hi Iris, call Martial”: if Martial is in your contacts, your calling app opens with "
+        "their number, and you confirm."
+    ),
+    (
+        "Le micro reste ouvert tant que c'est allumé. Ce qu'Iris entend n'est ni enregistré ni "
+        "envoyé. Prend environ 1 Go de mémoire."
+    ): (
+        "The microphone stays open while this is on. What Iris hears is neither recorded nor "
+        "sent. Uses about 1 GB of memory."
+    ),
+    "Télécharge d'abord l'oreille d'Iris, dans l'onglet « Demander ».": (
+        "First download Iris's ear, in the “Ask” tab."
+    ),
+    "Iris se prépare à t'écouter…": "Iris is getting ready to listen…",
+    "Iris t'écoute.": "Iris is listening.",
+    "Ça n'a pas marché. Éteins ce réglage, puis rallume-le.": (
+        "It didn't work. Turn this setting off, then on again."
+    ),
+    "Je t'écoute": "I'm listening",
+    "Dis par exemple : « Appelle Martial ».": "For example, say: “Call Martial”.",
+    "Je n'ai pas compris": "I didn't understand",
+    "Dis par exemple : « Hi Iris, appelle Martial ».": (
+        "For example, say: “Hi Iris, call Martial”."
+    ),
+    "J'appelle {topic}": "Calling {topic}",
+    "Dis « stop » ou clique sur « Annuler » pour arrêter.": "Say “stop” or click “Cancel” to stop.",
+    "Appeler {topic} ?": "Call {topic}?",
+    "Je ne suis pas certain du nom. Dis « oui », ou clique.": (
+        "I'm not certain of the name. Say “yes”, or click."
+    ),
+    "Qui veux-tu appeler ?": "Who do you want to call?",
+    "Dis son nom ou clique. Ce sont les plus proches dans tes contacts.": (
+        "Say their name or click. These are the closest in your contacts."
+    ),
+    "{topic} contacts portent ce nom, en voici trois. Dis le nom entier, ou clique.": (
+        "{topic} contacts have this name, here are three. Say the whole name, or click."
+    ),
+    "« {topic} » n'est pas dans tes contacts": "“{topic}” isn't in your contacts",
+    "Ajoute son numéro, puis redemande-moi.": "Add their number, then ask me again.",
+    "À toi de lancer l'appel": "Your turn to start the call",
+    "Ton appli d'appels est ouverte. Appuie sur « Appeler », ou compose le numéro.": (
+        "Your calling app is open. Press “Call”, or dial the number."
+    ),
+    "L'appel n'est pas parti": "The call didn't start",
+    "Aucune appli de ce PC ne peut appeler. Relie d'abord ton téléphone à ton PC.": (
+        "No app on this PC can make calls. First link your phone to your PC."
+    ),
     "Ensuite, clique ici sur « C'est fait ».": "Then click “It's done” here.",
     (
         "Rien ne s'est ouvert : ce PC n'a pas trouvé d'appli pour appeler. Compose le numéro sur "
@@ -950,6 +1017,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Aucun contact. Ajoute les personnes à qui tu écris souvent.": (
         "No contacts yet. Add the people you often write to."
+    ),
+    "Chercher un contact": "Search contacts",
+    "Contacts : {n}.": "Contacts: {n}.",
+    "Trouvés : {n} sur {total}.": "Found: {n} of {total}.",
+    "Personne ne correspond à ta recherche.": "Nobody matches your search.",
+    "Les {shown} premiers sont affichés : cherche les autres par leur nom.": (
+        "The first {shown} are shown: search for the others by name."
     ),
     "Ajouter un contact": "Add a contact",
     "Retirer un contact": "Remove a contact",

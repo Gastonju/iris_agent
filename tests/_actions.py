@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -86,6 +87,18 @@ class FakeNotebook:
             others = (one for one in self.contacts if one.name.casefold() != name.casefold())
             self.contacts = tuple(others)
         return not self.is_broken
+
+    def keep_account_contacts(self, source: str, contacts: Sequence[Contact]) -> bool:
+        """Voir `Notebook`."""
+        if not self.is_broken:
+            others = (one for one in self.contacts if one.source != source)
+            kept = (*others, *(replace(one, source=source) for one in contacts))
+            self.contacts = tuple(sorted(kept, key=lambda one: one.name.casefold()))
+        return not self.is_broken
+
+    def forget_account_contacts(self, source: str) -> bool:
+        """Voir `Notebook`."""
+        return self.keep_account_contacts(source, ())
 
     def add_to_history(self, past: PastAction) -> bool:
         """Voir `Notebook`."""

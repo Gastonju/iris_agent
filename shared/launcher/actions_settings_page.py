@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QHideEvent
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
@@ -11,7 +13,7 @@ from shared.clean_text import clean_line
 from shared.email_address import is_email
 from shared.i18n import tr
 from shared.launcher.actions_ask_page import ACTIONS_AI_DESCRIPTION, ACTIONS_AI_TITLE
-from shared.launcher.actions_controls import ActionsControls
+from shared.launcher.actions_controls import ActionsControls, VoiceState, WakeState
 from shared.launcher.actions_fields import (
     Cell,
     breakable,
@@ -19,7 +21,9 @@ from shared.launcher.actions_fields import (
     make_plain_button,
     message_email,
     message_phone,
+    number_text,
 )
+from shared.launcher.actions_voice_zone import VOICE_TEXTS
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.fit_row import FitRow
 from shared.launcher.holdings_form import REFUSED
@@ -31,6 +35,7 @@ from shared.launcher.widgets import (
     build_settings_row,
     build_settings_section,
     fill_card,
+    make_label,
     make_line,
     make_paragraph,
     make_text_field,
@@ -38,10 +43,15 @@ from shared.launcher.widgets import (
     swap_widget,
 )
 from shared.phone_number import is_international
+from shared.plain_text import plain
 from shared.ui_theme.theme import Theme
 
 _GAP_PX = 16
 _NAME_WIDTH_PX = 240
+# Chaque ligne coûte une dizaine de millisecondes : deux mille figeaient la fenêtre trente secondes.
+MAX_ROWS = 20
+# Noms de marque : ils ne se traduisent pas.
+_ACCOUNTS = {"google": "Google", "icloud": "iCloud"}
 
 # Textes sources en français, à traduire avec `tr()`.
 NO_NAME = "Écris son nom."
@@ -50,6 +60,35 @@ BAD_PHONE = "Vérifie le numéro : il commence par l'indicatif du pays, comme +3
 BAD_EMAIL = "Vérifie l'adresse e-mail, comme prenom@exemple.fr."
 KNOWN_NAME = "Ce nom est déjà dans tes contacts. Modifie-le, ou choisis-en un autre."
 FULL = "Iris garde {n} contacts au plus. Retire d'abord une personne à qui tu n'écris plus."
+NO_CONTACT = "Aucun contact. Ajoute les personnes à qui tu écris souvent."
+NOT_OPENED = "Tes contacts ne s'ouvrent pas pour l'instant."
+TOTAL = "Contacts : {n}."
+FOUND = "Trouvés : {n} sur {total}."
+NOT_FOUND = "Personne ne correspond à ta recherche."
+FIRST_ONES = "Les {shown} premiers sont affichés : cherche les autres par leur nom."
+HANDS_FREE_TITLE = "Appeler en disant « Hi Iris »"
+HANDS_FREE_CALLS = (
+    "Dis « Hi Iris, appelle Martial » : si Martial est dans tes contacts, l'appel part sans un "
+    "clic. Dis « stop » pour l'arrêter."
+)
+# macOS et Linux : seule l'appli du système peut lancer l'appel.
+HANDS_FREE_OPENS = (
+    "Dis « Hi Iris, appelle Martial » : si Martial est dans tes contacts, ton appli d'appels "
+    "s'ouvre avec son numéro, et tu valides."
+)
+HANDS_FREE_MICROPHONE = (
+    "Le micro reste ouvert tant que c'est allumé. Ce qu'Iris entend n'est ni enregistré ni "
+    "envoyé. Prend environ 1 Go de mémoire."
+)
+# Ce qui s'ajoute au texte, selon l'état de l'écoute.
+WAKE_TEXTS = {
+    WakeState.OFF: "",
+    WakeState.NO_EAR: "Télécharge d'abord l'oreille d'Iris, dans l'onglet « Demander ».",
+    WakeState.STARTING: "Iris se prépare à t'écouter…",
+    WakeState.LISTENING: "Iris t'écoute.",
+    WakeState.NO_MICROPHONE: VOICE_TEXTS[VoiceState.NO_MICROPHONE],
+    WakeState.FAILED: "Ça n'a pas marché. Éteins ce réglage, puis rallume-le.",
+}
 STILL_BROKEN = (
     "Le coffre à mots de passe ne répond toujours pas. Redémarre ton ordinateur, puis réessaie."
 )
@@ -90,6 +129,8 @@ class SettingsPage(QWidget):
         self._layout.addWidget(self._contacts)
         self._refresh()
         actions.changed.connect(self._refresh)
+        if actions.hands_free is not None:
+            actions.hands_free.changed.connect(self._refresh)
 
     def hideEvent(self, event: QHideEvent) -> None:
         """Garde le nom, même si la personne quitte la page sans quitter le champ."""
@@ -150,7 +191,9 @@ class SettingsPage(QWidget):
         actions, voice = self._actions, self._actions.voice
         can_speak = voice is not None and voice.can_speak
         speaks = voice is not None and voice.speaks
-        return actions.status, actions.ai_consent_granted, can_speak, speaks
+        listening = actions.hands_free
+        wake = None if listening is None else (listening.is_on, listening.state)
+        return actions.status, actions.ai_consent_granted, can_speak, speaks, wake
 
     def _build_general(self) -> QWidget:
         theme, actions, voice = self._theme, self._actions, self._actions.voice
@@ -176,6 +219,13 @@ class SettingsPage(QWidget):
             toggle = make_toggle(theme, voice.speaks, voice.set_speaks)
             rows.append(build_settings_row(theme, title, text, toggle))
             names.append(title)
+        if (listening := actions.hands_free) is not None:
+            what = HANDS_FREE_CALLS if listening.is_direct else HANDS_FREE_OPENS
+            parts = (what, HANDS_FREE_MICROPHONE, WAKE_TEXTS[listening.state])
+            told = " ".join(tr(part) for part in parts if part)
+            toggle = make_toggle(theme, listening.is_on, listening.set_on)
+            rows.append(build_settings_row(theme, tr(HANDS_FREE_TITLE), told, toggle))
+            names.append(tr(HANDS_FREE_TITLE))
         for row, name in zip(rows, names, strict=True):
             for switch in row.findChildren(ToggleSwitch):
                 switch.setAccessibleName(name)
@@ -226,49 +276,62 @@ class _ContactsCard(Card):
         self._refused = make_paragraph(tr(REFUSED), theme.red)
         self._refused.hide()
         self._layout.addWidget(self._refused)
+        self._search = make_text_field(theme, MAX_SHORT_CHARS)
+        self._search.setPlaceholderText(tr("Chercher un contact"))
+        self._search.setAccessibleName(tr("Chercher un contact"))
+        self._search.textChanged.connect(self._show)
+        self._layout.addWidget(self._search)
+        self._told = make_paragraph("", theme.slate_600)
+        self._layout.addWidget(self._told)
+        self._rows: list[_ContactRow] = []
+        # Ce qui se cherche de chacun, calculé à la première recherche.
+        self._words: list[str] = []
         self._shown = self._state()
-        self._rows = self._build_rows()
-        self._layout.addWidget(self._rows)
+        self._show()
 
     def follow(self) -> None:
         """Remet la liste à jour. Le formulaire ouvert ne bouge pas."""
         if self._state() != self._shown:
-            self._shown = self._state()
-            self._rows = swap_widget(self._layout, self._rows, self._build_rows())
+            self._shown, self._words = self._state(), []
+            self._show()
 
     def _state(self) -> tuple[tuple[Contact, ...], bool]:
         return self._actions.contacts, self._actions.is_memory_broken
 
-    def _build_rows(self) -> QWidget:
-        theme, rows, (contacts, is_broken) = self._theme, QWidget(), self._shown
-        column = QVBoxLayout(rows)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(12)
+    def _show(self) -> None:
+        """Montre les premiers contacts cherchés. Une ligne coûte cher à créer : elle resservira."""
+        found = self._found()
+        shown = found[:MAX_ROWS]
+        while len(self._rows) < len(shown):
+            row = _ContactRow(self._theme, self._open_form, self._forget)
+            self._layout.addWidget(row)
+            self._rows.append(row)
+        for index, row in enumerate(self._rows):
+            row.show_contact(shown[index] if index < len(shown) else None)
+        self._told.setText(self._told_about(found))
+        self._search.setVisible(bool(self._shown[0]))
+
+    def _found(self) -> Sequence[Contact]:
+        contacts, _ = self._shown
+        wanted = plain(self._search.text()).split()
+        if not wanted:
+            return contacts
+        if not self._words:
+            self._words = [plain(f"{one.name} {one.phone} {one.email}") for one in contacts]
+        pairs = zip(contacts, self._words, strict=True)
+        return [one for one, words in pairs if all(word in words for word in wanted)]
+
+    def _told_about(self, found: Sequence[Contact]) -> str:
+        """Combien il y en a, et ce qui n'est pas affiché. Déjà traduit."""
+        contacts, is_broken = self._shown
         if not contacts:
-            text = tr("Aucun contact. Ajoute les personnes à qui tu écris souvent.")
-            if is_broken:
-                text = tr("Tes contacts ne s'ouvrent pas pour l'instant.")
-            column.addWidget(make_paragraph(text, theme.slate_600))
-        for contact in contacts:
-            column.addWidget(make_line(theme))
-            row = QHBoxLayout()
-            row.setSpacing(8)
-            texts = QVBoxLayout()
-            texts.setSpacing(2)
-            texts.addWidget(make_paragraph(breakable(contact.name), theme.slate_900, bold=True))
-            ways = " · ".join(way for way in (contact.phone, contact.email) if way)
-            texts.addWidget(make_paragraph(breakable(ways), theme.slate_600, size=12))
-            row.addLayout(texts, 1)
-            for text, on_click in (
-                (tr("Modifier"), self._open_form),
-                (tr("Retirer"), self._forget),
-            ):
-                button = make_plain_button(theme, text)
-                button.setAccessibleName(f"{text} : {contact.name}")
-                button.clicked.connect(lambda _=False, act=on_click, contact=contact: act(contact))
-                row.addWidget(button)
-            column.addLayout(row)
-        return rows
+            return tr(NOT_OPENED if is_broken else NO_CONTACT)
+        text = TOTAL if len(found) == len(contacts) else FOUND if found else NOT_FOUND
+        n, total = number_text(len(found)), number_text(len(contacts))
+        told = tr(text).format(n=n, total=total)
+        if len(found) <= MAX_ROWS:
+            return told
+        return f"{told} {tr(FIRST_ONES).format(shown=MAX_ROWS)}"
 
     def _open_form(self, contact: Contact | None) -> None:
         form = _ContactForm(self._theme, self._actions, contact)
@@ -293,6 +356,58 @@ class _ContactsCard(Card):
         )
         if is_agreed:
             self._refused.setVisible(not self._actions.forget_contact(contact.name))
+
+
+class _ContactRow(QWidget):
+    """Une personne de la liste, sous un trait."""
+
+    def __init__(
+        self, theme: Theme, on_edit: Callable[[Contact], None], on_forget: Callable[[Contact], None]
+    ) -> None:
+        super().__init__()
+        self._contact = Contact("")
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(12)
+        column.addWidget(make_line(theme))
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        self._name = make_paragraph("", theme.slate_900, bold=True)
+        self._ways = make_paragraph("", theme.slate_600, size=12)
+        texts.addWidget(self._name)
+        texts.addWidget(self._ways)
+        row.addLayout(texts, 1)
+        self._account = make_label("", color=theme.slate_500, size=12, bold=True)
+        row.addWidget(self._account)
+        self._buttons = []
+        for text, on_click in ((tr("Modifier"), on_edit), (tr("Retirer"), on_forget)):
+            button = make_plain_button(theme, text)
+            button.clicked.connect(lambda _=False, act=on_click: act(self._contact))
+            row.addWidget(button)
+            self._buttons.append(button)
+        column.addLayout(row)
+
+    def show_contact(self, contact: Contact | None) -> None:
+        """Montre cette personne à la place de l'autre. `None` : la ligne disparaît."""
+        # Celui d'un compte reviendrait à la lecture suivante : il se change dans ce compte.
+        is_editable = contact is not None and not contact.source
+        focused = self.focusWidget()
+        if not is_editable and focused is not None:
+            # Sinon Qt passe au bouton suivant, et fait défiler la page jusqu'à lui.
+            focused.clearFocus()
+        self.setVisible(contact is not None)
+        if contact is None or contact == self._contact:
+            return
+        self._contact = contact
+        self._account.setText(_ACCOUNTS.get(contact.source, contact.source))
+        self._account.setVisible(not is_editable)
+        self._name.setText(breakable(contact.name))
+        self._ways.setText(breakable(" · ".join(filter(None, (contact.phone, contact.email)))))
+        for button in self._buttons:
+            button.setAccessibleName(f"{button.text()} : {contact.name}")
+            button.setVisible(is_editable)
 
 
 class _ContactForm(QWidget):
@@ -348,7 +463,7 @@ class _ContactForm(QWidget):
             message_email(self._email.text()),
         )
         problem = self._problem_with(wanted) or self._keep(wanted)
-        self._problem.setText(tr(problem).format(n=MAX_CONTACTS))
+        self._problem.setText(tr(problem).format(n=number_text(MAX_CONTACTS)))
         self._problem.setVisible(bool(problem))
         if not problem:
             self.closed.emit()
@@ -358,7 +473,8 @@ class _ContactForm(QWidget):
         old_name = "" if self._old is None else self._old.name
         if self._actions.keep_contact(wanted, old_name):
             return ""
-        is_full = self._old is None and len(self._actions.contacts) >= MAX_CONTACTS
+        written = [one for one in self._actions.contacts if not one.source]
+        is_full = self._old is None and len(written) >= MAX_CONTACTS
         return FULL if is_full else REFUSED
 
     def _problem_with(self, wanted: Contact) -> str:
@@ -366,7 +482,9 @@ class _ContactForm(QWidget):
         if not wanted.name:
             return NO_NAME
         old = "" if self._old is None else self._old.name.casefold()
-        others = {one.name.casefold() for one in self._actions.contacts} - {old}
+        # Le même nom dans un compte n'empêche rien : c'est ainsi qu'on corrige son numéro.
+        written = {one.name.casefold() for one in self._actions.contacts if not one.source}
+        others = written - {old}
         if wanted.name.casefold() in others:
             return KNOWN_NAME
         if not wanted.phone and not wanted.email:

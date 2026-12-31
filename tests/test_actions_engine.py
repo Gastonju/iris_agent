@@ -1579,6 +1579,28 @@ def test_contacts_are_tidied(make_bench: MakeBench) -> None:
     assert len(bench.actions.booking_name) == MAX_SHORT_CHARS
 
 
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        # Le prénom seul en désigne plusieurs, à un accent ou une majuscule près.
+        ("zoe", ["Zoé", "Zoé", "Zoé Petit"]),
+        ("Zoé Petit", ["Zoé Petit"]),
+        ("Zo", []),
+        ("Petit", []),
+        ("", []),
+        (" ", []),
+    ],
+)
+def test_who_a_name_can_be(make_bench: MakeBench, name: str, found: list[str]) -> None:
+    """Deux Zoé d'un compte restent deux : l'écran les propose, le module n'en choisit pas."""
+    one, two = (Contact("Zoé", f"+3360000000{n}", source="google") for n in (1, 2))
+    contacts = (one, two, Contact("Zoé Petit", "+33600000003"), THOMAS)
+    bench = make_bench((replace(NEW, recipient="Zoé"),), contacts=contacts)
+    assert [contact.name for contact in bench.actions.contacts_named(name)] == found
+    bench.ask()
+    assert bench.shown == (replace(NEW, recipient="Zoé"),)
+
+
 def test_a_broken_notebook_stops_nothing(make_bench: MakeBench) -> None:
     """Rien n'est retenu, l'écran peut le dire, et l'action se fait quand même."""
     bench = make_bench()

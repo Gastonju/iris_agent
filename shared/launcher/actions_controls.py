@@ -27,6 +27,48 @@ class VoiceState(StrEnum):
     FAILED = "failed"
 
 
+class WakeState(StrEnum):
+    """Où en est l'écoute de « Hi Iris »."""
+
+    OFF = "off"
+    # L'oreille d'Iris n'est pas encore téléchargée.
+    NO_EAR = "no_ear"
+    # L'oreille se charge : quelques secondes.
+    STARTING = "starting"
+    LISTENING = "listening"
+    # Iris réessaie toute seule.
+    NO_MICROPHONE = "no_microphone"
+    FAILED = "failed"
+
+
+class HandsFreeControls(Protocol):
+    """« Hi Iris, appelle Martial », sans un clic. Le micro reste ouvert, rien n'est gardé."""
+
+    @property
+    def changed(self) -> Any:
+        """Signal Qt : l'écoute ou son réglage a changé."""
+        ...
+
+    @property
+    def is_on(self) -> bool:
+        """La personne l'a allumée. Non par défaut."""
+        ...
+
+    @property
+    def state(self) -> WakeState:
+        """Où en est l'écoute."""
+        ...
+
+    @property
+    def is_direct(self) -> bool:
+        """Iris lance l'appel elle-même. Sinon, l'appli d'appels demande de valider."""
+        ...
+
+    def set_on(self, on: bool) -> None:
+        """Allume ou éteint l'écoute, et s'en souvient."""
+        ...
+
+
 class VoiceControls(Protocol):
     """Parler à Iris au lieu d'écrire. Tout reste sur l'ordinateur, rien n'est enregistré."""
 
@@ -105,6 +147,11 @@ class ActionsControls(AiModuleControls, Protocol):
     @property
     def voice(self) -> VoiceControls | None:
         """Demande à la voix, `None` si elle n'existe pas ici."""
+        ...
+
+    @property
+    def hands_free(self) -> HandsFreeControls | None:
+        """« Hi Iris, appelle… », `None` si cette écoute n'existe pas ici."""
         ...
 
     # Demander
@@ -235,11 +282,18 @@ class ActionsControls(AiModuleControls, Protocol):
 
     @property
     def contacts(self) -> tuple[Contact, ...]:
-        """Personnes à qui écrire, par ordre alphabétique."""
+        """Personnes à qui écrire, par ordre alphabétique.
+
+        Celles d'un compte ont une `source`. Deux d'entre elles peuvent avoir le même nom.
+        """
+        ...
+
+    def contacts_named(self, name: str) -> tuple[Contact, ...]:
+        """Les contacts que ce nom, ou ce prénom seul, peut désigner. Aucun n'est choisi."""
         ...
 
     def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
-        """Ajoute un contact, ou remplace celui du même nom.
+        """Ajoute un contact écrit par la personne, ou remplace celui du même nom.
 
         Args:
             contact: Le contact.
@@ -252,7 +306,7 @@ class ActionsControls(AiModuleControls, Protocol):
         ...
 
     def forget_contact(self, name: str) -> bool:
-        """Retire un contact. Rend faux s'il est toujours là."""
+        """Retire un contact écrit par la personne. Rend faux s'il est toujours là."""
         ...
 
     @property

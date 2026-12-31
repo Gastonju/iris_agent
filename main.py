@@ -27,9 +27,12 @@ from PySide6.QtWidgets import QApplication
 from modules.article_reader.article_reader import ArticleReader
 from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
 from modules.autonomous_actions.adapters.desktop import QtDesktop
+from modules.autonomous_actions.adapters.phone_link import create_phone_link
 from modules.autonomous_actions.adapters.sealed_notebook import SealedNotebook
 from modules.autonomous_actions.autonomous_actions import AutonomousActions
+from modules.autonomous_actions.hands_free import HandsFree
 from modules.autonomous_actions.voice_request import VoiceRequest
+from modules.autonomous_actions.wake_word import WakeWord
 from modules.email_coach.email_coach import EmailCoach
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
@@ -414,13 +417,16 @@ def build_tutor(settings: SettingsStore, corner: PageCorner, ear: Ear) -> Tutor 
     )
 
 
-def build_actions(settings: SettingsStore, diary: PlannerDiary, ear: Ear) -> AutonomousActions:
-    """Prépare Autonomous Actions, et le relie à la voix, à l'agenda et aux tâches."""
-    voice = VoiceRequest(settings, ear=ear)
+def build_actions(
+    settings: SettingsStore, diary: PlannerDiary, ear: Ear
+) -> tuple[AutonomousActions, HandsFree]:
+    """Prépare Autonomous Actions, et le relie à la voix, à l'agenda, aux tâches et aux appels."""
+    voice, phone = VoiceRequest(settings, ear=ear), create_phone_link()
+    consents = ConsentManager(SqliteConsentRepository())
     actions = AutonomousActions(
-        ConsentManager(SqliteConsentRepository()),
+        consents,
         SealedNotebook(app_data_dir() / _ACTIONS_FILE),
-        QtDesktop(),
+        QtDesktop(None if phone is None else phone.call),
         diary,
         lambda language: AiInterpreter(language, lambda: actions.ai_consent_granted),
         settings=settings,
@@ -429,7 +435,12 @@ def build_actions(settings: SettingsStore, diary: PlannerDiary, ear: Ear) -> Aut
     voice.setParent(actions)
     voice.heard.connect(actions.ask)
     actions.replied.connect(voice.say)
-    return actions
+    wake = WakeWord(ear, actions)
+    hands_free = HandsFree(actions, wake, consents, phone=phone, parent=actions)
+    if phone is not None:
+        phone.setParent(actions)
+    actions.attach_hands_free(hands_free)
+    return actions, hands_free
 
 
 def _bring_existing_instance_to_front() -> bool:
@@ -568,8 +579,10 @@ def _start_app(
     tasks = TaskList(planner_db)
     calendar = PlannerCalendar(planner_db, tasks)
     agenda_sync = create_agenda_sync(planner_db, calendar, tasks)
-    actions = build_actions(settings, PlannerDiary(agenda_sync, tasks), ear)
+    actions, hands_free = build_actions(settings, PlannerDiary(agenda_sync, tasks), ear)
     app.aboutToQuit.connect(actions.stop)
+    app.aboutToQuit.connect(hands_free.stop)
+    hands_free.start()
 
     # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`
     # est le seul endroit qui construit une 2e présentation, HomeWindow n'a
