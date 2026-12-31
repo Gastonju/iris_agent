@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import Event, Thread
+from typing import ClassVar
 from unittest.mock import Mock
 
 import numpy
@@ -504,7 +505,10 @@ class FakeMicrophone:
 class WakeScene:
     """L'écoute seule."""
 
+    opened: ClassVar[list[WakeScene]] = []
+
     def __init__(self, *said: str | Exception) -> None:
+        self.opened.append(self)
         self.ear, self.microphone = FakeEar(*said), FakeMicrophone()
         self.wake = WakeWord(self.ear, microphone=self.microphone)  # type: ignore[arg-type]
         self.said: list[str] = []
@@ -516,11 +520,17 @@ class WakeScene:
 
 @pytest.fixture
 def quiet_threads() -> Iterator[None]:
+    WakeScene.opened.clear()
     yield
     end = time.monotonic() + 5
-    while any(one.name in ("wake-word", "ear-rest") for one in _threads()):
-        assert time.monotonic() < end, "l'écoute ne s'arrête pas"
-        time.sleep(0.005)
+    try:
+        while any(one.name in ("wake-word", "ear-rest") for one in _threads()):
+            assert time.monotonic() < end, "l'écoute ne s'arrête pas"
+            time.sleep(0.005)
+    finally:
+        # Un essai raté laisse son écoute ouverte : les suivants échoueraient avec lui.
+        for scene in WakeScene.opened:
+            scene.wake.stop()
 
 
 def _threads() -> list[Thread]:
@@ -626,7 +636,8 @@ def test_a_word_said_while_the_ear_writes_is_not_missed() -> None:
     scene.wake.start()
     scene.microphone.hear(SILENCE, SPEECH, SILENCE, SPEECH, SILENCE)
     is_queued.set()
-    _wait(lambda: len(scene.said) == 2 and not scene.wake.is_hearing)
+    # `heard` est prévenu après `is_hearing` : attendre celui-ci ne suffit pas.
+    _wait(lambda: len(scene.said) == 2 and heard[-1:] == [False])
     assert heard == [True, False]
     scene.wake.stop()
 
