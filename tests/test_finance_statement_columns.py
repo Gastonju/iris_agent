@@ -6,6 +6,7 @@ pas de l'argent reçu, et la devise d'un achat à New York n'est pas celle du co
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -469,7 +470,43 @@ def test_the_value_date_is_only_a_last_resort(titles: str, is_value_first: bool)
     ordered = [line[::-1] if is_value_first else line for line in lines]
     rests = ["Concepto;Importe", "PANADERIA;-4,10", "ALQUILER;-650,00"]
     text = "\n".join(";".join([*line, rest]) for line, rest in zip(ordered, rests, strict=True))
-    assert days(only_part(text)) == ["2026-12-14", "2026-12-24"]
+    part = only_part(text)
+    assert days(part) == ["2026-12-14", "2026-12-24"]
+    # Et ce n'est jamais celle de l'achat : une carte à débit différé la répète tout le mois.
+    assert [line.other_day for line in part.operations] == [None, None]
+
+
+@pytest.mark.parametrize(
+    "titles",
+    [
+        "Date operation;Date de comptabilisation",
+        "Transaction Date;Posting Date",
+        "Started Date;Completed Date",
+        "Umsatzdatum;Buchungstag",
+        "Transactiedatum;Boekdatum",
+        "Data operazione;Data contabile",
+        "Date;Date comptable",
+    ],
+)
+@pytest.mark.parametrize("is_debit_first", [False, True])
+def test_the_purchase_and_the_debit_are_both_kept(titles: str, is_debit_first: bool) -> None:
+    """La banque connectée ne donne parfois que le débit : c'est le même achat."""
+    dates = [titles.split(";"), ["24/12/2026", "28/12/2026"], ["14/12/2026", "14/12/2026"]]
+    rests = [
+        "Zyxw date valeur;Libellé;Montant",
+        "31/12/2026;CAFE;-4,10",
+        "31/12/2026;LOYER;-650,00",
+    ]
+    ordered = [line[::-1] if is_debit_first else line for line in dates]
+    statement = read(
+        "\n".join(";".join([*line, rest]) for line, rest in zip(ordered, rests, strict=True))
+    )
+    both = (ColumnRole.DAY, ColumnRole.OTHER_DAY)
+    assert statement.layout.roles[:2] == (both[::-1] if is_debit_first else both)
+    assert statement.layout.roles[2] is ColumnRole.IGNORED
+    (part,) = statement.parts
+    assert days(part) == ["2026-12-14", "2026-12-24"]
+    assert [line.other_day for line in part.operations] == [None, date(2026, 12, 28)]
 
 
 def test_the_value_date_alone_is_the_day() -> None:
@@ -479,7 +516,10 @@ def test_the_value_date_alone_is_the_day() -> None:
 
 
 def test_two_unknown_columns_of_days_are_asked() -> None:
-    asked = read(
-        "Zyxw;Wvut;Date valeur;Libellé;Montant\n24/12/2026;25/12/2026;26/12/2026;CAFE;-4,10"
-    )
+    text = "Zyxw;Wvut;Date valeur;Libellé;Montant\n24/12/2026;25/12/2026;26/12/2026;CAFE;-4,10"
+    asked = read(text)
     assert asked.parts == () and len(asked.columns) == 5
+    # La personne dit laquelle est l'achat, et laquelle le débit.
+    roles = (ColumnRole.OTHER_DAY, ColumnRole.DAY, *asked.layout.roles[2:])
+    (line,) = only_part(text, roles=roles).operations
+    assert (line.day, line.other_day) == (date(2026, 12, 25), date(2026, 12, 24))

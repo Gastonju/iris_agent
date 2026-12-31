@@ -11,7 +11,8 @@ import logging
 import secrets
 import time
 import webbrowser
-from collections.abc import Callable, Iterable, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -41,6 +42,7 @@ from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.entities.operation import Account
 from modules.finance_tracker.use_cases import follow_bank
 from modules.finance_tracker.use_cases.follow_bank import Reading
+from modules.finance_tracker.use_cases.save_statement import linked_account, linked_accounts
 from shared.bookkeeping import ConnectedBank
 from shared.i18n import translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
@@ -702,46 +704,110 @@ def _read_accounts(
     Raises:
         BankError: Aucun compte n'a pu être lu.
     """
-    given = {mark for account in accounts for mark in account.ids}
-    followed = [known for known in ledger.accounts if known.key in link.accounts]
-    is_missing = not accounts or any(known.bank_id not in given for known in followed)
+    # La banque donne parfois plusieurs comptes sous un même numéro, comme un par devise.
+    numbers = Counter(account.ids[0] for account in accounts)
+    unread = numbers.copy()
     parts: list[StatementPart] = []
     problem: BankProblem | None = None
     silent: BankProblem | None = None
     has_read = False
     for account in accounts:
-        mine = [known for known in ledger.accounts if known.bank_id in account.ids]
-        if not mine and any(mark in account.ids for mark, _ in link.skipped):
+        if _is_left_out(account, link, ledger):
             continue
+        mine = linked_accounts(ledger.accounts, account.ids[0])
+        # Deux comptes du même numéro : rien ne dit lequel a une opération sans devise lisible.
+        followed = tuple(mine) if numbers[account.ids[0]] == 1 else ()
         try:
-            found, cut = _read_account(service, account, mine, today)
+            found, cut = _read_account(service, account, mine, followed, today)
         except BankError as error:
             if error.problem in _OF_ONE_ACCOUNT:
                 silent = error.problem
                 continue
             if not has_read:
                 raise
-            return Reading(tuple(parts), error.problem)
+            return Reading(_named(parts, link, ledger, unread), error.problem)
         parts += found
+        unread[account.ids[0]] -= 1
         problem, has_read = problem or cut, True
+    given = _named(parts, link, ledger, unread)
+    linked = [linked_account(ledger, part) for part in given]
+    is_missing = not accounts or any(
+        known.key in link.accounts and known not in linked for known in ledger.accounts
+    )
     if not has_read and (silent or is_missing):
         raise BankError(silent or BankProblem.MISSING_ACCOUNT)
     if silent:
         problem = problem or BankProblem.SILENT_ACCOUNT
     elif is_missing:
         problem = problem or BankProblem.MISSING_ACCOUNT
-    return Reading(tuple(parts), problem)
+    return Reading(given, problem)
+
+
+def _is_left_out(account: BankAccount, link: BankLink, ledger: Ledger) -> bool:
+    """Vrai si la personne n'a voulu de ce compte dans aucune devise.
+
+    Sa première empreinte qu'Iris connaît le dit : les suivantes sont peut-être celles d'un voisin.
+    """
+    for mark in account.ids:
+        if linked_accounts(ledger.accounts, mark):
+            return False
+        if any(mark == skipped for skipped, _ in link.skipped):
+            return True
+    return False
+
+
+def _named(
+    parts: Iterable[StatementPart], link: BankLink, ledger: Ledger, unread: Mapping[str, int]
+) -> tuple[StatementPart, ...]:
+    """Dit de quelle devise est un compte dont la banque ne dit rien, et si un autre manque.
+
+    Deux comptes ont le même numéro, l'un en euros et l'autre en dollars. Le premier parle des
+    euros, le second de rien : rien n'a bougé dans les dollars. Mais s'il n'y a que le premier, les
+    dollars n'ont pas été lus.
+
+    Un compte qui ne répond pas est sans doute celui de la devise connue qui manque. S'il n'en
+    manque pas, il est peut-être de la même devise que l'autre, qui n'est alors pas entier.
+
+    Args:
+        parts: Les comptes lus. Celui dont la banque ne dit rien est vide et sans devise.
+        link: La connexion : elle retient aussi les devises que la personne a laissées de côté.
+        ledger: Le livre.
+        unread: Par numéro, combien de comptes n'ont pas répondu.
+    """
+    same: defaultdict[str, list[StatementPart]] = defaultdict(list)
+    for part in parts:
+        same[part.bank_ids[0]].append(part)
+    given: list[StatementPart] = []
+    for mark, each in same.items():
+        quiet = [part for part in each if part.currency is None and not part.operations]
+        here = [part for part in each if part not in quiet]
+        followed = linked_accounts(ledger.accounts, mark)
+        left = [name for name in followed if name not in {part.currency for part in here}]
+        if len(left) <= len(quiet):
+            here += (replace(part, currency=name) for part, name in zip(quiet, left, strict=False))
+        left_out = {
+            name for skipped, name in (*link.skipped, *link.offered_again) if skipped == mark
+        }
+        missing = {*followed, *left_out} - {part.currency for part in here}
+        is_partial = unread[mark] > len(missing)
+        given += (replace(part, is_partial=is_partial) for part in here)
+    return tuple(given)
 
 
 def _read_account(
-    service: EnableBanking, account: BankAccount, mine: Sequence[Account], today: date
+    service: EnableBanking,
+    account: BankAccount,
+    mine: Mapping[str, Account],
+    followed: Sequence[str],
+    today: date,
 ) -> tuple[tuple[StatementPart, ...], BankProblem | None]:
     """Lit un compte, depuis les derniers jours connus.
 
     Args:
         service: Le service.
         account: Le compte de la banque.
-        mine: Ceux d'Iris qui le suivent, un par devise. Vide s'il est nouveau.
+        mine: Ceux d'Iris qui le suivent, par devise. Vide s'il est nouveau.
+        followed: Leurs devises, si ce compte est le seul à pouvoir les donner.
         today: Date du jour.
 
     Returns:
@@ -749,13 +815,12 @@ def _read_account(
     """
     if not (account.name or mine):
         account = replace(account, name=service.name_of(account))
-    starts = [day for known in mine if (day := follow_bank.first_day(known, today))]
-    currencies = [known.currency for known in mine]
-    since = min(starts, default=None)
+    starts = [day for known in mine.values() if (day := follow_bank.first_day(known, today))]
+    since = min(starts) if len(starts) == len(mine) > 0 else None
     try:
-        return service.read(account, since, currencies), None
+        return service.read(account, since, followed), None
     except BankError as error:
         if error.problem is not BankProblem.PERIOD or since is None:
             raise
     # Trop loin pour cette banque : autant qu'elle veut bien, et la personne le saura.
-    return service.read(account, None, currencies), BankProblem.PERIOD
+    return service.read(account, None, followed), BankProblem.PERIOD

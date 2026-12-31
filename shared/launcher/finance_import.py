@@ -41,6 +41,7 @@ from shared.launcher.finance_words import (
     DEBIT,
     DETAIL,
     DOUBT_TEXTS,
+    GONE,
     IGNORED,
     IMPOSSIBLE,
     KNOWN_TEXTS,
@@ -410,7 +411,7 @@ class StatementReview(QWidget):
         theme, drafts = self._theme, self._drafts
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = fill_card(card)
-        count = sum(len(draft.kept()) for draft in drafts)
+        count = sum(draft.added for draft in drafts)
         waiting = sum(len(draft.waiting) for draft in drafts)
         if waiting and self._is_from_bank:
             text = counted(
@@ -426,6 +427,13 @@ class StatementReview(QWidget):
                 "{n} lignes à vérifier sont sans réponse : elles ne seront pas enregistrées.",
             )
             layout.addWidget(make_paragraph(text, theme.amber_dark))
+        if erased := sum(draft.erased for draft in drafts):
+            text = counted(
+                erased,
+                "{n} opération sera effacée d'Iris.",
+                "{n} opérations seront effacées d'Iris.",
+            )
+            layout.addWidget(make_paragraph(text, theme.amber_dark, bold=True))
         if unreadable := sum(len(draft.unreadable) for draft in drafts):
             text = counted(
                 unreadable,
@@ -526,16 +534,19 @@ class StatementReview(QWidget):
             advice.append(tr("Choisis le bon montant."))
         if any(map(draft.asks_side, waiting)):
             advice.append(tr("Dis si cet argent entre ou sort."))
-        if count := sum(map(draft.can_keep, waiting)):
+        # Une opération que la banque ne donne plus est déjà active : sa ligne dit quoi en faire.
+        ready = [i for i in waiting if draft.can_keep(i) and draft.known[i] != GONE]
+        # Celle qui ressemble à une autre aussi : juste, elle est peut-être déjà enregistrée.
+        if any(draft.known[index] not in KNOWN_TEXTS for index in ready):
             advice.append(
                 counted(
-                    count,
+                    len(ready),
                     "Compare avec le site de ta banque, et active-la si elle est juste.",
                     "Compare avec le site de ta banque, et active celles qui sont justes.",
                 )
                 if draft.is_from_bank
                 else counted(
-                    count,
+                    len(ready),
                     "Compare avec ton relevé, et active-la si elle est juste.",
                     "Compare avec ton relevé, et active celles qui sont justes.",
                 )
@@ -760,7 +771,8 @@ class _PartCard(Card):
         no_side = sum(map(draft.asks_side, ranks))
         # Une ligne sans sens ni montant sûr ne se compte pas deux fois.
         unsure = sum(map(draft.is_unknown, ranks)) - no_side
-        if balances := len(draft.part.operations) - len(ranks):
+        everything = range(len(draft.part.operations))
+        if balances := sum(draft.may_be_balance(i) and i not in ranks for i in everything):
             notes.append(
                 counted(
                     balances,

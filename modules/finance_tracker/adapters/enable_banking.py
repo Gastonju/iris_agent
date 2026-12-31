@@ -12,9 +12,9 @@ import json
 import logging
 import re
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from functools import cache
@@ -59,6 +59,7 @@ _AMOUNT = re.compile(r"-?\d{1,12}(?:\.\d{1,6})?")
 _BOOKED, _IN, _OUT = "BOOK", "CRDT", "DBIT"
 # Soldes comptables d'abord. Jamais un « disponible » : il compte parfois le découvert autorisé.
 _BALANCES = (("CLBD", "ITBD"), ("XPCD",), ("OTHR",))
+# Le jour du débit, celui de l'achat, puis la date de valeur, qui ne dit rien de l'achat.
 _DAYS = ("booking_date", "transaction_date", "value_date")
 
 _CODES = {
@@ -106,7 +107,8 @@ class BankAccount:
 
     Attributes:
         uid: Son numéro pour cette connexion. Il change à la suivante.
-        ids: Ses empreintes, les mêmes d'une connexion à l'autre, la plus récente en premier.
+        ids: Ses empreintes, les mêmes d'une connexion à l'autre, la plus récente en premier. Deux
+            comptes ont la même première s'ils ont le même numéro : un par devise, par exemple.
         name: Ce que la banque en dit, vide si elle ne dit rien.
     """
 
@@ -236,12 +238,8 @@ class EnableBanking:
             code: Celui de l'adresse de retour (`read_return`). Il ne sert qu'une fois.
         """
         answer = self._call("POST", "/sessions", body={"code": code})
-        accounts = (_account(item) for item in _items(answer, "accounts"))
-        return BankSession(
-            _identifier(answer.get("session_id")),
-            tuple(account for account in accounts if account),
-            self._end_of(answer),
-        )
+        key, accounts = _identifier(answer.get("session_id")), _accounts(answer, "accounts")
+        return BankSession(key, accounts, self._end_of(answer))
 
     def session(self, key: str) -> BankSession:
         """Retrouve une connexion et ses comptes, sans leur nom.
@@ -252,10 +250,7 @@ class EnableBanking:
         answer = self._call("GET", f"/sessions/{_identifier(key)}")
         if answer.get("status") != "AUTHORIZED":
             raise BankError(BankProblem.EXPIRED)
-        accounts = (_account(item) for item in _items(answer, "accounts_data"))
-        return BankSession(
-            key, tuple(account for account in accounts if account), self._end_of(answer)
-        )
+        return BankSession(key, _accounts(answer, "accounts_data"), self._end_of(answer))
 
     def close_session(self, key: str) -> None:
         """Ferme une connexion, et retire l'accord chez la banque si elle le permet.
@@ -273,10 +268,13 @@ class EnableBanking:
     ) -> tuple[StatementPart, ...]:
         """Les opérations comptabilisées d'un compte et son solde : une partie par devise.
 
+        Si la banque n'en dit rien, il n'y a qu'une partie, vide et sans devise.
+
         Args:
             account: Le compte.
             since: Premier jour voulu, `None` pour tout ce que la banque donne.
-            followed: Devises qu'Iris suit déjà : chacune a sa partie, même si rien n'y a bougé.
+            followed: Devises qu'Iris suit déjà : une opération sans devise lisible va dans la
+                première.
         """
         today = datetime.fromtimestamp(self._now(), UTC).date()
         lines = self._lines(account.uid, since, today)
@@ -300,7 +298,7 @@ class EnableBanking:
             # Une page vide peut annoncer une suite.
             following = page.get("continuation_key")
             if not isinstance(following, str) or not following:
-                return _given_once(lines)
+                return _with_repeats(lines)
             params = {**params, "continuation_key": following}
         raise BankError(BankProblem.UNREADABLE)
 
@@ -439,21 +437,36 @@ def _day(value: object) -> date | None:
     return day if day and day >= _FIRST_DAY else None
 
 
-def _account(item: Mapping[str, Any]) -> BankAccount | None:
-    """Un compte, `None` s'il est fermé, bloqué ou sans empreinte."""
-    uid, first, others = (
-        item.get(name) for name in ("uid", "identification_hash", "identification_hashes")
-    )
-    if not isinstance(uid, str) or not _IDENTIFIER.fullmatch(uid):
-        return None
-    marks = [first, *_list(others)]
+def _accounts(answer: Mapping[str, Any], name: str) -> tuple[BankAccount, ...]:
+    """Les comptes d'une connexion, sauf ceux qui sont fermés, bloqués ou sans empreinte.
+
+    Seule la première empreinte est sûre. Les autres désignent parfois un voisin : une carte porte
+    aussi celle du compte courant qu'elle débite. Celles-là ne servent pas.
+    """
+    given = [(marks, item) for item in _items(answer, name) if (marks := _marks(item))]
+    owners: defaultdict[str, set[str]] = defaultdict(set)
+    for marks, _ in given:
+        for mark in marks:
+            owners[mark].add(marks[0])
+    accounts = []
+    for (first, *others), item in given:
+        uid = item.get("uid")
+        if isinstance(uid, str) and _IDENTIFIER.fullmatch(uid):
+            own = [mark for mark in others if len(owners[mark]) == 1]
+            accounts.append(BankAccount(uid, (first, *own), _name(item)))
+    return tuple(accounts)
+
+
+def _marks(item: Mapping[str, Any]) -> list[str]:
+    """Les empreintes d'un compte, la sienne d'abord."""
+    marks = [item.get("identification_hash"), *_list(item.get("identification_hashes"))]
     # Une empreinte de leur empreinte : courte, et sans rien de lisible.
-    ids = [
+    known = [
         hashlib.sha256(mark.encode()).hexdigest()
         for mark in marks
         if isinstance(mark, str) and mark
     ]
-    return BankAccount(uid, tuple(dict.fromkeys(ids)), _name(item)) if ids else None
+    return list(dict.fromkeys(known))
 
 
 def _name(item: Mapping[str, Any]) -> str:
@@ -471,21 +484,28 @@ def _name(item: Mapping[str, Any]) -> str:
 # ─── Des réponses aux opérations ──────────────────────────────────────────────
 
 
-def _given_once(lines: Sequence[tuple[_Line, bool]]) -> list[_Line]:
-    """Enlève ce que des banques redonnent en haut d'une page : la fin de la précédente.
+def _with_repeats(lines: Sequence[tuple[_Line, bool]]) -> list[_Line]:
+    """Marque ce qu'une page redonne d'une autre : la personne dira s'il y en a eu deux.
 
-    Seule une référence le prouve, si aucune autre opération ne la porte : tous les achats d'un
-    commerçant ont parfois la même.
+    Des banques redonnent en haut d'une page la fin de la précédente. Mais deux retraits pareils, de
+    part et d'autre d'un changement de page, se lisent de la même façon : l'un d'eux serait perdu.
+    Sans référence, ou si d'autres opérations portent la même, comme tous les achats d'un
+    commerçant, rien ne laisse croire à une répétition : elles comptent toutes.
 
     Args:
         lines: Chaque ligne, et vrai si une autre page l'avait déjà donnée.
     """
     carried = Counter(line.operation.reference for line in {line for line, _ in lines})
-    return [
-        line
-        for line, is_given in lines
-        if not (is_given and line.operation.reference and carried[line.operation.reference] == 1)
-    ]
+    found = []
+    for line, is_given in lines:
+        operation = line.operation
+        if is_given and operation.reference and carried[operation.reference] == 1:
+            if not line.is_booked:
+                # Elle n'est que comptée, avec celles en attente : une fois suffit.
+                continue
+            operation = replace(operation, doubts=(*operation.doubts, LineDoubt.REPEATED))
+        found.append(replace(line, operation=operation))
+    return found
 
 
 def _parts(
@@ -501,9 +521,12 @@ def _parts(
     booked = [line.currency for line in lines if line.is_booked]
     # Un solde illisible ne prouve pas qu'il y a là un compte de plus.
     with_balance = [currency for currency, number, _ in known if number is not None]
-    readable = [currency for currency in (*followed, *booked, *with_balance) if currency]
+    named = {currency for currency in (*booked, *with_balance) if currency}
+    if "" in booked:
+        named |= {*followed[:1]}
+    readable = [currency for currency in (*followed, *booked, *with_balance) if currency in named]
     # Une opération sans devise lisible va avec les autres. Sans aucune, la personne la choisira.
-    currencies = tuple(dict.fromkeys(readable)) or (("",) if booked else ())
+    currencies = tuple(dict.fromkeys(readable)) or ("",)
     parts = []
     for rank, currency in enumerate(currencies):
         here = (currency, "") if rank == 0 else (currency,)
@@ -541,7 +564,8 @@ def _money(value: object) -> tuple[str, Decimal | None]:
 
 def _read_line(item: Mapping[str, Any], today: date) -> _Line:
     currency, number = _money(item.get("transaction_amount"))
-    day = next((found for key in _DAYS if (found := _day(item.get(key)))), None)
+    booked, bought, moved = (_day(item.get(key)) for key in _DAYS)
+    day = booked or bought or moved
     side = item.get("credit_debit_indicator")
     doubts = []
     if day is None:
@@ -565,6 +589,7 @@ def _read_line(item: Mapping[str, Any], today: date) -> _Line:
         number,
         tuple(doubts),
         one_line(reference, LONGEST_TEXT) if isinstance(reference, str) else "",
+        other_day=None if bought == day else bought,
     )
     return _Line(currency, item.get("status") == _BOOKED, operation)
 

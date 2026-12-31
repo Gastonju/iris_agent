@@ -22,6 +22,7 @@ from modules.finance_tracker.entities.operation import Account, Period
 from modules.finance_tracker.use_cases import edit_ledger
 from modules.finance_tracker.use_cases.classify import classify
 from modules.finance_tracker.use_cases.save_statement import (
+    add_part,
     add_statement,
     compare,
     find_account,
@@ -277,6 +278,25 @@ def test_what_the_person_leaves_out_does_not_come_back() -> None:
         [_D(1500), _D("-2.50")],
         (),
     )
+
+
+def test_a_line_left_out_of_the_bank_is_asked_once_in_a_statement() -> None:
+    bank = replace(_PART, bank_ids=("compte-1",))
+    once = add_part(Ledger(), bank, PartChoice("", "Compte", "EUR", {1: _D(1500)}))
+    key = once.accounts[0].key
+
+    def known(book: Ledger, part: StatementPart) -> list[Known]:
+        return [match.known for match in compare(book, part, key)]
+
+    assert known(once, bank) == [Known.REFUSED, Known.SAVED]
+    assert known(once, _PART) == [Known.LEFT_OUT, Known.SAVED]
+    # Écartée là aussi, elle ne se demande plus, ni pour l'un ni pour l'autre.
+    both = add_statement(once, statement(_PART), [PartChoice(key, "", "EUR", {})])
+    assert [line.is_from_bank for line in both.refused] == [True, False]
+    assert known(both, bank) == known(both, _PART) == [Known.REFUSED, Known.SAVED]
+    # Gardée, elle n'est plus écartée.
+    kept = add_statement(once, statement(_PART), [_keep(_PART, key)])
+    assert (len(kept.operations), kept.refused) == (2, ())
 
 
 def test_an_erased_operation_does_not_come_back_with_the_next_statement() -> None:

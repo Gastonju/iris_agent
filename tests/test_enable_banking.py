@@ -295,6 +295,18 @@ def test_accounts_that_cannot_be_read_are_left_out(api: EnableBanking, server: F
     assert session.until == date(2026, 12, 29)
 
 
+def test_a_mark_two_accounts_share_proves_nothing(api: EnableBanking, server: FakeBank) -> None:
+    """Une carte porte aussi le numéro du compte qu'elle débite : ce n'est pas le même compte."""
+    main = account(mark="courant", identification_hashes=["courant", "ancienne", "commune"])
+    card = account("17cc67f4-carte", "carte", identification_hashes=["carte", "courant"])
+    closed = account(uid=None, mark="fermé", identification_hashes=["commune"])  # type: ignore[arg-type]
+    server.answers["POST /sessions"] = {"session_id": SESSION, "accounts": [card, main, closed]}
+    the_card, the_main = api.open_session("c").accounts
+    # Le compte courant garde son empreinte d'avant, que personne d'autre ne porte.
+    assert (len(the_card.ids), len(the_main.ids)) == (1, 2)
+    assert not {*the_card.ids} & {*the_main.ids}
+
+
 # ─── Lire ─────────────────────────────────────────────────────────────────────
 
 
@@ -337,7 +349,8 @@ def test_an_account_that_never_ends_is_given_up(
     assert (refused.value.problem, len(server.asked)) == (BankProblem.UNREADABLE, 2)
 
 
-def test_an_operation_given_on_two_pages_counts_once(api: EnableBanking, server: FakeBank) -> None:
+def test_an_operation_given_on_two_pages_is_asked(api: EnableBanking, server: FakeBank) -> None:
+    """La fin d'une page répétée en haut de la suivante, ou deux cafés coupés par ce changement."""
     coffee = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-1")
     second = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-2")
     # Sans référence, rien ne dit que ce n'est pas un deuxième café.
@@ -352,8 +365,41 @@ def test_an_operation_given_on_two_pages_counts_once(api: EnableBanking, server:
     server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
     part = _only(api.read(ACCOUNT, None))
     # Deux fois sur une même page : la banque en compte bien deux.
-    references = [line.reference for line in part.operations]
-    assert Counter(references) == {"r-1": 2, "r-2": 1, "": 2}
+    sure = Counter(line.reference for line in part.operations if not line.doubts)
+    assert sure == {"r-1": 2, "r-2": 1, "": 2}
+    asked = [line for line in part.operations if line.doubts]
+    assert Counter(line.reference for line in asked) == {"r-1": 3, "r-2": 2}
+    assert {line.doubts for line in asked} == {(LineDoubt.REPEATED,)}
+
+
+def test_a_reference_that_others_share_proves_no_repetition(
+    api: EnableBanking, server: FakeBank
+) -> None:
+    """Tous les achats chez un même commerçant la portent parfois."""
+    coffee, tea = (
+        booked("2026-12-28", name, "-2.50", entry_reference="m-1") for name in ("CAFE", "THE")
+    )
+    pages = {
+        None: {"transactions": [coffee, tea], "continuation_key": "a"},
+        "a": {"transactions": [coffee]},
+    }
+    server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
+    part = _only(api.read(ACCOUNT, None))
+    found = Counter((line.label, line.doubts) for line in part.operations)
+    assert found == {("CAFE", ()): 2, ("THE", ()): 1}
+
+
+def test_a_waiting_operation_given_on_two_pages_is_counted_once(
+    api: EnableBanking, server: FakeBank
+) -> None:
+    waiting = booked("2026-12-28", "CAFE", "-2.50", entry_reference="r-1", status="PDNG")
+    pages = {
+        None: {"transactions": [waiting], "continuation_key": "a"},
+        "a": {"transactions": [waiting, booked("2026-12-28", "METRO", "-2.15")]},
+    }
+    server.answers[LINES] = lambda request: pages[request.url.params.get("continuation_key")]
+    part = _only(api.read(ACCOUNT, None))
+    assert ([line.label for line in part.operations], part.skipped) == (["METRO"], 1)
 
 
 @pytest.mark.parametrize(
@@ -410,6 +456,28 @@ def test_the_sign_the_day_and_the_label(api: EnableBanking, server: FakeBank) ->
     ]
     assert euros.operations[4].day == date(2026, 12, 5)
     assert euros.operations[5].reference == "r-1"
+
+
+@pytest.mark.parametrize(
+    ("dates", "day", "other"),
+    [
+        ({"transaction_date": "2026-12-24"}, 28, 24),
+        ({"transaction_date": "2026-12-28"}, 28, None),
+        ({"transaction_date": "n'importe quoi"}, 28, None),
+        ({"transaction_date": "2026-12-24", "booking_date": None}, 24, None),
+        # La date de valeur ne dit rien de l'achat.
+        ({"value_date": "2026-12-31"}, 28, None),
+    ],
+)
+def test_the_day_of_the_purchase_is_kept_beside_the_one_of_the_debit(
+    api: EnableBanking, server: FakeBank, dates: dict[str, object], day: int, other: int | None
+) -> None:
+    server.answers[LINES] = {"transactions": [booked("2026-12-28", "CAFE", "-2.50", **dates)]}
+    (line,) = _only(api.read(ACCOUNT, None)).operations
+    assert (line.day, line.other_day) == (
+        date(2026, 12, day),
+        None if other is None else date(2026, 12, other),
+    )
 
 
 def test_an_empty_day_does_not_make_the_account_known_for_ever(
@@ -525,19 +593,33 @@ def test_a_balance_that_cannot_be_read_is_not_an_account(
     api: EnableBanking, server: FakeBank, unreadable: dict[str, object]
 ) -> None:
     server.answers[BALANCES] = {"balances": [unreadable]}
-    assert api.read(ACCOUNT, None) == ()
+    nothing = _only(api.read(ACCOUNT, None))
+    assert (nothing.currency, nothing.operations, nothing.closing) == (None, (), None)
     server.answers[LINES] = {"transactions": [booked("2026-12-01", "A", "-1")]}
     assert _only(api.read(ACCOUNT, None)).currency == "EUR"
 
 
-def test_an_account_already_known_is_read_even_if_nothing_moved(api: EnableBanking) -> None:
-    """Sans cela, Iris ne saurait pas que ces jours sont complets."""
-    euros, dollars = api.read(ACCOUNT, date(2026, 12, 18), ("EUR", "USD"))
-    assert (euros.currency, dollars.currency, euros.operations) == ("EUR", "USD", ())
-    assert (euros.first_day, euros.last_day) == (date(2026, 12, 18), date(2026, 12, 29))
+@pytest.mark.parametrize("followed", [(), ("EUR",), ("EUR", "USD")])
+def test_an_account_is_read_even_if_nothing_moved(
+    api: EnableBanking, followed: tuple[str, ...]
+) -> None:
+    """Sans cela, Iris ne saurait pas que ces jours sont complets. Rien ne dit sa devise."""
+    nothing = _only(api.read(ACCOUNT, date(2026, 12, 18), followed))
+    assert (nothing.currency, nothing.operations) == (None, ())
+    assert (nothing.first_day, nothing.last_day) == (date(2026, 12, 18), date(2026, 12, 29))
     # Tout était demandé, et il n'y a rien : le jour de la lecture.
-    (euros,) = api.read(ACCOUNT, None, ("EUR",))
-    assert (euros.first_day, euros.last_day) == (date(2026, 12, 29), date(2026, 12, 29))
+    nothing = _only(api.read(ACCOUNT, None, followed))
+    assert (nothing.first_day, nothing.last_day) == (date(2026, 12, 29), date(2026, 12, 29))
+
+
+def test_a_currency_the_bank_does_not_name_was_not_read(
+    api: EnableBanking, server: FakeBank
+) -> None:
+    """Elle est peut-être dans un autre compte du même numéro, qui ne répond pas."""
+    day = date(2026, 12, 18)
+    server.answers[BALANCES] = {"balances": [balance("CLBD", "20", "2026-12-28", "USD")]}
+    for followed in (("EUR", "USD"), ("EUR",)):
+        assert _only(api.read(ACCOUNT, day, followed)).currency == "USD"
 
 
 def test_a_first_day_still_to_come_is_never_known(api: EnableBanking, server: FakeBank) -> None:

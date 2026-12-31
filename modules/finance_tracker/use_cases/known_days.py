@@ -12,8 +12,6 @@ from modules.finance_tracker.entities.operation import Account, Period
 
 # Une banque ajoute ou corrige parfois une opération quelques jours après.
 OVERLAP = timedelta(days=10)
-# Une heure après l'accord, beaucoup de banques ne donnent plus que ces jours-là.
-REACH = timedelta(days=90)
 _NEXT_DAY = timedelta(days=1)
 # Un relevé oublié couvre presque toujours un mois. Sur un compte où il rentre ce qui en sort, le
 # solde est alors le même avant et après : il ne prouve plus rien.
@@ -40,24 +38,28 @@ def add_known_days(account: Account, period: Period) -> Account:
 
 
 def forget_unsure_days(account: Account, reading: Period) -> Account:
-    """Le compte, sans ses derniers jours si la banque ne peut plus les redonner.
+    """Le compte, sans les derniers jours lus chez sa banque si elle ne les redonne pas.
 
     Elle les a peut-être complétés après coup : sans les relire, ils ne sont pas sûrs.
 
     Args:
-        account: Un compte déjà relié à cette banque.
+        account: Le compte.
         reading: Les jours qu'elle vient de donner.
     """
-    if not account.known:
+    last = account.bank_day
+    if last is None or reading.first <= (first := last - OVERLAP):
         return account
-    *older, last = account.known
-    start = last.last - OVERLAP
-    # Ceux d'un relevé, qui finit par un solde, ne changent plus.
-    is_sure = last.closing is not None or start >= reading.last - REACH
-    if is_sure or reading.first <= start:
-        return account
-    kept = [replace(last, last=start - _NEXT_DAY)] if last.first < start else []
-    return replace(account, known=(*older, *kept))
+    known: list[Period] = []
+    for period in account.known:
+        # Ceux d'un relevé, qui finit par un solde, ne changent plus.
+        if period.closing is not None or period.last < first or last < period.first:
+            known.append(period)
+            continue
+        if period.first < first:
+            known.append(replace(period, last=first - _NEXT_DAY))
+        if last < period.last:
+            known.append(replace(period, first=last + _NEXT_DAY, opening=None))
+    return replace(account, known=tuple(known))
 
 
 def is_surely_missing(before: Period, after: Period) -> bool:

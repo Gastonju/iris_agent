@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -21,7 +22,7 @@ from modules.finance_tracker.entities.bank_statement import (
     StatementPart,
 )
 from modules.finance_tracker.entities.ledger import Ledger
-from modules.finance_tracker.entities.operation import Account, Period
+from modules.finance_tracker.entities.operation import Account, Operation, Period
 from modules.finance_tracker.use_cases import edit_ledger, follow_bank
 from modules.finance_tracker.use_cases.follow_bank import Reading
 from modules.finance_tracker.use_cases.known_days import is_surely_missing
@@ -34,14 +35,22 @@ _HOUR = 3600
 _NOW = 1_798_538_400  # 29 décembre 2026, 10 h, temps universel
 _TODAY, _LATER = date(2026, 12, 29), date(2026, 12, 30)
 _LINK = BankLink("session-1", "Banque Imaginaire", "FR", date(2027, 6, 27))
-_LINKED = replace(MAIN, bank_id="compte-1", known=(Period(date(2026, 9, 1), date(2026, 12, 28)),))
+_YESTERDAY = date(2026, 12, 28)
+_KNOWN = (Period(date(2026, 9, 1), _YESTERDAY),)
+_LINKED = replace(MAIN, bank_id="compte-1", bank_day=_YESTERDAY, known=_KNOWN)
+_LINKED_SAVINGS = replace(SAVINGS, bank_id="compte-2", bank_day=_YESTERDAY, known=_KNOWN)
 _DOLLARS = Account(
-    "dollars", "Dollars", "USD", bank_id="compte-1", known=(Period(date(2026, 9, 1), _TODAY),)
+    *("dollars", "Dollars", "USD"),
+    bank_id="compte-1",
+    bank_day=_TODAY,
+    known=(Period(date(2026, 9, 1), _TODAY),),
 )
 
 _BREAD = found(date(2026, 12, 21), "CARTE 21/12 BOULANGERIE DU PORT", "-4.10")
 _RENT = found(date(2026, 12, 22), "PRLV LOYER RESIDENCE DES PINS", "-600")
 _PAY = found(date(2026, 12, 28), "VIR SALAIRE DECEMBRE", "1500", reference="r-1")
+_FUEL = found(date(2026, 12, 24), "CB STATION AUTORISATION", "-150")
+_NOTHING_KEPT = PartChoice("main", "", "EUR", {})
 
 
 def _part(*lines: FoundOperation, bank: str = "compte-1", **changes: object) -> StatementPart:
@@ -145,30 +154,40 @@ def test_nothing_is_asked_once_the_agreement_is_over() -> None:
 
 
 @pytest.mark.parametrize(
-    ("known", "asked"),
+    ("last", "asked"),
     [
-        ([], None),
-        ([(date(2026, 9, 1), date(2026, 12, 28))], date(2026, 12, 18)),
-        ([(date(2026, 1, 1), date(2026, 6, 30))], date(2026, 6, 20)),
-        # Il manque des jours, et la banque les donne encore : autant les reprendre.
-        (
-            [(date(2026, 9, 1), date(2026, 11, 30)), (date(2026, 12, 10), date(2026, 12, 28))],
-            date(2026, 11, 20),
-        ),
-        # Trop vieux pour elle : seul un relevé les apportera.
-        (
-            [(date(2026, 1, 1), date(2026, 6, 30)), (date(2026, 9, 1), date(2026, 12, 28))],
-            date(2026, 12, 18),
-        ),
+        # Jamais lu chez elle : tout ce qu'elle donne, même si des relevés en disent déjà.
+        (None, None),
+        (date(2026, 12, 28), date(2026, 12, 18)),
+        # Un accord fini depuis des mois : la banque redonne tout au suivant.
+        (date(2026, 6, 30), date(2026, 6, 20)),
         # Horloge remise à l'heure depuis.
-        ([(date(2026, 9, 1), date(2030, 1, 1))], date(2026, 12, 19)),
+        (date(2030, 1, 1), date(2026, 12, 19)),
     ],
 )
-def test_ten_days_are_read_again_each_time(
-    known: list[tuple[date, date]], asked: date | None
-) -> None:
-    account = replace(_LINKED, known=tuple(Period(*days) for days in known))
+def test_ten_days_are_read_again_each_time(last: date | None, asked: date | None) -> None:
+    account = replace(_LINKED, bank_day=last)
     assert follow_bank.first_day(account, _TODAY) == asked
+
+
+def test_a_statement_never_hides_what_the_bank_adds_later() -> None:
+    """L'accord finit, un relevé dit la suite, puis l'accord est redonné."""
+    december = StatementPart(
+        *("", "EUR", (_BREAD,)), first_day=date(2026, 12, 1), last_day=date(2026, 12, 28)
+    )
+    known = (Period(date(2026, 9, 1), date(2026, 11, 30)),)
+    account = replace(_LINKED, bank_day=date(2026, 11, 30), known=known)
+    book = add_statement(
+        _followed(accounts=(account, SAVINGS)), statement(december), [_keep_all(december, "main")]
+    )
+    assert _known_days(book) == [(date(2026, 9, 1), date(2026, 12, 28))]
+    since = follow_bank.first_day(book.accounts[0], _TODAY)
+    assert since == date(2026, 11, 20)
+    # Payé le 28 novembre, et donné par la banque après sa dernière lecture.
+    late = found(date(2026, 11, 28), "GARAGE DU PORT", "-450")
+    after, left = _read(book, _part(late, _BREAD, first_day=since))
+    assert (_labels(after), left.parts) == ([_BREAD.label, "GARAGE DU PORT"], ())
+    assert after.accounts[0].bank_day == _TODAY
 
 
 # ─── La première lecture ──────────────────────────────────────────────────────
@@ -234,7 +253,7 @@ def test_only_the_currency_left_out_is_ignored() -> None:
     again, left = _read(after, _part(_BREAD, _PAY), dollars, now=_NOW + 12 * _HOUR)
     assert (_labels(again), left.parts) == ([_BREAD.label, _PAY.label], ())
     pounds = replace(dollars, currency="GBP")
-    _, left = _read(again, _part(), dollars, pounds, now=_NOW + 24 * _HOUR)
+    _, left = _read(again, _part(_BREAD, _PAY), dollars, pounds, now=_NOW + 24 * _HOUR)
     assert left.parts == (pounds,)
 
 
@@ -326,19 +345,164 @@ def test_only_what_is_surely_new_is_added_alone() -> None:
 
 @pytest.mark.parametrize("reference", ["r-7", ""])
 def test_a_correction_of_the_bank_is_asked_once(reference: str) -> None:
-    day = date(2026, 12, 24)
-    old = operation(day, "CB STATION SERVICE", "-150.00", key="old", reference=reference)
-    part = _part(found(day, "CB STATION SERVICE", "-62.30", reference=reference))
+    known = {"key": "old", "reference": reference, "is_from_bank": True}
+    old = operation(_FUEL.day, "CB STATION SERVICE", "-150.00", **known)  # type: ignore[arg-type]
+    part = _part(found(_FUEL.day, "CB STATION SERVICE", "-62.30", reference=reference))
     after, left = _read(_followed(old), part)
     assert (after.operations, follow_bank.count_waiting(after, left)) == ((old,), (0, 1))
 
     # Gardée puis l'ancienne effacée, ou refusée : la question ne revient pas.
-    kept = follow_bank.add_answer(after, left, [_keep_all(part, "main")])
-    kept = edit_ledger.remove_operation(kept, "old")
-    refused = follow_bank.add_answer(after, left, [PartChoice("main", "", "EUR", {})])
+    both = follow_bank.add_answer(after, left, [_keep_all(part, "main")])
+    kept = edit_ledger.remove_operation(both, "old")
+    refused = follow_bank.add_answer(after, left, [_NOTHING_KEPT])
     for book, amount in ((kept, _D("-62.30")), (refused, _D("-150.00"))):
         again, left = _read(book, part, now=_NOW + 12 * _HOUR)
         assert ([line.amount for line in again.operations], left.parts) == ([amount], ())
+
+    # Gardée à côté de l'ancienne : la banque ne donne plus celle-là, Iris demande quoi en faire.
+    again, left = _read(both, part, now=_NOW + 12 * _HOUR)
+    assert (len(again.operations), follow_bank.count_waiting(again, left)) == (2, (0, 1))
+    done = follow_bank.add_answer(again, left, [_NOTHING_KEPT])
+    assert [line.amount for line in done.operations] == [_D("-62.30")]
+
+
+# ─── Ce que la banque ne donne plus ───────────────────────────────────────────
+
+
+def test_an_operation_the_bank_takes_back_is_asked_once() -> None:
+    """Un paiement annulé : sans question, Iris le compterait toujours."""
+    before, _ = _read(_followed(), _part(_BREAD, _FUEL, _PAY))
+    part = _part(_BREAD, _PAY, last_day=_LATER)
+    after, left = _read(before, part, now=_NOW + 24 * _HOUR)
+    # Rien ne s'efface sans la personne, et ces jours restent à relire jusqu'à sa réponse.
+    assert (after.operations, after.accounts) == (before.operations, before.accounts)
+    assert follow_bank.count_waiting(after, left) == (0, 1)
+    left = follow_bank.left_to_check(after, left)
+    (rank,) = (rank for rank, line in enumerate(left.parts[0].operations) if line.doubts)
+    assert left.parts[0].operations[rank] == replace(_FUEL, doubts=(LineDoubt.GONE,))
+
+    # Effacée, ou gardée quand même : la question ne revient pas.
+    for kept, count in (({}, 2), ({rank: _D(-150)}, 3)):
+        done = follow_bank.add_answer(after, left, [PartChoice("main", "", "EUR", kept)])
+        assert (done.refused, done.accounts[0].bank_day) == ((), _LATER)
+        assert follow_bank.count_waiting(done, left) == (0, 0)
+        again, none = _read(done, part, now=_NOW + 36 * _HOUR)
+        assert (len(again.operations), none.parts) == (count, ())
+        # La banque la redonne : elle est là, une seule fois.
+        last, none = _read(again, _part(_BREAD, _FUEL, _PAY), now=_NOW + 48 * _HOUR)
+        assert (_labels(last).count(_FUEL.label), none.parts) == (1, ())
+
+
+def test_an_operation_corrected_beyond_recognition_counts_once() -> None:
+    """L'essence, réservée puis payée : le montant et le libellé changent ensemble."""
+    book, _ = _read(_followed(), _part(_FUEL, _PAY))
+    part = _part(found(_FUEL.day, "CARTE TOTAL ENERGIES", "-62.30"), _PAY)
+    after, left = _read(book, part, now=_NOW + 12 * _HOUR)
+    # La nouvelle est sûre, l'ancienne attend la réponse.
+    assert (len(after.operations), follow_bank.count_waiting(after, left)) == (3, (0, 1))
+    done = follow_bank.add_answer(after, left, [_NOTHING_KEPT])
+    assert _labels(done) == [_PAY.label, "CARTE TOTAL ENERGIES"]
+
+
+def test_one_of_two_identical_coffees_taken_back_leaves_the_other() -> None:
+    coffee = found(date(2026, 12, 26), "CARTE CAFE DU COIN", "-2.50")
+    book, _ = _read(_followed(), _part(coffee, coffee))
+    after, left = _read(book, _part(coffee), now=_NOW + 12 * _HOUR)
+    assert (len(after.operations), follow_bank.count_waiting(after, left)) == (2, (0, 1))
+    # Effacé à la main pendant que la question attend : il n'y a plus rien à demander.
+    by_hand = edit_ledger.remove_operation(after, after.operations[0].key)
+    assert follow_bank.count_waiting(by_hand, left) == (0, 0)
+    done = follow_bank.add_answer(after, left, [_NOTHING_KEPT])
+    again, none = _read(done, _part(coffee), now=_NOW + 24 * _HOUR)
+    assert (len(again.operations), none.parts) == (1, ())
+
+
+_OLD_RENT = (_RENT.day, "LOYER", "-600")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        operation(*_OLD_RENT),
+        operation(*_OLD_RENT, account="savings", is_from_bank=True),
+        operation(date(2026, 12, 20), "LOYER", "-600", is_from_bank=True),
+        operation(*_OLD_RENT, is_from_bank=True, other_day=date(2026, 12, 17)),
+        operation(date(2027, 1, 3), "LOYER", "-600", is_from_bank=True),
+    ],
+    ids=[
+        *("d'un relevé", "d'un autre compte", "des premiers jours relus"),
+        *("achetée avant ces jours", "à venir"),
+    ],
+)
+def test_only_what_the_bank_should_give_again_is_asked(line: Operation) -> None:
+    withdrawn = operation(_FUEL.day, "ESSENCE", "-150", is_from_bank=True)  # type: ignore[arg-type]
+    others = [replace(line, key=f"other-{number}") for number in range(3)]
+    _, left = _read(_followed(withdrawn, *others), _part(_BREAD, _PAY))
+    (part,) = left.parts
+    assert [found.label for found in part.operations if found.doubts] == ["ESSENCE"]
+
+
+def test_what_is_withdrawn_from_a_card_debited_once_a_month_is_asked() -> None:
+    """Des semaines entre l'achat et le débit : la banque redonne pourtant les autres."""
+    books, hotel, shoes = (
+        replace(found(_YESTERDAY, label, amount), other_day=date(2026, 12, day))
+        for day, label, amount in (
+            (2, "LIBRAIRIE", "-9"),
+            (8, "HOTEL", "-90"),
+            (15, "BOTTES", "-60"),
+        )
+    )
+    book, _ = _read(_followed(), _part(books, hotel, shoes))
+    _, left = _read(book, _part(books, shoes), now=_NOW + 12 * _HOUR)
+    (part,) = left.parts
+    assert [line.label for line in part.operations if line.doubts] == ["HOTEL"]
+    # Plus rien d'aussi ancien : elle choisit peut-être d'après la date d'achat.
+    _, left = _read(book, _part(hotel, shoes), now=_NOW + 12 * _HOUR)
+    assert left.parts == ()
+
+
+def test_an_answer_that_is_not_whole_asks_nothing() -> None:
+    book, _ = _read(_followed(), _part(_RENT, _FUEL, _PAY))
+    # Presque plus rien d'un coup : c'est la banque qui répond mal.
+    for lines in ((), (_PAY,)):
+        _, left = _read(book, _part(*lines), now=_NOW + 12 * _HOUR)
+        assert left.parts == ()
+    # Un compte du même numéro n'a pas répondu : cette opération est peut-être à lui.
+    for is_partial, asked in ((True, 0), (False, 1)):
+        part = replace(_part(_RENT, _PAY), is_partial=is_partial)
+        _, left = _read(book, part, now=_NOW + 12 * _HOUR)
+        assert len(left.parts) == asked
+
+
+def test_the_days_of_an_account_half_read_are_not_known() -> None:
+    """Un autre compte du même numéro n'a pas répondu. La réponse de la personne n'y change rien."""
+    fee = found(_TODAY, "FRAIS", None)
+    after, left = _read(_followed(), _part(_BREAD, fee, is_partial=True))
+    assert _labels(after) == [_BREAD.label]
+    assert (after.accounts[0].bank_day, after.accounts[0].known) == (_YESTERDAY, _KNOWN)
+    after = follow_bank.add_answer(after, left, [_NOTHING_KEPT])
+    assert (after.accounts[0].bank_day, after.accounts[0].known) == (_YESTERDAY, _KNOWN)
+    assert after.links[0].shown == (ShownLine("main", fee),)
+
+
+def test_what_the_bank_took_back_still_waits_when_it_gives_less_days() -> None:
+    book, _ = _read(_followed(), _part(_RENT, _PAY))
+    after, left = _read(book, _part(_PAY), now=_NOW + 12 * _HOUR)
+    late = _part(_PAY, first_day=date(2026, 12, 27))
+    after, left = _read(after, late, now=_NOW + 24 * _HOUR, before=left)
+    assert follow_bank.count_waiting(after, left) == (0, 1)
+    done = follow_bank.add_answer(after, left, [_NOTHING_KEPT])
+    assert _labels(done) == [_PAY.label]
+
+
+def test_a_statement_never_changes_what_the_bank_should_give_again() -> None:
+    book, _ = _read(_followed(), _part(_RENT, _PAY))
+    file = StatementPart("", "EUR", (replace(_RENT, label="LOYER"),))
+    after = add_statement(book, statement(file), [_NOTHING_KEPT])
+    assert (after.operations, len(after.refused)) == (book.operations, 1)
+
+
+# ─── Ce qui attend, et ce qui revient ─────────────────────────────────────────
 
 
 def test_a_question_left_for_weeks_loses_nothing() -> None:
@@ -368,9 +532,8 @@ def test_an_answer_never_makes_a_later_reading_forgotten() -> None:
 
 def test_what_waits_stays_while_its_account_says_nothing() -> None:
     unsure = found(date(2026, 12, 27), "CAFE", "2.50", LineDoubt.NO_SIGN)
-    savings = replace(SAVINGS, bank_id="compte-2", known=_LINKED.known)
     first, second = _part(unsure), _part(_PAY, bank="compte-2")
-    after, left = _read(_followed(accounts=(_LINKED, savings)), first, second)
+    after, left = _read(_followed(accounts=(_LINKED, _LINKED_SAVINGS)), first, second)
     # Le livret, où rien n'attend, avance seul. Il est suivi maintenant.
     until = [(date(2026, 9, 1), _TODAY)]
     assert (_known_days(after), _known_days(after, 1)) == ([*_known_days(_followed())], until)
@@ -387,6 +550,45 @@ def test_what_waits_stays_while_its_account_says_nothing() -> None:
     assert none.parts == ()
 
 
+@pytest.mark.parametrize(
+    ("lines", "closing"),
+    [((_BREAD, _PAY), "3646.30"), ((), "2146.30")],
+    ids=["les mêmes opérations", "le même solde"],
+)
+def test_an_account_that_waits_is_shown_once_when_its_mark_changes(
+    lines: tuple[FoundOperation, ...], closing: str
+) -> None:
+    """Et avec toute son histoire : la banque ne la donne que la première fois."""
+    book, old = ledger(links=(_LINK,)), found(date(2025, 3, 2), "VIR PRIME", "800")
+    _, left = _read(book, _part(old, _BREAD, first_day=old.day))
+    renamed = replace(_part(*lines, closing=_D(closing)), bank_ids=("nouvelle", "compte-1"))
+    _, left = _read(book, renamed, now=_NOW + _HOUR, before=left)
+    (part,) = left.parts
+    assert (part.bank_ids, part.operations) == (renamed.bank_ids, (old, *lines))
+
+
+def test_a_question_waits_once_when_the_mark_of_its_account_changes() -> None:
+    """De ses deux opérations de ces jours-là, la banque a retiré l'une."""
+    book, _ = _read(_followed(), _part(_BREAD, _FUEL))
+    book, left = _read(book, _part(_BREAD), now=_NOW + 12 * _HOUR)
+    moved = _part(_BREAD, _PAY, closing=_D("3646.30"), last_day=_LATER)
+    renamed = replace(moved, bank_ids=("nouvelle", "compte-1"))
+    book, left = _read(book, renamed, now=_NOW + 24 * _HOUR, before=left)
+    assert follow_bank.count_waiting(book, left) == (0, 1)
+
+
+def test_a_card_never_takes_what_waits_on_the_account_it_debits() -> None:
+    """La banque ne donne que la carte, d'abord nouvelle puis connue : l'autre attend toujours."""
+    # Leurs soldes sont les mêmes, mais ils sont nuls.
+    book, nothing = ledger(links=(_LINK,)), _D(0)
+    _, left = _read(book, _part(_BREAD, _RENT, closing=nothing))
+    card = _part(_FUEL, closing=nothing, first_day=_FUEL.day)
+    for hours in (1, 2):
+        card = replace(card, bank_ids=("carte", "compte-1"))
+        _, left = _read(book, card, now=_NOW + hours * _HOUR, before=left)
+        assert [part.operations for part in left.parts] == [(_FUEL,), (_BREAD, _RENT)]
+
+
 def test_a_line_that_cannot_be_kept_is_shown_once() -> None:
     no_day = found(None, "PEAGE", "-7.00", LineDoubt.NO_DAY)
     no_amount = found(date(2026, 12, 24), "", None, LineDoubt.NO_AMOUNT)
@@ -397,18 +599,18 @@ def test_a_line_that_cannot_be_kept_is_shown_once() -> None:
     again, left = _read(done, _part(no_day, no_amount, _PAY, last_day=_LATER), now=_NOW + 86_400)
     assert (left.parts, _known_days(again)) == ((), [(date(2026, 9, 1), _LATER)])
     # Un deuxième péage pareil n'a jamais été montré, ni celui d'un autre compte.
-    again, left = _read(done, _part(no_day, no_day, no_amount), now=_NOW + 86_400)
+    again, left = _read(done, _part(no_day, no_day, no_amount, _PAY), now=_NOW + 86_400)
     assert follow_bank.count_waiting(again, left) == (0, 1)
-    assert follow_bank.left_to_check(again, left).parts[0].operations == (no_day,)
-    savings = replace(SAVINGS, bank_id="compte-2", known=_LINKED.known)
-    both = replace(done, accounts=(done.accounts[0], savings))
-    again, left = _read(both, _part(no_day), _part(no_day, bank="compte-2"), now=_NOW + 86_400)
+    assert follow_bank.left_to_check(again, left).parts[0].operations == (_PAY, no_day)
+    both = replace(done, accounts=(done.accounts[0], _LINKED_SAVINGS))
+    parts = _part(no_day, _PAY), _part(no_day, bank="compte-2")
+    again, left = _read(both, *parts, now=_NOW + 86_400)
     assert follow_bank.count_waiting(again, left) == (0, 1)
 
 
 def test_what_the_person_left_out_is_not_shown_again() -> None:
     unsure = found(date(2026, 12, 27), "CAFE", "2.50", LineDoubt.NO_SIGN)
-    refused = operation(_RENT.day, _RENT.label, "-600")  # type: ignore[arg-type]
+    refused = operation(_RENT.day, _RENT.label, "-600", is_from_bank=True)  # type: ignore[arg-type]
     after, left = _read(_followed(refused=(refused,)), _part(_BREAD, _RENT, unsure))
     shown = follow_bank.left_to_check(after, left)
     assert shown.parts[0].operations == (_BREAD, unsure)
@@ -425,6 +627,22 @@ def test_what_the_person_left_out_is_not_shown_again() -> None:
     done = follow_bank.add_answer(again, shown, kept)
     again, left = _read(done, _part(_BREAD, unsure, unsure), now=_NOW + 24 * _HOUR)
     assert (_labels(again), left.parts) == ([_BREAD.label, "CAFE"], ())
+
+
+def test_an_operation_given_twice_by_the_bank_is_asked_once() -> None:
+    """Deux retraits pareils, ou un seul que la banque répète : la personne le dit."""
+    cash = found(date(2026, 12, 26), "RETRAIT DAB GARE", "-100", reference="GAB42")
+    again = replace(cash, doubts=(LineDoubt.REPEATED,))
+    after, left = _read(_followed(), _part(cash, again))
+    assert (_labels(after), follow_bank.count_waiting(after, left)) == ([cash.label], (0, 1))
+    # Sans réponse, et dans l'autre ordre : la première n'est pas ajoutée une deuxième fois.
+    part = _part(again, cash)
+    after, left = _read(after, part, now=_NOW + 12 * _HOUR, before=left)
+    assert (_labels(after), follow_bank.count_waiting(after, left)) == ([cash.label], (0, 1))
+    for kept, count in (({}, 1), ({0: _D(-100)}, 2)):
+        done = follow_bank.add_answer(after, left, [PartChoice("main", "", "EUR", kept)])
+        last, none = _read(done, part, now=_NOW + 24 * _HOUR)
+        assert (len(last.operations), none.parts) == (count, ())
 
 
 def test_two_identical_coffees_stay_two() -> None:
@@ -492,18 +710,32 @@ def test_a_missing_account_never_stops_the_others(problem: BankProblem | None) -
 
 
 @pytest.mark.parametrize(
-    ("first", "known"),
+    ("before", "known"),
     [
-        (date(2026, 9, 1), [(date(2026, 9, 1), date(2026, 12, 17))]),
+        (_KNOWN, [(date(2026, 9, 1), date(2026, 12, 17))]),
         # Tous ces jours-là pouvaient encore changer.
-        (date(2026, 12, 18), []),
+        ([Period(date(2026, 12, 18), _YESTERDAY)], []),
+        # Un relevé a dit la suite depuis : ses jours à lui sont sûrs.
+        (
+            [Period(date(2026, 9, 1), date(2027, 1, 31))],
+            [(date(2026, 9, 1), date(2026, 12, 17)), (date(2026, 12, 29), date(2027, 1, 31))],
+        ),
+        (
+            [*_KNOWN, Period(date(2027, 2, 1), date(2027, 2, 10))],
+            [(date(2026, 9, 1), date(2026, 12, 17)), (date(2027, 2, 1), date(2027, 2, 10))],
+        ),
+        # Le même, avec son solde : il va jusqu'à ces jours-là.
+        (
+            [Period(date(2026, 9, 1), date(2027, 1, 31), closing=_D("12"))],
+            [(date(2026, 9, 1), date(2027, 1, 31))],
+        ),
     ],
 )
 def test_days_the_bank_no_longer_gives_leave_a_hole(
-    first: date, known: list[tuple[date, date]]
+    before: Sequence[Period], known: list[tuple[date, date]]
 ) -> None:
     """Elle complète parfois les dix derniers jours : sans les relire, ils ne sont pas sûrs."""
-    account = replace(_LINKED, known=(Period(first, date(2026, 12, 28)),))
+    account = replace(_LINKED, known=tuple(before))
     late = _part(first_day=date(2027, 3, 1), last_day=date(2027, 5, 1))
     after, _ = _read(_followed(accounts=(account,)), late, now=_NOW + 123 * 24 * _HOUR)
     assert _known_days(after) == [*known, (date(2027, 3, 1), date(2027, 5, 1))]
@@ -522,7 +754,7 @@ def test_the_days_of_a_statement_stay_known_when_the_bank_starts_later() -> None
 
 def test_a_reading_never_proves_that_a_statement_is_missing() -> None:
     """Son solde compte peut-être ce qu'elle n'a pas donné, et des lignes en ont été retirées."""
-    refused = operation(_RENT.day, _RENT.label, "-600")  # type: ignore[arg-type]
+    refused = operation(_RENT.day, _RENT.label, "-600", is_from_bank=True)  # type: ignore[arg-type]
     old = found(date(2026, 12, 1), "TRES VIEILLE", "-9")
     after, _ = _read(_followed(refused=(refused,)), _part(old, _RENT, _PAY))
     after = add_part(
@@ -564,11 +796,55 @@ def test_the_bank_read_after_a_statement_adds_nothing() -> None:
     assert done.accounts[0].bank_id == "compte-1"
 
 
+def test_a_purchase_debited_after_a_long_week_end_counts_once() -> None:
+    """La banque connectée ne donne que le débit, et son relevé les deux dates."""
+    debit = found(date(2026, 12, 28), "CARTE MARCHE", "-162.30")
+    bought = replace(debit, day=date(2026, 12, 21), other_day=debit.day)
+    file, bank = StatementPart("", "EUR", (bought,)), _part(debit)
+    after, _ = _read(_followed(), bank)
+    both = add_statement(after, statement(file), [_keep_all(file, "main")])
+    assert both.operations == after.operations
+    # Dans l'autre sens aussi : le livre retient les deux dates du relevé.
+    book = add_statement(_followed(), statement(file), [_keep_all(file, "main")])
+    assert [(line.day, line.other_day) for line in book.operations] == [(bought.day, debit.day)]
+    after, left = _read(book, bank)
+    assert (after.operations, left.parts) == (book.operations, ())
+
+
+def test_a_line_left_out_of_a_statement_never_hides_one_of_the_bank() -> None:
+    """Son relevé date chaque repas du jour où il est débité : le lendemain."""
+    first, second, third = (
+        found(date(2026, 12, day), "CANTINE DU LAC", "-8.50") for day in (21, 22, 23)
+    )
+    after, _ = _read(_followed(), _part(first, second))
+    # La ligne du 23, c'est le repas du 22 : la personne n'en veut pas.
+    file = StatementPart("", "EUR", (second, third))
+    after = add_statement(after, statement(file), [PartChoice("main", "", "EUR", {})])
+    assert [line.day for line in after.refused] == [third.day]
+    # Le vrai repas du 23 arrive ensuite par la banque.
+    part = _part(first, second, third)
+    after, left = _read(after, part, now=_NOW + 12 * _HOUR)
+    assert (len(after.operations), follow_bank.count_waiting(after, left)) == (2, (0, 1))
+    for kept, count in (({2: _D("-8.50")}, 3), ({}, 2)):
+        done = follow_bank.add_answer(after, left, [PartChoice("main", "", "EUR", kept)])
+        # La question ne se pose qu'une fois, même si la réponse est non.
+        last, none = _read(done, part, now=_NOW + 24 * _HOUR)
+        assert (len(last.operations), none.parts) == (count, ())
+
+
 def test_a_statement_that_brings_the_waiting_lines_leaves_nothing_to_check() -> None:
     after, left = _read(_followed(operation(_RENT.day, "LOYER", "-600")), _part(_RENT))  # type: ignore[arg-type]
     assert follow_bank.count_waiting(after, left) == (0, 1)
     brought = replace(after, operations=(operation(_RENT.day, _RENT.label, "-600"),))  # type: ignore[arg-type]
     assert follow_bank.count_waiting(brought, left) == (0, 0)
+
+
+def test_the_lines_left_out_of_a_statement_still_tell_its_account() -> None:
+    file = StatementPart("", "EUR", _MONTH)
+    kept = PartChoice("", "Compte", "EUR", {0: _D("-4.10"), 2: _D(1500)})
+    book = add_statement(Ledger(links=(_LINK,)), statement(file), [kept])
+    late = found(date(2026, 12, 28), "CARTE CAFE DU COIN", "-2.50")
+    assert find_account(book, _part(_RENT, _PAY, late)) == book.accounts[0].key
 
 
 def test_the_account_of_the_bank_is_recognised_by_its_mark_alone() -> None:
@@ -582,6 +858,22 @@ def test_the_account_of_the_bank_is_recognised_by_its_mark_alone() -> None:
         operations=tuple(operation(line.day, line.label, str(line.amount)) for line in _MONTH),  # type: ignore[arg-type]
     )
     assert find_account(same, _part(*_MONTH, bank="compte-9")) == ""
+
+
+def test_an_older_mark_of_an_account_needs_another_proof() -> None:
+    """Une carte porte aussi celle du compte qu'elle débite."""
+    renamed = replace(_part(_PAY), bank_ids=("nouvelle", "compte-1"))
+    book = ledger(accounts=(replace(_LINKED, balance=_D("9.00"), balance_day=_YESTERDAY), SAVINGS))
+    assert find_account(book, renamed) == ""
+    # Son solde n'a pas bougé, ou bien c'est le solde de départ de ce que la banque donne.
+    for closing in ("9.00", "1509.00"):
+        assert find_account(book, replace(renamed, closing=_D(closing))) == "main"
+
+
+def test_the_surest_mark_of_an_account_comes_first() -> None:
+    card = replace(SAVINGS, bank_id="carte")
+    both = replace(_part(), bank_ids=("carte", "compte-1"))
+    assert find_account(ledger(accounts=(_LINKED, card)), both) == "savings"
 
 
 @pytest.mark.parametrize("account", ["", "savings"], ids=["nouveau", "autre"])

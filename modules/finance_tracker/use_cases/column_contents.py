@@ -21,6 +21,7 @@ from shared.table_cells import Cell, Habits
 
 Row = Sequence[Cell]
 
+DAYS = (ColumnRole.DAY, ColumnRole.OTHER_DAY)
 MONEY = (ColumnRole.AMOUNT, ColumnRole.DEBIT, ColumnRole.CREDIT)
 SUMS = (*MONEY, ColumnRole.FEE, ColumnRole.BALANCE)
 _HABITS = Habits()
@@ -132,7 +133,7 @@ class Contents:
             return self._are_references
         if not self.rows:
             return True
-        if role is ColumnRole.DAY:
+        if role in DAYS:
             return self.has_days
         if role is ColumnRole.SIDE:
             return self.has_sides

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -17,11 +18,12 @@ from modules.finance_tracker.entities.bank_statement import (
     FoundOperation,
     Known,
     Layout,
+    LineDoubt,
     StatementPart,
 )
 from modules.finance_tracker.entities.ledger import Ledger
-from modules.finance_tracker.entities.operation import Account
-from modules.finance_tracker.use_cases.known_days import OVERLAP, REACH
+from modules.finance_tracker.entities.operation import Account, Operation
+from modules.finance_tracker.use_cases.known_days import OVERLAP
 from modules.finance_tracker.use_cases.save_statement import (
     add_part,
     add_statement,
@@ -37,6 +39,9 @@ _MOST_READS = 4
 # Le service demande six heures quand cette limite est atteinte.
 _PAUSES_S = {BankProblem.TOO_MANY: 6 * 3600, BankProblem.BANK_DOWN: 4 * 3600}
 _NEXT_DAY = timedelta(days=1)
+# Une banque choisit peut-être ses opérations d'après une autre date que celle qu'elle écrit : les
+# premiers jours relus n'en ont pas toujours toutes les opérations.
+_UNSURE_START = timedelta(days=3)
 _ANSWERED = (Known.SAVED, Known.REFUSED)
 
 
@@ -45,7 +50,7 @@ class Reading:
     """Ce qu'une banque a donné.
 
     Attributes:
-        parts: Les comptes lus, un par devise.
+        parts: Les comptes lus, un par devise. Le même deux fois si la banque le donne ainsi.
         problem: Ce qui a empêché d'en lire un, `None` si tout est là.
     """
 
@@ -89,17 +94,16 @@ def is_due(link: BankLink, now: int, *, has_forgotten: bool) -> bool:
 def first_day(account: Account, today: date) -> date | None:
     """Premier jour à demander pour un compte, `None` pour tout ce que la banque donne.
 
-    Dix jours avant le dernier connu. S'il manque des jours que la banque donne encore, dix jours
-    avant ceux-là : une question y attend peut-être, qu'un relevé plus récent a laissée derrière.
+    Dix jours avant le dernier qu'elle a donné sans que rien n'y attende. Un relevé plus récent n'y
+    change rien : il ne dit pas ce qu'elle a ajouté depuis, et une question attend peut-être
+    derrière lui.
 
     Args:
         account: Le compte.
         today: Date du jour.
     """
     # Un jour à venir vient d'une horloge remise à l'heure depuis.
-    starts = [min(period.last, today) - OVERLAP for period in account.known]
-    within_reach = (start for start in starts if start >= today - REACH)
-    return next(within_reach, starts[-1] if starts else None)
+    return min(account.bank_day, today) - OVERLAP if account.bank_day else None
 
 
 def _day(moment: int) -> date:
@@ -230,9 +234,9 @@ def add_reading(
     """Range ce que la banque vient de donner.
 
     Les opérations sûres des comptes déjà suivis s'ajoutent seules. Attendent la personne : un
-    compte à ranger, une opération qui ressemble à une autre, ou à qui il manque quelque chose. Les
-    jours d'un compte où quelque chose attend ne deviennent connus qu'avec sa réponse : d'ici là,
-    chaque lecture les redemande.
+    compte à ranger, une opération qui ressemble à une autre, à qui il manque quelque chose, ou que
+    la banque ne donne plus. Les jours d'un compte où quelque chose attend ne deviennent connus
+    qu'avec sa réponse : d'ici là, chaque lecture les redemande.
 
     Args:
         ledger: Le livre.
@@ -250,19 +254,22 @@ def add_reading(
     link = _link(ledger, session)
     old = before.parts if before else ()
     shown, followed, waiting = list(link.shown), list(link.accounts), []
-    for part in reading.parts:
-        part = _with_older(part, old)
+    given = _one_of_each(reading.parts)
+    seen = [_as_it_waited(ledger, part, old) for part in given]
+    for part, known in zip(given, seen, strict=True):
+        part = _with_older(part, known)
         account = linked_account(ledger, part)
         if account is not None:
             followed.append(account.key)
             part = _since(part, first_day(account, _day(now)))
+            part = _with_gone(ledger, part, account)
             ledger, is_settled = _add_sure(ledger, part, account, shown)
         else:
             is_settled = _is_among(link.skipped, part)
         if not is_settled:
             waiting.append(part)
     # Un compte que la banque n'a pas donné cette fois-ci : ce qui y attendait attend toujours.
-    absent = [known for known in old if not any(_is_same(known, part) for part in reading.parts)]
+    absent = [known for known in old if known not in seen]
     left = BankStatement(Layout("", ()), (), tuple(absent), session=session, read_at=now)
     waiting += (part for part, _, _ in _waiting_in(ledger, left))
     link = replace(
@@ -352,9 +359,80 @@ def _with(ledger: Ledger, link: BankLink) -> Ledger:
     return replace(ledger, links=links)
 
 
-def _is_same(one: StatementPart, other: StatementPart) -> bool:
-    """Vrai si c'est le même compte de la banque, dans la même devise."""
-    return one.currency == other.currency and not set(one.bank_ids).isdisjoint(other.bank_ids)
+def _one_of_each(parts: Iterable[StatementPart]) -> list[StatementPart]:
+    """Un seul compte par numéro et par devise, là où la banque en donne deux."""
+    same: defaultdict[tuple[str, str | None], list[StatementPart]] = defaultdict(list)
+    for part in parts:
+        same[_identity(part)].append(part)
+    return [_together(each) for each in same.values()]
+
+
+def _together(parts: Sequence[StatementPart]) -> StatementPart:
+    """Le même compte, donné plusieurs fois."""
+    if len(parts) == 1:
+        return parts[0]
+    lines: Counter[FoundOperation] = Counter()
+    for part in parts:
+        # Une ligne que chacun donne n'a eu lieu qu'une fois.
+        lines |= Counter(part.operations)
+    balances = {(part.closing, part.closing_day) for part in parts if part.closing is not None}
+    # Deux soldes différents : rien ne dit lequel est celui du compte.
+    closing, closing_day = balances.pop() if len(balances) == 1 else (None, None)
+    return replace(
+        parts[0],
+        operations=_by_day(lines.elements()),
+        closing=closing,
+        closing_day=closing_day,
+        first_day=min((part.first_day for part in parts if part.first_day), default=None),
+        skipped=max(part.skipped for part in parts),
+    )
+
+
+def _by_day(lines: Iterable[FoundOperation]) -> tuple[FoundOperation, ...]:
+    """De la plus ancienne à la plus récente, sans date à la fin."""
+    return tuple(sorted(lines, key=lambda line: line.day or date.max))
+
+
+def _identity(part: StatementPart) -> tuple[str, str | None]:
+    """Ce qui distingue un compte de la banque d'un autre : sa première empreinte et sa devise."""
+    return part.bank_ids[0], part.currency
+
+
+def _as_it_waited(
+    ledger: Ledger, part: StatementPart, old: Sequence[StatementPart]
+) -> StatementPart | None:
+    """Ce compte tel qu'il attendait déjà, `None` s'il n'attendait pas.
+
+    Sous une nouvelle empreinte, l'ancienne ne suffit pas à le prouver : une carte porte aussi celle
+    du compte qu'elle débite (voir `linked_account`). Il faut encore que le compte soit déjà suivi
+    sous l'ancienne, ou que les deux lectures se ressemblent.
+    """
+    for known in old:
+        if _identity(known) == _identity(part):
+            return known
+    account = linked_account(ledger, part)
+    for known in old:
+        if known.currency != part.currency or known.bank_ids[0] not in part.bank_ids:
+            continue
+        is_followed = account is not None and account.bank_id == known.bank_ids[0]
+        if is_followed or _is_alike(known, part):
+            return known
+    return None
+
+
+def _is_alike(before: StatementPart, part: StatementPart) -> bool:
+    """Vrai si deux lectures ont le même solde, ou la plupart de leurs opérations en commun."""
+    # Un solde nul ne prouverait rien.
+    if part.closing and part.closing == before.closing:
+        return True
+    given = {(line.day, line.amount) for line in part.operations}
+    first = part.first_day or date.max
+    again = [
+        (line.day, line.amount) in given
+        for line in before.operations
+        if line.day and line.day >= first
+    ]
+    return sum(again) * 2 > len(again)
 
 
 def _is_among(accounts: Collection[tuple[str, str]], part: StatementPart) -> bool:
@@ -362,22 +440,21 @@ def _is_among(accounts: Collection[tuple[str, str]], part: StatementPart) -> boo
     return any((mark, part.currency or "") in accounts for mark in part.bank_ids)
 
 
-def _with_older(part: StatementPart, before: Sequence[StatementPart]) -> StatementPart:
+def _with_older(part: StatementPart, old: StatementPart | None) -> StatementPart:
     """Ce compte, et les lignes plus anciennes qui y attendaient déjà.
 
     La banque donne tout l'historique pendant une heure, puis seulement les derniers mois.
     """
-    old = next((known for known in before if _is_same(known, part)), None)
     if old is None or old.first_day is None or old.last_day is None or part.first_day is None:
         return part
     first, given = part.first_day, set(part.operations)
     older = (
         line for line in old.operations if (line.day < first if line.day else line not in given)
     )
-    lines = sorted((*older, *part.operations), key=lambda line: line.day or date.max)
+    lines = _by_day((*older, *part.operations))
     if old.last_day >= first - _NEXT_DAY:
         first = min(first, old.first_day)
-    return replace(part, operations=tuple(lines), first_day=first)
+    return replace(part, operations=lines, first_day=first)
 
 
 def _since(part: StatementPart, day: date | None) -> StatementPart:
@@ -386,6 +463,41 @@ def _since(part: StatementPart, day: date | None) -> StatementPart:
         return part
     lines = tuple(line for line in part.operations if line.day is None or line.day >= day)
     return replace(part, operations=lines, first_day=max(day, part.first_day or day))
+
+
+def _with_gone(ledger: Ledger, part: StatementPart, account: Account) -> StatementPart:
+    """Ce compte, et les opérations d'Iris que la banque ne donne plus : corrigées, ou annulées.
+
+    Elle choisit peut-être ce qu'elle redonne d'après la date d'achat, et non celle du débit. Un
+    achat plus ancien que les jours relus ne manque donc que si elle en redonne un aussi ancien.
+    S'il en manque plus qu'elle n'en redonne, c'est sans doute sa réponse qui n'est pas entière.
+    """
+    if part.is_partial or part.first_day is None or part.last_day is None:
+        return part
+    matches = compare(ledger, part, account.key)
+    given = {match.operation for match in matches}
+    start = part.first_day + _UNSURE_START
+    oldest = min([start, *(_purchase_day(line) for line in part.operations)])
+    gone = [
+        FoundOperation(
+            *(line.day, line.label, line.amount, (LineDoubt.GONE,), line.reference),
+            other_day=line.other_day,
+        )
+        for line in ledger.operations
+        if line.account == account.key
+        and line.is_from_bank
+        and line.key not in given
+        and start <= line.day <= part.last_day
+        and oldest <= _purchase_day(line)
+    ]
+    if len(gone) > max(1, sum(match.known is Known.SAVED for match in matches)):
+        return part
+    return replace(part, operations=_by_day((*part.operations, *gone)))
+
+
+def _purchase_day(line: FoundOperation | Operation) -> date:
+    """Jour de l'achat, ou celui du débit si la banque ne dit que lui."""
+    return min(line.day or date.max, line.other_day or date.max)
 
 
 def _add_sure(

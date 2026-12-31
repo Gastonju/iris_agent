@@ -12,6 +12,8 @@ class ColumnRole(StrEnum):
     """À quoi sert une colonne d'un relevé."""
 
     DAY = "day"
+    # Quand la banque écrit deux dates : celle de l'achat, et celle où elle l'a débité.
+    OTHER_DAY = "other_day"
     LABEL = "label"
     # Suite du libellé, ajoutée derrière lui.
     DETAIL = "detail"
@@ -91,6 +93,11 @@ class LineDoubt(StrEnum):
     STATUS = "status"
     # Une case de plus que les intitulés : un libellé ou un montant coupé en deux a tout décalé.
     TOO_WIDE = "too_wide"
+    # La banque l'avait déjà donnée, sur une autre page : elle se répète, ou il y en a deux.
+    REPEATED = "repeated"
+    # Elle est dans Iris, et la banque ne la donne plus : corrigée, ou annulée. Ce n'est pas une
+    # ligne lue : elle est ajoutée aux autres pour que la personne tranche.
+    GONE = "gone"
 
 
 @dataclass(frozen=True)
@@ -104,6 +111,8 @@ class FoundOperation:
         doubts: Ce qui empêche d'en être sûr.
         reference: Référence donnée par la banque, vide sans elle.
         other: L'autre montant possible s'il se lit de deux façons, `None` s'il n'y en a qu'un.
+        other_day: Son autre date, si la banque en donne deux : l'achat, et le jour où elle l'a
+            débité. `None` si elle n'en donne qu'une, ou deux fois la même.
     """
 
     day: date | None
@@ -112,6 +121,7 @@ class FoundOperation:
     doubts: tuple[LineDoubt, ...] = ()
     reference: str = field(default="", repr=False)
     other: Decimal | None = field(default=None, repr=False)
+    other_day: date | None = None
 
     @property
     def amounts(self) -> tuple[Decimal, ...]:
@@ -155,6 +165,8 @@ class StatementPart:
         uncounted: Somme des opérations que `closing` ne compte pas encore : les plus récentes n'ont
             parfois pas de solde, et celles à venir n'en ont jamais.
         opening: Solde de départ écrit à part, `None` si le relevé ne le dit pas.
+        is_partial: Vrai si un autre compte de la banque a le même numéro et n'a pas répondu : des
+            opérations de ces jours manquent peut-être.
     """
 
     name: str = field(repr=False)
@@ -171,6 +183,7 @@ class StatementPart:
     was_left_out: bool = False
     uncounted: Decimal = field(default=Decimal(0), repr=False)
     opening: Decimal | None = field(default=None, repr=False)
+    is_partial: bool = False
 
 
 class Known(StrEnum):
@@ -184,6 +197,10 @@ class Known(StrEnum):
     CHANGED = "changed"
     # La personne l'a déjà effacée, ou pas voulue : elle ne revient pas d'elle-même.
     REFUSED = "refused"
+    # Pareille à une qu'elle a écartée, mais l'une vient de sa banque, et l'autre d'un relevé.
+    LEFT_OUT = "left_out"
+    # Déjà enregistrée, mais la banque ne la donne plus : non gardée, elle est effacée.
+    GONE = "gone"
 
 
 @dataclass(frozen=True)
