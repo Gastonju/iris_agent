@@ -1,12 +1,15 @@
 """Rejoue les « Idées » mois par mois depuis 2012, puis compare à un fonds Monde.
 
 Usage :
-    python -m scripts.check_ideas DOSSIER [--workers 6]
+    python -m scripts.check_ideas DOSSIER [--workers 6] [--signals]
 
 Le dossier contient ce que la SEC donne gratuitement : `companyfacts.zip`, ses fichiers de prix dans
 `ftd/` et ses listes de rapports (`sub.txt` de chaque trimestre) dans `sub/`. Rien n'est téléchargé
 ici, et rien n'est publié : le résultat sert à savoir si la recette vaut quelque chose, pas à la
 vendre. Ses règles ne sont jamais réglées sur ce résultat.
+
+Avec `--signals`, toutes les sociétés lisibles sont rejouées, et pas seulement celles en chute : les
+signaux et les recettes de `hypotheses.py` sont alors comparés à des sociétés prises au hasard.
 """
 
 from __future__ import annotations
@@ -14,13 +17,15 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
+from scripts.check_ideas.hypotheses import HYPOTHESES, RECIPES
 from scripts.check_ideas.past_prices import read_past_prices
 from scripts.check_ideas.replay import Moment, read_filers
+from scripts.check_ideas.trial import Trial, try_all
 from scripts.check_ideas.verdict import Result, judge
 from scripts.check_ideas.workers import Task, open_accounts, run
 
@@ -39,6 +44,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--workers", type=int, default=_WORKERS)
+    parser.add_argument("--signals", action="store_true")
     options = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     folder: Path = options.folder
@@ -47,7 +53,7 @@ def main() -> None:
     world, america = prices.of_code(_WORLD), prices.of_code(_AMERICA)
     days = list(_month_ends(_FIRST, max(world) - timedelta(days=372)))
     tasks = [
-        Task(filer, found, days, filer.cik % _CONTROL == 0)
+        Task(filer, found, days, options.signals or filer.cik % _CONTROL == 0)
         for filer in filers.values()
         if (found := prices.of_company(filer.codes, filer.names, filer.first, filer.last))
     ]
@@ -74,6 +80,8 @@ def main() -> None:
                 logger.info("%-58s %s", title, _summary(result))
     if ideas := judge(moments, world, groups["idées"]):
         logger.info("\nPar année : %s", json.dumps(ideas.by_year))
+    if options.signals:
+        _show_trials(try_all(moments, america))
 
 
 def _month_ends(first: date, last: date) -> Iterator[date]:
@@ -81,6 +89,39 @@ def _month_ends(first: date, last: date) -> Iterator[date]:
     while day <= last:
         yield day
         day = (day + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+
+
+def _show_trials(trials: Iterable[Trial]) -> None:
+    """Journalise un tableau, prêt pour `docs/ideas-replay.md`, sans oublier ce qui a échoué."""
+    titles = {hypothesis.signal.value: hypothesis.title for hypothesis in HYPOTHESES}
+    titles |= {recipe.value: title.split(" :")[0] for recipe, title in RECIPES.items()}
+    found = {trial.name: trial for trial in trials}
+    logger.info("\nAvance en points, un an après, sur des sociétés prises au hasard le même mois")
+    logger.info(
+        "| | | Achats | Avance (marge) | 2012-2018 | 2019-2025 | Devant | S&P 500 | Connu |"
+    )
+    logger.info("|---|---|---|---|---|---|---|---|---|")
+    for name, title in titles.items():
+        cells = _cells(found[name]) if name in found else ["pas mesuré"]
+        logger.info("| %s |", " | ".join([name, title, *cells]))
+    kept = [trial.name for trial in found.values() if trial.is_kept]
+    logger.info("Gardés : %s", ", ".join(kept) or "aucun")
+
+
+def _cells(trial: Trial) -> list[str]:
+    whole = trial.whole
+    return [
+        str(whole.count),
+        f"{_points(whole.lead)} ({_points(whole.low)} à {_points(whole.high)})",
+        *(f"{_points(part.lead)} ({part.count})" if part else "aucun" for part in trial.periods),
+        f"{whole.ahead:.0%}",
+        _points(trial.fund.lead) if trial.fund else "inconnu",
+        f"{trial.known:.0%}, {_points(trial.known_lead)}",
+    ]
+
+
+def _points(share: float | None) -> str:
+    return "inconnu" if share is None else f"{share * 100:+.1f}"
 
 
 def _summary(result: Result) -> str:

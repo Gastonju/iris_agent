@@ -10,12 +10,13 @@ import csv
 import re
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from modules.portfolio.entities.accounting_standard import US_GAAP_QUARTERS
+from modules.portfolio.entities.business import FINANCIAL, BusinessType
 from modules.portfolio.entities.company_accounts import Figure, FiledAccounts, Filing
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.idea import (
@@ -33,7 +34,10 @@ from modules.portfolio.use_cases.calculate_metrics import yearly_growth
 from modules.portfolio.use_cases.find_ideas import find_ideas, has_fallen, read_decline
 from modules.portfolio.use_cases.find_splits import SplitEvidence, explain_jumps
 from modules.portfolio.use_cases.follow_prices import measure_gain
+from modules.portfolio.use_cases.identify_business import identify_business
 from modules.portfolio.use_cases.prepare_statements import prepare_history
+from scripts.check_ideas.hypotheses import Signal
+from scripts.check_ideas.signals import HIGH_WINDOW, measure_signals
 from scripts.market_data.american_quarters import read_quarters
 from scripts.market_data.american_splits import read_split_evidence
 
@@ -52,6 +56,8 @@ _SOON = timedelta(days=7)
 _NEXT_ACCOUNTS = timedelta(days=200)
 # Au-dessus du plus petit volume accepté : le passé ne dit pas ce qui s'échangeait en Europe.
 _ENOUGH_TRADED = 1e9
+# Métiers que le tri écarte toujours : ni leurs ventes ni leur dette ne se lisent comme les autres.
+_NOT_COMPARED = FINANCIAL | {BusinessType.REAL_ESTATE}
 
 
 @dataclass
@@ -66,7 +72,7 @@ class Filer:
     last: date = date.min
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Moment:
     """Une société un jour donné, ce que le tri en disait, et ce que l'action a fait ensuite.
 
@@ -84,6 +90,8 @@ class Moment:
         vanished: L'action n'a plus eu aucun cours après cette année.
         growth: Hausse des ventes, pour une idée.
         next_growth: La même au trimestre suivant, `None` si elle n'a pas été publiée.
+        signals: Signaux connus ce jour-là. `None` pour une banque, un assureur ou une foncière, qui
+            ne se comparent pas aux autres.
     """
 
     cik: int
@@ -99,6 +107,7 @@ class Moment:
     vanished: bool
     growth: float | None = None
     next_growth: float | None = None
+    signals: Mapping[Signal, float] | None = None
 
 
 def read_filers(files: Iterable[Path]) -> dict[int, Filer]:
@@ -206,10 +215,11 @@ def replay(
         decline = read_decline(candidate, day)
         if decline is None or not (is_control or has_fallen(decline)):
             continue
-        search = find_ideas([past.with_accounts(candidate, day)], day)
+        known = past.with_accounts(candidate, day)
+        search = find_ideas([known], day)
         steps = search.steps.get(Market.AMERICAN, SearchSteps())
         if steps.examined and (moment := past.follow(day, search, has_fallen(decline))):
-            yield moment
+            yield replace(moment, signals=past.signals(known, day))
 
 
 class _Past:
@@ -236,7 +246,10 @@ class _Past:
         last = bisect_right(self._days, day)
         if not last or day - self._days[last - 1] > _SOON or self._report_before(day) is None:
             return None
-        first = bisect_right(self._days, day - _PRICE_WINDOW)
+        return self._prices_until(day, _PRICE_WINDOW)
+
+    def _prices_until(self, day: date, window: timedelta) -> dict[date, float]:
+        first, last = (bisect_right(self._days, end) for end in (day - window, day))
         return {known: self._prices[known] for known in self._days[first:last]}
 
     def candidate(self, day: date, window: Mapping[date, float]) -> Candidate:
@@ -276,6 +289,16 @@ class _Past:
             candidate.listings,
             said,
         )
+
+    def signals(self, candidate: Candidate, day: date) -> dict[Signal, float] | None:
+        """Signaux de la société, `None` si son métier ne se compare pas aux autres."""
+        history = candidate.history
+        widest = (*history.trailing_years, *history.quarters)[0]
+        if identify_business(widest, candidate.sic) in _NOT_COMPARED:
+            return None
+        prices = self._prices_until(day, HIGH_WINDOW)
+        jumps = explain_jumps(prices, self._evidence[self._report_before(day) or day])
+        return measure_signals(history, prices, jumps, day)
 
     def follow(self, day: date, search: IdeaSearch, fell: bool) -> Moment | None:
         """Ce que l'action a fait en un an, `None` si aucun cours ne permettait de l'acheter."""
