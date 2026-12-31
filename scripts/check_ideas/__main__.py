@@ -9,7 +9,9 @@ ici, et rien n'est publié : le résultat sert à savoir si la recette vaut quel
 vendre. Ses règles ne sont jamais réglées sur ce résultat.
 
 Avec `--signals`, toutes les sociétés lisibles sont rejouées, et pas seulement celles en chute : les
-signaux et les recettes de `hypotheses.py` sont alors comparés à des sociétés prises au hasard.
+signaux et les recettes de `hypotheses.py` sont alors comparés à des sociétés prises au hasard. Il
+faut en plus la liste des dépôts, `submissions.zip`, et les déclarations des dirigeants, un fichier
+par trimestre dans `form345/`.
 """
 
 from __future__ import annotations
@@ -17,12 +19,15 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import zipfile
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
+from scripts.check_ideas.declarations import Declared, read_announcements, read_purchases
 from scripts.check_ideas.hypotheses import HYPOTHESES, RECIPES
 from scripts.check_ideas.past_prices import read_past_prices
 from scripts.check_ideas.replay import Moment, read_filers
@@ -60,9 +65,11 @@ def main() -> None:
     ]
     logger.info("%d sociétés ont des comptes, %d ont aussi des prix", len(filers), len(tasks))
     del prices
+    if options.signals:
+        tasks = _with_declarations(tasks, folder, options.workers)
     moments: list[Moment] = []
     with ProcessPoolExecutor(
-        options.workers, initializer=open_accounts, initargs=(folder / "companyfacts.zip",)
+        options.workers, initializer=open_accounts, initargs=(folder / "companyfacts.zip", america)
     ) as pool:
         for found_moments in pool.map(run, tasks, chunksize=8):
             moments += found_moments
@@ -83,6 +90,22 @@ def main() -> None:
         logger.info("\nPar année : %s", json.dumps(ideas.by_year))
     if options.signals:
         _show_trials(try_all(moments, america), moments)
+
+
+def _with_declarations(tasks: Iterable[Task], folder: Path, workers: int) -> list[Task]:
+    """Ajoute à chaque société ses annonces de résultats et les achats de ses dirigeants."""
+    purchases = read_purchases(sorted((folder / "form345").glob("*.zip")), workers)
+    # Un million de fichiers dedans : l'ouvrir dans chaque programme prendrait trop de mémoire.
+    with zipfile.ZipFile(folder / "submissions.zip") as archive:
+        return [
+            replace(
+                task,
+                declared=Declared(
+                    read_announcements(archive, task.filer.cik), purchases.get(task.filer.cik, ())
+                ),
+            )
+            for task in tasks
+        ]
 
 
 def _month_ends(first: date, last: date) -> Iterator[date]:

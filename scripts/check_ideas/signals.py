@@ -1,4 +1,4 @@
-"""Mesure les signaux de `hypotheses.py` avec les comptes et les cours connus un jour passé.
+"""Mesure les signaux de `hypotheses.py` avec ce qui était connu un jour passé.
 
 Les montants viennent des calculs de l'application, pas d'une copie. Un signal qui ne se calcule pas
 est absent : jamais zéro, jamais une estimation.
@@ -6,6 +6,7 @@ est absent : jamais zéro, jamais une estimation.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from decimal import Decimal
@@ -25,8 +26,9 @@ from modules.portfolio.entities.statement import (
 )
 from modules.portfolio.use_cases.calculate_metrics import year_before, yearly_growth
 from modules.portfolio.use_cases.derive_amounts import find_amount
-from modules.portfolio.use_cases.follow_prices import measure_decline
+from modules.portfolio.use_cases.follow_prices import measure_decline, measure_gain
 from modules.portfolio.use_cases.value_statement import value_statement
+from scripts.check_ideas.declarations import Declared
 from scripts.check_ideas.hypotheses import Signal
 
 HIGH_WINDOW = timedelta(days=365)
@@ -34,6 +36,10 @@ HIGH_WINDOW = timedelta(days=365)
 _MOST_FEWER_SHARES = -0.20
 # De la plus exacte à la moins exacte : la dette à plus d'un an, sinon toute la dette longue.
 _LONG_DEBT = (Figure.NONCURRENT_DEBT, Figure.LONG_TERM_DEBT)
+_RECENT_RESULTS = timedelta(days=183)
+_RECENT_PURCHASE = timedelta(days=31)
+# De deux séances avant l'annonce à celle du lendemain.
+_BEFORE, _AFTER = 2, 1
 
 
 def measure_signals(
@@ -70,6 +76,59 @@ def measure_signals(
             Signal.ACCRUALS: _ratio(year, Measure.ACCRUALS, year, Average(Figure.ASSETS)),
         }
     return {signal: value for signal, value in found.items() if value is not None}
+
+
+def measure_declared(
+    declared: Declared,
+    prices: Mapping[date, float],
+    jumps: Sequence[PriceJump],
+    fund: Mapping[date, float],
+    day: date,
+) -> dict[Signal, float]:
+    """Mesure les deux signaux qui viennent de déclarations datées.
+
+    Args:
+        declared: Jours de dépôt de la société, y compris ceux d'après : ils ne sont pas lus.
+        prices: Ses cours bruts de l'année écoulée, par jour.
+        jumps: Sauts de prix de cette année.
+        fund: Cours du fonds S&P 500, par jour, dans l'ordre. Ses jours servent de calendrier.
+        day: Le jour.
+
+    Returns:
+        Les signaux connus. L'achat d'un dirigeant l'est toujours : sans déclaration, c'est non.
+    """
+    bought = any(day - _RECENT_PURCHASE < filed <= day for filed in declared.purchases)
+    found = {Signal.INSIDER_PURCHASE: float(bought)}
+    reaction = _reaction(declared.results, prices, jumps, fund, day)
+    return found if reaction is None else found | {Signal.RESULTS_REACTION: reaction}
+
+
+def _reaction(
+    results: Sequence[date],
+    prices: Mapping[date, float],
+    jumps: Sequence[PriceJump],
+    fund: Mapping[date, float],
+    day: date,
+) -> float | None:
+    """Réaction à la dernière annonce dont le lendemain est passé, `None` sans les deux cours.
+
+    Un cours voisin ne remplace pas celui qui manque : la réaction serait à moitié dedans.
+    """
+    sessions = list(fund)
+    for filed in reversed(results[: bisect_right(results, day)]):
+        if day - filed >= _RECENT_RESULTS:
+            return None
+        said = bisect_left(sessions, filed)
+        if said < _BEFORE or said + _AFTER >= len(sessions) or sessions[said + _AFTER] > day:
+            continue
+        start, end = sessions[said - _BEFORE], sessions[said + _AFTER]
+        if start not in prices or end not in prices:
+            return None
+        gain = measure_gain(prices, jumps, start, end)
+        if gain is None or gain.is_worst_case:
+            return None
+        return gain.value - (fund[end] / fund[start] - 1)
+    return None
 
 
 def _near_high(prices: Mapping[date, float], jumps: Sequence[PriceJump]) -> float | None:

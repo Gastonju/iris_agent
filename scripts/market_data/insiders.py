@@ -63,7 +63,7 @@ _YES = frozenset({"1", "true"})
 _INDIRECT = "I"
 _ISO_DAY = len("2026-12-24")
 # En dessous, ce sont surtout des dividendes réinvestis d'office.
-_LEAST_VALUE = 10_000
+LEAST_VALUE = 10_000
 # Un total écrit à la place du prix se voit : il dépasse de loin le cours.
 _MOST_ABOVE_QUOTE = 10
 
@@ -269,7 +269,7 @@ def read_filing(content: bytes, published: date, quotes: Mapping[str, float]) ->
         tuple(
             InsiderTrade(day, kind, mark, round(value), is_planned, is_indirect)
             for (day, kind, is_indirect), value in values.items()
-            if value >= _LEAST_VALUE
+            if value >= LEAST_VALUE
         ),
     )
 

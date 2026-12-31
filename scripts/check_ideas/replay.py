@@ -36,8 +36,9 @@ from modules.portfolio.use_cases.find_splits import SplitEvidence, explain_jumps
 from modules.portfolio.use_cases.follow_prices import measure_gain
 from modules.portfolio.use_cases.identify_business import identify_business
 from modules.portfolio.use_cases.prepare_statements import prepare_history
+from scripts.check_ideas.declarations import Declared
 from scripts.check_ideas.hypotheses import Signal
-from scripts.check_ideas.signals import HIGH_WINDOW, measure_signals
+from scripts.check_ideas.signals import HIGH_WINDOW, measure_declared, measure_signals
 from scripts.market_data.american_quarters import read_quarters
 from scripts.market_data.american_splits import read_split_evidence
 
@@ -192,6 +193,8 @@ def replay(
     prices: Mapping[date, float],
     days: Sequence[date],
     is_control: bool,
+    declared: Declared | None = None,
+    fund: Mapping[date, float] | None = None,
 ) -> Iterator[Moment]:
     """Refait le tri d'une société à chacune de ces dates.
 
@@ -202,11 +205,13 @@ def replay(
         days: Jours du tri.
         is_control: Vrai pour la garder même quand son action n'a pas chuté : ces sociétés, prises
             au hasard, disent ce que rapportait n'importe quelle autre.
+        declared: Annonces et achats de dirigeants, si leurs fichiers ont été lus.
+        fund: Cours du fonds S&P 500, pour mesurer la réaction aux annonces.
 
     Yields:
         Un moment par jour où ses comptes et son cours étaient récents et lisibles.
     """
-    past = _Past(filer, page, prices)
+    past = _Past(filer, page, prices, declared, fund or {})
     for day in days:
         window = past.window(day)
         if window is None:
@@ -225,8 +230,16 @@ def replay(
 class _Past:
     """Comptes et cours d'une société, rendus à la date demandée."""
 
-    def __init__(self, filer: Filer, page: Mapping[str, Any], prices: Mapping[date, float]) -> None:
+    def __init__(
+        self,
+        filer: Filer,
+        page: Mapping[str, Any],
+        prices: Mapping[date, float],
+        declared: Declared | None,
+        fund: Mapping[date, float],
+    ) -> None:
         self._filer, self._page, self._prices = filer, page, prices
+        self._declared, self._fund = declared, fund
         self._days = list(prices)
         self._filed = sorted(
             {
@@ -298,7 +311,10 @@ class _Past:
             return None
         prices = self._prices_until(day, HIGH_WINDOW)
         jumps = explain_jumps(prices, self._evidence[self._report_before(day) or day])
-        return measure_signals(history, prices, jumps, day)
+        found = measure_signals(history, prices, jumps, day)
+        if self._declared is not None:
+            found |= measure_declared(self._declared, prices, jumps, self._fund, day)
+        return found
 
     def follow(self, day: date, search: IdeaSearch, fell: bool) -> Moment | None:
         """Ce que l'action a fait en un an, `None` si aucun cours ne permettait de l'acheter."""

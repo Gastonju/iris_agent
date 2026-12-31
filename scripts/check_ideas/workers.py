@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from scripts.check_ideas.declarations import Declared
 from scripts.check_ideas.past_prices import PackedPrices, unpack
 from scripts.check_ideas.replay import Filer, Moment, keep_needed, replay
 
 _archive: zipfile.ZipFile | None = None
+_fund: Mapping[date, float] = {}
 
 
 @dataclass(frozen=True)
@@ -23,16 +25,18 @@ class Task:
     prices: PackedPrices
     days: Sequence[date]
     is_control: bool
+    declared: Declared | None = None
 
 
-def open_accounts(path: Path) -> None:
+def open_accounts(path: Path, fund: Mapping[date, float]) -> None:
     """Ouvre le grand fichier de la SEC, une fois par programme.
 
     Args:
         path: `companyfacts.zip`.
+        fund: Cours du fonds S&P 500, par jour.
     """
-    global _archive
-    _archive = zipfile.ZipFile(path)
+    global _archive, _fund
+    _archive, _fund = zipfile.ZipFile(path), fund
 
 
 def run(task: Task) -> list[Moment]:
@@ -48,4 +52,14 @@ def run(task: Task) -> list[Moment]:
     except KeyError:
         return []
     prices = unpack(task.prices)
-    return list(replay(task.filer, keep_needed(page), prices, task.days, task.is_control))
+    return list(
+        replay(
+            task.filer,
+            keep_needed(page),
+            prices,
+            task.days,
+            task.is_control,
+            declared=task.declared,
+            fund=_fund,
+        )
+    )
