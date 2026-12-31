@@ -612,7 +612,7 @@ def test_a_page_where_no_sum_is_readable(tmp_path: Path, first: bool) -> None:
 # ─── Un jour illisible n'est pas celui du dessus ──────────────────────────────
 
 
-@pytest.mark.parametrize("day", ["l4/12/2026", "14 12 2026", "14122026", "14/13/2026"])
+@pytest.mark.parametrize("day", ["l4/12/2026", "14 13 2026", "14122026", "14/13/2026"])
 def test_an_unreadable_day_is_not_the_one_above(tmp_path: Path, day: str) -> None:
     operations = _operations(
         tmp_path,

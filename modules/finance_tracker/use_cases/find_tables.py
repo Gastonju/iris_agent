@@ -13,7 +13,7 @@ from modules.finance_tracker.use_cases.column_contents import MONEY, Row
 from modules.finance_tracker.use_cases.column_titles import TITLES, VALUE_DAY
 from modules.finance_tracker.use_cases.find_columns import find_roles, is_understood
 from modules.finance_tracker.use_cases.read_surroundings import balance_by_a_number, name_in
-from modules.finance_tracker.use_cases.statement_cells import read_day, read_sum
+from modules.finance_tracker.use_cases.statement_cells import read_day, read_sum, read_text
 from shared.table_cells import Habits, simple_text
 
 _HABITS = Habits()
@@ -21,6 +21,8 @@ _DATA = re.compile(r"\W*\d")
 _DIGIT = re.compile(r"\d")
 # Un intitulé court : une phrase n'en est pas un.
 _LONGEST_TITLE = 60
+# Assez pour voir ce que contient une colonne.
+_FEW_ROWS = 20
 # Au-delà, ce n'est plus l'en-tête du relevé.
 _MOST_ROWS_AROUND = 100
 # Assez pour trouver la colonne des jours d'un tableau sans intitulés.
@@ -40,11 +42,13 @@ class Table:
         titles: Ses intitulés, vides s'il n'en a pas.
         rows: Les lignes en dessous.
         before: Le texte écrit avant lui, et après le tableau précédent.
+        heading: La ligne juste au-dessus de ses intitulés, si elle n'a qu'un texte.
     """
 
     titles: Row
     rows: Sequence[Row] = field(repr=False)
     before: Sequence[Row] = field(repr=False)
+    heading: str = field(default="", repr=False)
 
     @property
     def width(self) -> int:
@@ -62,19 +66,23 @@ def find_tables(rows: Sequence[Row]) -> list[Table]:
         Un tableau par ligne d'intitulés reconnue. Sans elle, celui que ses dates et ses sommes
         trahissent. Aucun s'il n'y en a pas.
     """
-    heads = [at for at, row in enumerate(rows) if _is_a_head(row)]
+    heads = [
+        at for at, row in enumerate(rows) if _is_a_head(row, rows[at + 1 : at + 1 + _FEW_ROWS])
+    ]
     if not heads:
         return _find_unknown_table(rows)
     tables, start = [], 0
     for at, following in zip(heads, [*heads[1:], len(rows)], strict=True):
         before = rows[max(start, at - _MOST_ROWS_AROUND) : at]
         end = _end_of_table(rows, at + 1, following, titles_in(before))
-        tables.append(Table(rows[at], rows[at + 1 : end], before))
+        above = next((row for one in rows[:at][::-1] if (row := _filled(one))), [])
+        heading = read_text(above[0]) if len(above) == 1 else ""
+        tables.append(Table(rows[at], rows[at + 1 : end], before, heading))
         start = end
     return tables
 
 
-def _is_a_head(row: Row) -> bool:
+def _is_a_head(row: Row, below: Sequence[Row]) -> bool:
     """Vrai pour la ligne d'intitulés d'un tableau d'opérations."""
     filled = _filled(row)
     if len(filled) < 2 or not all(isinstance(cell, str) for cell in filled):
@@ -85,7 +93,8 @@ def _is_a_head(row: Row) -> bool:
     words = simple_text(" ".join(map(str, filled)))
     if not (_NAMES_A_DAY.search(words) and _NAMES_A_SUM.search(words)):
         return False
-    return is_understood(find_roles(row, ()))
+    # « Valuta » est une devise ou un jour : les lignes du dessous le disent.
+    return is_understood(find_roles(row, ())) or is_understood(find_roles(row, below))
 
 
 def _end_of_table(rows: Sequence[Row], start: int, following: int, titles: Sequence[str]) -> int:

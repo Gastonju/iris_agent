@@ -155,8 +155,8 @@ def test_a_column_that_only_speaks_of_credit_is_not_money(
 ) -> None:
     part = only_part(f"""
         Date;{title};Libellé;Montant
-        24/12/2026;{bread};BOULANGERIE;4,10
-        14/12/2026;{rent};LOYER;650,00
+        24/12/2026;{bread};MARTIN;4,10
+        14/12/2026;{rent};LEROY;650,00
     """)
     assert amounts(part) == ["650.00", "4.10"]
     # Rien ne dit si cet argent entre ou sort : la personne le dira.
@@ -167,7 +167,7 @@ def test_the_accounts_of_a_transfer_are_not_its_amounts() -> None:
     part = only_part("""
         Date;Debit Account;Credit Account;Details;Amount
         24/12/2026;00012345678;00087654321;SAVINGS;200.00
-        14/12/2026;00012345678;00055555555;RENT;650.00
+        14/12/2026;00012345678;00055555555;MARTIN;650.00
     """)
     assert amounts(part) == ["650.00", "200.00"]
 

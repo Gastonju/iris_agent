@@ -83,6 +83,8 @@ class LineDoubt(StrEnum):
     FEES = "fees"
     # Rien ne dit si l'argent entre ou sort.
     NO_SIGN = "no_sign"
+    # Seuls les mots le disent, et aucun solde ne le confirme.
+    ONLY_WORDS = "only_words"
     # La banque ne dit pas dans quelle devise.
     NO_CURRENCY = "no_currency"
     # Date dans le futur.

@@ -43,21 +43,21 @@ from tests._portfolio import pick, shown_button, shown_text
 
 # Ni jour après le 12, ni centimes : rien ne dit si « 03/04 » est le 3 avril ou le 4 mars.
 ASKS_DAYS = """Date;Libellé;Montant
-03/04/2026;CARTE GARAGE VULCAIN;-4
+03/04/2026;CARTE MARTIN VULCAIN;-4
 05/06/2026;CARTE BOULANGERIE DU PORT;-15
 07/08/2026;PRLV LOYER RESIDENCE DES PINS;-90
 """
 NO_SIGNS = """Date;Libellé;Montant
-13/11/2026;GARAGE VULCAIN;80,50
-14/11/2026;HOTEL DES TILLEULS;120,00
-15/11/2026;LIBRAIRIE DU PORT;12,90
+13/11/2026;MARTIN VULCAIN;80,50
+14/11/2026;DUPONT TILLEULS;120,00
+15/11/2026;LEROY DU PORT;12,90
 """
 ONE_GARAGE = """Date;Libellé;Montant;Devise
-13/11/2026;GARAGE VULCAIN;-80,50;EUR
+13/11/2026;MARTIN VULCAIN;-80,50;EUR
 """
 # Deux comptes de la même banque, dont les fichiers ne disent pas la devise.
 IN_EUROS = """Date;Libellé;Montant
-13/11/2026;GARAGE VULCAIN;-80,50
+13/11/2026;MARTIN VULCAIN;-80,50
 """
 IN_DOLLARS = """Date;Libellé;Montant
 21/11/2026;DINER CITY PARK;-12,00
@@ -67,22 +67,29 @@ QUIET_SAVINGS = """Date;Libellé;Montant EUR
 """
 # Une carte par ligne : Iris ne devine pas que ce sont celles de la personne.
 MANY_CARDS = """Carte;Date;Libellé;Montant EUR
-Carte bleue;13/11/2026;GARAGE VULCAIN;-80,50
-Carte verte;14/11/2026;HOTEL DES TILLEULS;-120,00
-Carte rouge;15/11/2026;LIBRAIRIE DU PORT;-12,90
+Carte bleue;13/11/2026;MARTIN VULCAIN;-80,50
+Carte verte;14/11/2026;DUPONT TILLEULS;-120,00
+Carte rouge;15/11/2026;LEROY DU PORT;-12,90
 """
 # Les deux dernières n'ont pas encore de solde.
 LATE_BALANCE = """Date;Libellé;Montant;Solde
 05/12/2026;PRLV LOYER RESIDENCE DES PINS;-600,00;1400,00
 12/12/2026;CARTE BOULANGERIE DU PORT;-4,10;1395,90
 27/12/2026;CARTE CAFE DU PORT;-2,40;
-28/12/2026;CARTE GARAGE VULCAIN;-80,00;
+28/12/2026;CARTE MARTIN VULCAIN;-80,00;
 """
-# 500,00 - 80,50 - 120,00 = 299,50, mais aucun signe ne dit que cet argent sort.
+# L'un des deux sort et l'autre entre : les soldes sont justes dans les deux cas.
 CARD_WITH_BALANCES = """Date;Libellé;Montant EUR
 01/12/2026;Solde initial;500,00
-06/12/2026;GARAGE VULCAIN;80,50
-07/12/2026;HOTEL DES TILLEULS;120,00
+06/12/2026;MARTIN VULCAIN;80,50
+07/12/2026;DUPONT TILLEULS;80,50
+28/12/2026;Solde final;500,00
+"""
+# 500,00 - 80,50 - 120,00 = 299,50 : tout sort, même si rien ne l'écrit.
+PROVEN_BY_BALANCES = """Date;Libellé;Montant EUR
+01/12/2026;Solde initial;500,00
+06/12/2026;MARTIN VULCAIN;80,50
+07/12/2026;DUPONT TILLEULS;120,00
 28/12/2026;Solde final;299,50
 """
 # 2 000,00 - 1 650,00 = 350,00, mais « -1.650 » se lit aussi 1,65.
@@ -98,13 +105,13 @@ WITH_FEES = """Date;Libellé;Montant EUR;Frais
 """
 # Une carte sans signe. En octobre, 500,00 - 80,50 - 120,00 = 299,50 : novembre part de là.
 CARD_IN_OCTOBER = """Date;Libellé;Montant EUR
-06/10/2026;GARAGE VULCAIN;80,50
-30/10/2026;HOTEL DES TILLEULS;120,00
+06/10/2026;MARTIN VULCAIN;80,50
+30/10/2026;DUPONT TILLEULS;120,00
 31/10/2026;Solde final;299,50
 """
 CARD_IN_NOVEMBER = """Date;Libellé;Montant EUR
-04/11/2026;LIBRAIRIE DU PORT;10,00
-28/11/2026;CAFE DU PORT;20,00
+04/11/2026;LEROY DU PORT;10,00
+28/11/2026;MOREAU DU PORT;20,00
 30/11/2026;Solde final;269,50
 """
 # Les mêmes opérations, sans puis avec leurs soldes.
@@ -184,11 +191,11 @@ class TestAnswersLast:
         finance = desk.open()
         window = _open(finance)
         desk.give(finance, ASKS_DAYS)
-        _tick(window, "CARTE GARAGE VULCAIN")
+        _tick(window, "CARTE MARTIN VULCAIN")
         assert _save_text(window) == "Enregistrer 2 opérations"
         _press(desk, window, "Le 3 avril")
         assert "3 avril 2026" in shown_text(window)
-        assert not _is_kept(window, "CARTE GARAGE VULCAIN")
+        assert not _is_kept(window, "CARTE MARTIN VULCAIN")
         assert _save_text(window) == "Enregistrer 2 opérations"
         # L'autre réponse aussi : elle se change sans rien perdre.
         _press(desk, window, "Le 4 mars")
@@ -200,10 +207,10 @@ class TestAnswersLast:
         window = _open(finance)
         desk.give(finance, NO_SIGNS)
         _press(desk, window, "Tout cet argent sort")
-        _tick(window, "HOTEL DES TILLEULS")
+        _tick(window, "DUPONT TILLEULS")
         _press(desk, window, "Iris a mal lu ?")
         _press(desk, window, "Lire avec ces colonnes")
-        assert not _is_kept(window, "HOTEL DES TILLEULS")
+        assert not _is_kept(window, "DUPONT TILLEULS")
         pick(window, "Devise", "Euro")
         _press(desk, window, "Enregistrer 2 opérations")
         amounts = sorted(line.amount for line in finance.ledger.operations)
@@ -227,10 +234,10 @@ class TestAnswersLast:
         window = _open(finance)
         desk.give(finance, ONE_GARAGE)
         pick(window, "Compte", "Compte courant (EUR)")
-        _tick(window, "GARAGE VULCAIN")
+        _tick(window, "MARTIN VULCAIN")
         _press(desk, window, "Iris a mal lu ?")
         _press(desk, window, "Lire avec ces colonnes")
-        assert _is_kept(window, "GARAGE VULCAIN")
+        assert _is_kept(window, "MARTIN VULCAIN")
         _press(desk, window, "Enregistrer 1 opération")
         assert len(finance.ledger.operations) == 2
 
@@ -242,7 +249,7 @@ class TestAnswersLast:
         _press(desk, window, "Iris a mal lu ?")
         pick(window, "Rôle de la colonne : Montant", "Argent sorti (débit)")
         _press(desk, window, "Lire avec ces colonnes")
-        _tick(window, "HOTEL DES TILLEULS")
+        _tick(window, "DUPONT TILLEULS")
         _press(desk, window, "Iris a mal lu ?")
         pick(window, "Rôle de la colonne : Montant", "Montant")
         _press(desk, window, "Lire avec ces colonnes")
@@ -280,7 +287,7 @@ class TestAnswersLast:
         saved = [
             operation(day, label, amount)
             for day, label, amount in (
-                (date(2026, 3, 4), "CARTE GARAGE VULCAIN", "-4"),
+                (date(2026, 3, 4), "CARTE MARTIN VULCAIN", "-4"),
                 (date(2026, 5, 6), "CARTE BOULANGERIE DU PORT", "-15"),
                 (date(2026, 7, 8), "PRLV LOYER RESIDENCE DES PINS", "-90"),
             )
@@ -325,7 +332,7 @@ class TestAnswersLast:
         type_in(named(window, QLineEdit, "Nom du nouveau compte"), "Carte bleue", is_done=False)
         pick(window, "Devise", "Euro")
         _press(desk, window, "Tout cet argent sort")
-        _tick(window, "HOTEL DES TILLEULS")
+        _tick(window, "DUPONT TILLEULS")
         _press(desk, window, "Iris a mal lu ?")
         pick(window, "Rôle de la colonne : Montant", "Argent sorti (débit)")
         if detour == "page":
@@ -340,7 +347,7 @@ class TestAnswersLast:
         assert named(window, QPushButton, "Devise").text().startswith("Euro")
         column = named(window, QPushButton, "Rôle de la colonne : Montant")
         assert column.text().startswith("Argent sorti (débit)")
-        assert not _is_kept(window, "HOTEL DES TILLEULS")
+        assert not _is_kept(window, "DUPONT TILLEULS")
         _press(desk, window, "Enregistrer 2 opérations")
         assert [account.name for account in finance.accounts] == ["Carte bleue"]
         amounts = sorted(line.amount for line in finance.ledger.operations)
@@ -450,7 +457,7 @@ class TestDestination:
         assert "Lecture du relevé…" in shown_text(window)
         # Le clic, puis la réponse du fichier : elle arrive trop tard.
         _press(desk, window, "Annuler")
-        assert finance.statement is None and "GARAGE VULCAIN" not in shown_text(window)
+        assert finance.statement is None and "MARTIN VULCAIN" not in shown_text(window)
         assert "Vois où part ton argent" in shown_text(window)
 
 
@@ -465,7 +472,7 @@ class TestLines:
         """Soixante achats sans signe : le bouton était presque huit écrans plus bas."""
         skip_without_letters()
         days = [date(2026, 10, 1) + timedelta(days=rank) for rank in range(60)]
-        rows = [f"{day:%d/%m/%Y};CARTE GARAGE VULCAIN;80,50;EUR" for day in days]
+        rows = [f"{day:%d/%m/%Y};MARTIN VULCAIN;80,50;EUR" for day in days]
         finance = desk.open(ledger())
         window = _open(finance)
         window.resize(*size)
@@ -481,7 +488,7 @@ class TestLines:
         assert bottom <= page.viewport().height()
 
     def test_an_amount_corrected_by_the_bank_does_not_replace_the_old_one(self, desk: Desk) -> None:
-        saved = operation(date(2026, 11, 13), "GARAGE VULCAIN", "-75.00")
+        saved = operation(date(2026, 11, 13), "MARTIN VULCAIN", "-75.00")
         finance = desk.open(ledger(saved))
         window = _open(finance)
         desk.give(finance, ONE_GARAGE)
@@ -490,7 +497,7 @@ class TestLines:
         assert "Si tu actives celle-ci, elle s'ajoute, et l'ancienne reste." in said
         assert "efface ensuite l'ancienne dans « Opérations »." in said
         assert _save_text(window) == "Enregistrer 0 opérations"
-        _tick(window, "GARAGE VULCAIN")
+        _tick(window, "MARTIN VULCAIN")
         _press(desk, window, "Enregistrer 1 opération")
         amounts = [line.amount for line in finance.ledger.operations]
         assert amounts == [Decimal("-75.00"), Decimal("-80.50")]
@@ -505,7 +512,19 @@ class TestBalance:
         desk.give(finance, CARD_WITH_BALANCES)
         assert "Le compte est bon ?\nImpossible à dire" in shown_text(window)
         _press(desk, window, "Tout cet argent sort")
-        assert "Le compte est bon ?\nOui\nSolde final : 299,50 €" in shown_text(window)
+        _press(desk, window, "L'argent entre")
+        assert "Le compte est bon ?\nOui\nSolde final : 500,00 €" in shown_text(window)
+
+    def test_the_balances_give_the_sides_without_any_question(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, PROVEN_BY_BALANCES)
+        said = shown_text(window)
+        assert "Le compte est bon ?\nOui\nSolde final : 299,50 €" in said
+        assert "à vérifier" not in said and "Tout cet argent sort" not in said
+        _press(desk, window, "Enregistrer 2 opérations")
+        amounts = [operation.amount for operation in finance.ledger.operations]
+        assert sorted(amounts) == [Decimal("-120.00"), Decimal("-80.50")]
 
     def test_the_amount_given_by_the_person_makes_it_right(self, desk: Desk) -> None:
         finance = desk.open()
@@ -566,6 +585,7 @@ class TestBalance:
         window = _open(finance)
         desk.give(finance, CARD_WITH_BALANCES)
         _press(desk, window, "Tout cet argent sort")
+        _press(desk, window, "L'argent entre")
         _press(desk, window, "Enregistrer 2 opérations")
         desk.give(finance, CARD_WITH_BALANCES)
         said = shown_text(window)
@@ -596,12 +616,12 @@ class TestAnotherAccount:
         window = _open(finance)
         desk.give(finance, ONE_GARAGE)
         pick(window, "Compte", "Livret (EUR)")
-        _tick(window, "GARAGE VULCAIN")
-        _tick(window, "GARAGE VULCAIN")
+        _tick(window, "MARTIN VULCAIN")
+        _tick(window, "MARTIN VULCAIN")
         assert _save_text(window) == "Enregistrer 1 opération"
         pick(window, "Compte", "Compte courant (EUR)")
         assert finance_words.KNOWN_TEXTS["maybe"] in shown_text(window)
-        assert not _is_kept(window, "GARAGE VULCAIN")
+        assert not _is_kept(window, "MARTIN VULCAIN")
         assert _save_text(window) == "Enregistrer 0 opérations"
 
     def test_a_line_turned_off_stays_off(self, desk: Desk) -> None:
@@ -610,10 +630,10 @@ class TestAnotherAccount:
         finance = desk.open(ledger(saved))
         window = _open(finance)
         desk.give(finance, ONE_GARAGE)
-        _tick(window, "GARAGE VULCAIN")
+        _tick(window, "MARTIN VULCAIN")
         for account in ("Livret (EUR)", "Compte courant (EUR)", "Livret (EUR)"):
             pick(window, "Compte", account)
-            assert not _is_kept(window, "GARAGE VULCAIN")
+            assert not _is_kept(window, "MARTIN VULCAIN")
             assert "à vérifier" not in shown_text(window)
 
     @pytest.mark.parametrize("is_account_first", [True, False], ids=["compte", "sens"])
@@ -630,7 +650,7 @@ class TestAnotherAccount:
         else:
             _press(desk, window, "Tout cet argent sort")
             pick(window, "Compte", "Compte courant (EUR)")
-        assert not _is_kept(window, "GARAGE VULCAIN")
+        assert not _is_kept(window, "MARTIN VULCAIN")
         assert _save_text(window) == "Enregistrer 2 opérations"
 
     def test_the_account_can_be_chosen_after_the_answers(self, desk: Desk) -> None:

@@ -21,6 +21,7 @@ from shared.launcher.finance_words import (
     MAYBE_BALANCE,
     NEW,
     NO_SIGN,
+    ONLY_WORDS,
     REFUSED,
     RIGHT,
     SAVED,
@@ -34,6 +35,9 @@ NO_NAME = "Donne un nom à ce compte."
 NEW_ACCOUNT, LEFT_OUT = "", "-"
 # Au-delà, la fenêtre se fige, et ce sont sans doute les comptes des autres.
 MOST_ACCOUNTS = 12
+# Une même cause touche souvent tout le relevé : la personne répond une fois pour toutes ces lignes.
+# Un solde, une copie ou un jour à venir se regardent un par un.
+_KEPT_TOGETHER = frozenset({"fees", "status", "too_wide", "two_readings", NO_SIGN, ONLY_WORDS})
 
 
 class StatementDraft:
@@ -146,7 +150,12 @@ class PartDraft:
         # Lignes activées ou non par la personne, celles dont elle a dit que l'argent entre, et
         # celles dont elle a pris l'autre montant.
         self._choices: dict[int, bool] = {}
-        self._sides: dict[int, bool] = {}
+        self._sides: dict[int, bool] = {
+            # Compris d'après les mots : la personne n'a qu'à dire oui.
+            index: operation.amount > 0
+            for index, operation in enumerate(part.operations)
+            if ONLY_WORDS in operation.doubts and operation.amount
+        }
         self._others: dict[int, bool] = {}
         keys = [account.key for account in self.offered]
         usual = keys[0] if self.is_linked else finance.usual_account(rank)
@@ -236,9 +245,7 @@ class PartDraft:
         if before._lines() == self._lines():
             # Sinon, elles ont changé de place ou de montant : elles se vérifient à nouveau.
             self._sides = {
-                index: comes_in
-                for index, comes_in in before._sides.items()
-                if self.has_no_side(index)
+                index: comes_in for index, comes_in in before._sides.items() if self.can_turn(index)
             }
             self._others = {
                 index: is_other
@@ -285,6 +292,14 @@ class PartDraft:
         """Vrai si le relevé ne dit pas si l'argent de cette ligne entre ou sort."""
         operation = self.part.operations[index]
         return NO_SIGN in operation.doubts and operation.amount is not None
+
+    def can_turn(self, index: int) -> bool:
+        """Vrai si la personne peut dire que cet argent entre, ou sort."""
+        return self.has_no_side(index) or ONLY_WORDS in self.part.operations[index].doubts
+
+    def side(self, index: int) -> bool | None:
+        """Vrai si l'argent de cette ligne entre, faux s'il sort, `None` si rien ne le dit."""
+        return self._sides.get(index)
 
     def asks_side(self, index: int) -> bool:
         """Vrai si, en plus, la personne ne l'a pas encore dit."""
@@ -360,6 +375,31 @@ class PartDraft:
         self._choices[index] = is_kept
 
     @property
+    def ready(self) -> list[int]:
+        """Rang des lignes sans réponse que la personne peut garder toutes ensemble."""
+        ranks = filter(self._goes_with_others, self.waiting)
+        return [index for index in ranks if self.known[index] == NEW]
+
+    @property
+    def left_behind(self) -> list[int]:
+        """Rang des lignes écartées la fois d'avant qu'elle peut reprendre toutes ensemble."""
+        ranks = filter(self._goes_with_others, self.refused)
+        return [index for index in ranks if index not in self._choices]
+
+    def _goes_with_others(self, index: int) -> bool:
+        doubts = self.part.operations[index].doubts
+        return self.can_keep(index) and _KEPT_TOGETHER.issuperset(doubts)
+
+    def keep_all(self, ranks: Sequence[int]) -> None:
+        """Garde toutes ces lignes d'un seul coup. Chacune peut encore être désactivée.
+
+        Args:
+            ranks: Leurs rangs.
+        """
+        for index in ranks:
+            self.keep(index, True)
+
+    @property
     def waiting(self) -> list[int]:
         """Rang des lignes à vérifier qui n'ont pas encore de réponse."""
         return [index for index in self.to_check if self.is_waiting(index)]
@@ -417,7 +457,7 @@ class PartDraft:
             # Juste avec ce qu'Iris a lu, il le reste. Et sans solde de départ, chaque ligne a le
             # sien, qui a déjà dit son sens.
             return False
-        return any(self.has_no_side(index) or self.asks_amount(index) for index in lines)
+        return any(self.can_turn(index) or self.asks_amount(index) for index in lines)
 
     @property
     def has_nothing_new(self) -> bool:

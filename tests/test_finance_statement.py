@@ -637,7 +637,7 @@ def test_thousandths_are_sure_where_they_are_usual(title: str, salary: str) -> N
     ],
 )
 def test_nothing_says_if_the_money_goes_out(written: str, doubts: tuple[LineDoubt, ...]) -> None:
-    part = _only_part(f"Date;Libellé;Montant\n24/12/2026;CAFE;{written}")
+    part = _only_part(f"Date;Libellé;Montant\n24/12/2026;MARTIN;{written}")
     assert (_amounts(part), _doubts(part)) == (["0.50"], [doubts])
 
 
@@ -888,7 +888,7 @@ def test_a_statement_that_proves_its_signs_never_offers_to_turn_them(text: str) 
 
 
 def test_a_card_without_any_sign_is_not_asked_line_by_line_twice() -> None:
-    text = "Date;Description;Montant\n03/12/2026;LIBRAIRIE;45,90\n05/12/2026;EPICERIE;82,13"
+    text = "Date;Description;Montant\n03/12/2026;MARTIN;45,90\n05/12/2026;LEROY;82,13"
     first = _read(text)
     # Chaque ligne pose déjà la question : elle n'est pas posée en plus pour tout le relevé.
     assert not first.asks_if_card
@@ -1001,10 +1001,10 @@ def test_a_statement_without_any_sign_nor_debt_stays_wrong() -> None:
     """Deux achats le même jour : la dette les expliquerait aussi, à l'envers."""
     text = """
         Date;Libellé;Montant;Solde
-        02/12/2026;CAFE;2,50;997,50
-        03/12/2026;LIBRAIRIE;45,90;
-        03/12/2026;EPICERIE;82,13;869,47
-        04/12/2026;PARKING;3,00;866,47
+        02/12/2026;MARTIN;2,50;997,50
+        03/12/2026;LEROY;45,90;
+        03/12/2026;MOREAU;82,13;869,47
+        04/12/2026;PETIT;3,00;866,47
     """
     (part,) = _read(text).parts
     assert part.closing == Decimal("866.47")
@@ -1027,14 +1027,16 @@ def test_balances_that_rise_do_not_say_whose_money_it_is() -> None:
     assert (asked.asks_if_card, asked.is_waiting) == (True, True)
     card = _read(_RISING, is_card=True)
     (part,) = card.parts
-    assert _amounts(part)[1:] == ["-82.13", "500.00", "-3.00"]
+    # Aucun solde ne précède la première ligne : ce sont ses mots qui disent qu'elle sort.
+    assert _amounts(part) == ["-45.90", "-82.13", "500.00", "-3.00"]
     assert (part.check, part.closing) == (_RIGHT, Decimal("-131.03"))
-    # Aucun solde ne précède la première ligne : elle seule attend encore.
-    assert _doubts(part) == [(LineDoubt.NO_SIGN,), (), (), ()]
+    assert _doubts(part) == [(LineDoubt.ONLY_WORDS,), (), (), ()]
     savings = _read(_RISING, is_card=False)
     (part,) = savings.parts
     assert _amounts(part)[1:] == ["82.13", "-500.00", "3.00"]
     assert (part.check, part.closing) == (_RIGHT, Decimal("131.03"))
+    # Les autres lignes contredisent les mots : ils ne décident plus de celle-ci.
+    assert _doubts(part) == [(LineDoubt.NO_SIGN,), (), (), ()]
     for answered in (card, savings):
         assert not answered.is_waiting
         assert not _read(_RISING, layouts=(answered.layout,)).is_waiting

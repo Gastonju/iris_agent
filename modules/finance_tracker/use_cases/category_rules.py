@@ -256,7 +256,8 @@ _PAID: Mapping[Category, str] = {
 _BOTH_WAYS: Mapping[Category, str] = {
     Category.TAXES: """
         impot, impots, hotel des impots, taxe fonciere, taxe d habitation, taxe habitation,
-        contribution audiovisuelle, amende, amendes, antai,
+        contribution audiovisuelle, amende, amendes, antai, timbre fiscal,
+        timbres fiscaux, forfait post stationnement,
         finanzamt, steuer, steuern, kfz steuer, grundsteuer, hauptzollamt, rundfunkbeitrag,
         rundfunk ard, beitragsservice, impuesto, impuestos, f24, imposta di bollo, imposta bollo,
         bollo auto, belasting, gemeentebelasting, gemeentebelastingen, waterschapsbelasting,
@@ -304,7 +305,7 @@ _SERVICES: Mapping[Category, str] = {
         comed, dte energy, consumers energy, socalgas, reliant energy, txu energy
     """,
     Category.HEALTH: """
-        pharmacie, pharmacies, parapharmacie, docteur, medecin, dentiste, cabinet dentaire,
+        pharmacie, pharmacies, phie, parapharmacie, docteur, medecin, dentiste, cabinet dentaire,
         centre dentaire, cabinet medical, centre medical, maison medicale, maison de sante,
         centre de sante, laboratoire d analyses, laboratoire analyses, laboratoire de biologie,
         analyses medicales, biogroup, cerballiance, synlab, radiologie, imagerie medicale,
@@ -348,7 +349,9 @@ _SERVICES: Mapping[Category, str] = {
     Category.OTHER: """
         croix rouge, unicef, restos du coeur, action contre la faim, medecins sans frontieres,
         medecins du monde, telethon, greenpeace, wwf, amnesty international, secours populaire,
-        secours catholique, rotes kreuz, cruz roja, croce rossa, punane rist, red cross
+        secours catholique, rotes kreuz, cruz roja, croce rossa, punane rist, red cross,
+        la poste, mondial relay, relais colis, chronopost, colissimo, poste italiane, postnl,
+        omniva, royal mail, usps, fedex
     """,
 }
 
@@ -356,7 +359,9 @@ _PLACES: Mapping[Category, str] = {
     Category.GROCERIES: """
         boulangerie, boulangeries, artisan boulanger, maitre boulanger, boulanger patissier,
         patisserie, boucherie, charcuterie, fromagerie, poissonnerie, primeur, primeurs, epicerie,
-        supermarche, supermarches, hypermarche, superette, alimentation generale,
+        supermarche, supermarches, hypermarche, superette, alimentation generale, alimentation,
+        fournil, boulang, patissier, chocolatier, chocolaterie, caviste, epicier, fromager,
+        mini market, minimarket, mini marche,
         supermarkt, backerei, baeckerei, metzgerei, fleischerei, getrankemarkt, getraenkemarkt,
         supermercado, supermercados, panaderia, fruteria, carniceria, pescaderia,
         supermercato, supermercati, ipermercato, panetteria, panificio, macelleria, salumeria,
@@ -366,7 +371,10 @@ _PLACES: Mapping[Category, str] = {
     Category.OUTINGS: """
         restaurant, restaurants, resto, restauration rapide, brasserie, brasseries, bistro, bistrot,
         pizzeria, pizza, creperie, kebab, doner, tacos, burgers, sushi, snack, salon de the, bar,
-        pub, cafe, cafeteria, taverne, coffee, tavern,
+        pub, cafe, cafeteria, taverne, coffee, tavern, restau, resto u, burger, bagel, bagels, wok,
+        ramen, udon, noodles, bento, sushis, tapas, gelato, tandoori, sandwicherie, saladerie,
+        croissanterie, food truck, foodtruck, bubble tea, artisan glacier, cantine, izly, karaoke,
+        billard, patinoire, piscine, spectacles,
         gasthaus, gaststatte, gaststaette, biergarten, imbiss, eiscafe, eisdiele,
         restaurante, restaurantes, cerveceria, heladeria, ristorante, trattoria, osteria, gelateria,
         taverna, eetcafe, frituur, friterie, restoran, kohvik, pubi,
@@ -379,7 +387,8 @@ _PLACES: Mapping[Category, str] = {
         carrefour station, station auchan, auchan station, station intermarche,
         intermarche station, station leclerc, leclerc station, station u, station super u,
         super u station, hyper u station, peage, peages, telepeage, autoroute, autoroutes, parking,
-        parkings, parcmetre, horodateur, taxi, taxis, controle technique, lavage auto,
+        parkings, parcmetre, horodateur, stationnement, taxi, taxis, controle technique,
+        lavage auto, tramway, autocar, autocars,
         tankstelle, parkhaus, parkschein,
         gasolinera, estacion de servicio, peaje, autopista, autopistas, aparcamiento,
         carburante, benzina, stazione di servizio, pedaggio, autostrada, autostrade, parcheggio,
@@ -397,9 +406,24 @@ _PLACES: Mapping[Category, str] = {
     """,
     Category.SHOPPING: """
         librairie, papeterie, fleuriste, bijouterie, quincaillerie, parfumerie, jardinerie,
+        friperie, maroquinerie, mercerie, animalerie, disquaire, brocante, pret a porter,
+        cigarette electronique,
         buchhandlung, baumarkt, gartencenter, libreria, ferreteria, papeleria, jugueteria,
         zapateria, ferramenta, profumeria, boekhandel, raamatupood, bookshop, bookstore, florist,
-        hardware store
+        hardware store, vape shop
+    """,
+    # Coiffeur, tabac, pressing : des dépenses courantes, sans catégorie à elles.
+    Category.OTHER: """
+        coiffeur, coiffeuse, coiffeurs, coiffure, barbier, barber, barbershop, onglerie,
+        institut de beaute, pressing, laverie, lavomatic, lavomatique, cordonnerie, cordonnier,
+        tabac, tabac presse, maison de la presse, photomaton, veterinaire, clinique veterinaire,
+        friseur, friseursalon, waschsalon, tierarzt,
+        peluqueria, barberia, tintoreria, lavanderia, estanco, veterinario, clinica veterinaria,
+        parrucchiere, barbiere, tabaccheria, tabacchi, tintoria,
+        kapper, kapsalon, stomerij, wasserette, dierenarts,
+        juuksur, juuksurisalong,
+        hairdresser, hairdressers, hairdressing, hair salon, nail salon, dry cleaning, dry cleaners,
+        launderette, laundrette, laundromat, post office, veterinary
     """,
 }
 
@@ -407,7 +431,7 @@ _OPENING: Mapping[Category, str] = {
     # Ailleurs dans le libellé, ce sont aussi des francs suisses.
     Category.SUBSCRIPTIONS: "sfr",
     Category.HEALTH: "hopital, clinique, klinik, clinica, hospital",
-    Category.EDUCATION: "universite, lycee",
+    Category.EDUCATION: "universite, lycee, ecole",
     Category.TRANSPORT: "garage",
     Category.OUTINGS: """
         cinema, cinemas, cine, kino, theatre, theater, teatro, musee, museum, museo, concert,
@@ -416,9 +440,15 @@ _OPENING: Mapping[Category, str] = {
 }
 _OPENING_BY_CARD: Mapping[Category, str] = {
     Category.GROCERIES: "leclerc, picard, cora, penny, norma, jumbo, prisma",
-    Category.SHOPPING: "action, boulanger, but, cultura, saturn, target",
-    Category.TRANSPORT: "total, total energies, totalenergies, eni, repsol, alexela, midas",
+    Category.SHOPPING: "action, boulanger, but, courir, cultura, mango, saturn, target",
+    Category.TRANSPORT: """
+        total, total energies, totalenergies, eni, repsol, alexela, midas, lime, dott,
+        tier mobility, voi technology, transports
+    """,
     Category.HEALTH: "boots",
+    # Payé par carte, un repas. Prélevé, c'est le loyer d'une chambre.
+    Category.OUTINGS: "crous, quick, selecta",
+    Category.OTHER: "relay",
 }
 _OPENING_BY_DEBIT: Mapping[Category, str] = {
     Category.SUBSCRIPTIONS: "free, orange",
@@ -433,7 +463,10 @@ _SHOPS: Mapping[Category, str] = {
         la vie claire, bio c bon, satoriz, picard surgeles, e leclerc, leclerc drive,
         centre leclerc, geant casino, petit casino, casino shop, vival, proxi, g20, colruyt,
         chronodrive, courses u, houra, toupargel, spar, hellofresh, hello fresh, quitoque,
-        too good to go, toogoodtogo, amazon fresh,
+        too good to go, toogoodtogo, amazon fresh, coccinelle express, coccimarket, cocci market,
+        huit a 8, 8 a huit, thiriet, marie blachere, feuillette, eric kayser, maison kayser,
+        boulangerie ange, jeff de bruges, leonidas, supermarche match, casino supermarche,
+        supermarche casino, casino supermarches, simply market, supeco, monoprix monop, day by day,
         rewe, edeka, kaufland, penny markt, tegut, denns, alnatura, marktkauf, nahkauf, trinkgut,
         flink, getir,
         mercadona, alcampo, eroski, consum, bonpreu, ahorramas, froiz, gadis, hiperdino, supercor,
@@ -471,12 +504,16 @@ _SHOPS: Mapping[Category, str] = {
         parkindigo, effia, q park, qpark, saemes, onepark, paybyphone, pay by phone, easypark,
         parkster, flowbird, apcoa, europark, telepass, telpark, ringgo, ncp limited, justpark,
         e zpass, ezpass, fastrak, parkmobile,
-        norauto, feu vert, euromaster, oscaro, carglass, kwik fit, jiffy lube, autozone
+        norauto, feu vert, euromaster, oscaro, carglass, kwik fit, jiffy lube, quick lube, autozone
     """,
     Category.OUTINGS: """
         mcdonalds, mcdonald s, mc donalds, mc donald s, mcdo, burger king, kfc, five guys, subway,
         starbucks, dominos, domino s, pret a manger, buffalo grill, hippopotamus, flunch,
-        courtepaille, vapiano, nandos, nando s, greggs, caffe nero, wagamama, wetherspoon,
+        courtepaille, o tacos, otacos, pokawa, bchef, big fernand, pitaya, class croute,
+        cojean, columbus cafe, brioche doree, la mie caline, bistro regent,
+        bistrot regent, leon de bruxelles, 3 brasseurs, memphis coffee, del arte, sushi shop,
+        planet sushi, eat salad, fresh burritos, chamas tacos, la pataterie, vapiano,
+        nandos, nando s, greggs, caffe nero, wagamama, wetherspoon,
         chipotle, taco bell, wendys, wendy s, dunkin, chick fil a, panera bread, popeyes,
         shake shack, tim hortons, telepizza, autogrill, hesburger, exki,
         deliveroo, uber eats, ubereats, just eat, justeat, takeaway com, thuisbezorgd, lieferando,
@@ -492,7 +529,9 @@ _SHOPS: Mapping[Category, str] = {
         kyriad, campanile, accor, marriott, hilton, hyatt, holiday inn, best western, premier inn,
         travelodge, center parcs, centerparcs, pierre et vacances, belambra, club med, tui, opodo,
         edreams, lastminute, gotogate, mytrip, kiwi com, skyscanner, promovacances, voyage prive,
-        air france, airfrance, easyjet, ryanair, transavia, vueling, volotea, lufthansa, eurowings,
+        hotels com, trip com, omio, rentalcars, getyourguide, air canada, air transat, air
+        caraibes, french bee, norwegian air, aegean airlines, air france, airfrance,
+        easyjet, ryanair, transavia, vueling, volotea, lufthansa, eurowings,
         klm, iberia, air europa, british airways, wizz air, wizzair, air baltic, airbaltic, finnair,
         ita airways, brussels airlines, tap air portugal, turkish airlines, emirates,
         qatar airways, delta air, united airlines, american airlines, southwest airlines, jetblue,
@@ -503,7 +542,12 @@ _SHOPS: Mapping[Category, str] = {
         amazon, amzn, fnac, darty, cdiscount, rueducommerce, ldlc, rakuten, back market, backmarket,
         leboncoin, vinted, ebay, etsy, aliexpress, shein, temu, zalando, asos, veepee,
         showroomprive, la redoute, zara, bershka, stradivarius, pull bear, massimo dutti, h&m, c&a,
-        primark,
+        primark, lefties, calzedonia, intimissimi, tezenis, snipes, vertbaudet,
+        okaidi, petit bateau, jacadi, chaussea, nature decouvertes,
+        nature et decouvertes, micromania, king jouet, la grande recre, joueclub, furet du nord,
+        bureau vallee, electro depot, maxi zoo, alimentation animale, animalis, nespresso,
+        rituals, kiko milano,
+        the body shop, l occitane, aroma zone, muji, sostrene grene, levi s, lacoste,
         uniqlo, kiabi, celio, gemo, etam, undiz, promod, jennyfer, pimkie, decathlon, go sport,
         intersport, sport 2000, foot locker, jd sports, nike, adidas, sephora, marionnaud, nocibe,
         yves rocher, ikea, leroy merlin, castorama, brico depot, bricomarche, bricorama,
@@ -537,7 +581,9 @@ _SHOPS: Mapping[Category, str] = {
         youtubepremium, hbo max, hbomax, paramount plus, hulu, crunchyroll, dazn, prisma media,
         mediapart, nytimes, new york times, the economist, financial times,
         adobe, microsoft 365, office 365, msft, dropbox, openai, chatgpt, claude ai, anthropic,
-        midjourney, github, notion labs, canva, nordvpn, expressvpn, surfshark, protonmail,
+        midjourney, github, notion labs, canva, figma, perplexity, discord, elevenlabs, hostinger,
+        squarespace, babbel, kindle unltd, kindle unlimited, cafeyn, nordvpn, expressvpn,
+        surfshark, protonmail,
         dashlane, grammarly, deepl, linkedin, duolingo, strava, tinder, patreon, twitch, ovh,
         ovhcloud, ionos, xbox game pass, playstation plus, nintendo switch online,
         basic fit, basicfit, fitness park, neoness, keep cool, keepcool, l orange bleue,
@@ -578,8 +624,8 @@ _HIDING: Mapping[Category, str] = {
         carrefour banque, orange bank, coop pank, co op bank, assurance vie, trop paye, trop percu,
         point retrait, retrait colis, retrait magasin, bourse du travail, bourse aux vetements,
         bar tabac, tabac bar, cafe tabac, tabac cafe, bar a ongles, nail bar, brow bar, bar le duc,
-        bar sur aube, bar sur seine, clinique veterinaire, clinica veterinaria,
-        clinique du telephone, camping gaz, bowling green, orange county, penny lane, total wine,
+        bar sur aube, bar sur seine, clinique du telephone, camping gaz, bowling green,
+        orange county, penny lane, total wine,
         rent the runway, bauhaus museum, pago seguro, comision europea, transferencia pel,
         agios nikolaos, agios georgios, agios ioannis, agios dimitrios, help uber com, amzn com bill
     """,

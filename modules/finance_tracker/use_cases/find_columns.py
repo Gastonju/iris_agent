@@ -187,8 +187,15 @@ def _add_sums_left(
         if len(others) < 2 and (days := others or of_value):
             found[days[0]] = ColumnRole.DAY
     if not any(role in found.values() for role in MONEY):
-        # « Débit/Crédit » : un seul montant, avec son signe.
-        both = (at for at in free if _names_both_sides(titles[at]) and contents[at].has_sums)
+        # « Débit/Crédit », ou « Sens » sous lequel est écrit « 45,00 D » : un seul montant, avec
+        # son signe.
+        both = (
+            at
+            for at in free
+            if (_names_both_sides(titles[at]) or titles[at] in TITLES[ColumnRole.SIDE])
+            and contents[at].cells
+            and contents[at].has_sums
+        )
         if (amount := next(both, None)) is not None:
             found[amount] = ColumnRole.AMOUNT
     amount = next((at for at, role in found.items() if role is ColumnRole.AMOUNT), None)

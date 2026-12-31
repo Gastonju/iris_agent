@@ -36,7 +36,7 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
     ColumnRole.SIDE: (
         *("sens", "sens de l operation", "debit ou credit", "debit credit indicator"),
         *("credit debit indicator", "direction", "d c", "c d", "dc", "s h", "cr dr", "dr cr"),
-        "d a",
+        *("d a", "d h"),
     ),
     ColumnRole.BALANCE: (
         *("solde", "solde apres operation", "running balance", "running bal", "balance"),
@@ -60,6 +60,7 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("addebiti", "dare", "saida", "saidas", "debet", "af", "uit", "uitgaven", "deebet"),
         *("uttag", "wyplaty", "obciazenia", "ut", "ut fra konto", "ut av konto", "outflow"),
         *("terheles", "kiadas", "isplata", "duguje", "breme", "borc", "debets", "debetas"),
+        *("lasten", "subtractions", "outgoing"),
     ),
     ColumnRole.CREDIT: (
         *("credit", "credits", "montant credit", "credit amount", "deposit", "deposits"),
@@ -70,7 +71,7 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("entrate", "accredito", "accrediti", "avere", "entrada", "entradas", "bij"),
         *("inkomsten", "kreedit", "kredit", "insattning", "wplaty", "uznania", "inn"),
         *("inn pa konto", "inflow", "jovairas", "bevetel", "uplata", "potrazuje", "dobro"),
-        *("alacak", "kredits", "kreditas"),
+        *("alacak", "kredits", "kreditas", "gunsten", "additions", "incoming"),
     ),
     ColumnRole.AMOUNT: (
         *("montant", "montant de l operation", "montant operation", "montant net", "net amount"),
@@ -78,7 +79,7 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("cantidad", "monto", "importo", "valor", "montante", "bedrag", "transactiebedrag"),
         *("summa", "suma", "belopp", "belob", "belop", "maara", "kwota", "castka", "osszeg"),
         *("osszege", "tutar", "islem tutari", "objem", "iznos", "znesek", "upphaed"),
-        *("somme", "gross", "value", "valeur"),
+        *("somme", "gross", "value", "valeur", "import"),
     ),
     ColumnRole.CURRENCY: (
         *("devise", "devise du compte", "currency", "currency code", "ccy", "wahrung", "waehrung"),
@@ -128,7 +129,14 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("recipient", "partner nev", "partner neve", "nazev protiuctu", "nazov protiuctu"),
         *("libelle", "libelle de l operation", "libelle operation", "libelle simplifie", "label"),
         *("transaction description", "description", "designation", "intitule", "motif", "objet"),
-        *("concepto", "descripcion", "movimiento", "descrizione", "descrizione operazioni"),
+        *(
+            "concepto",
+            "concepte",
+            "descripcion",
+            "movimiento",
+            "descrizione",
+            "descrizione operazioni",
+        ),
         *("causale", "operazione", "descricao", "historico", "lancamento", "omschrijving"),
         *("beschrijving", "beschreibung", "beskrivelse", "descriere", "aciklama", "tytul"),
         *("buchungstext", "verwendungszweck", "selgitus", "maksajums", "paskirtis", "opis"),

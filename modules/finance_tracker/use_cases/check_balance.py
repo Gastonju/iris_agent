@@ -112,6 +112,23 @@ def follow_each_other(steps: Sequence[Step]) -> bool:
     return any(reading is not None and reading.links == len(steps) - 1 for reading in readings)
 
 
+def move_like_amounts(steps: Sequence[Step]) -> bool:
+    """Vrai si chaque solde s'éloigne du précédent d'exactement le montant, sans signe.
+
+    Args:
+        steps: Les opérations, dans un ordre ou dans l'autre.
+    """
+    if len(steps) < _LEAST_TO_PROVE or any(None in (one.amount, one.balance) for one in steps):
+        return False
+    return any(
+        all(
+            abs((after.balance or 0) - (before.balance or 0)) == abs(after.amount or 0) != 0
+            for before, after in pairwise(way)
+        )
+        for way in (steps, steps[::-1])
+    )
+
+
 def count_links(steps: Sequence[Step]) -> int:
     """Nombre de soldes qui découlent du précédent : le bon relevé est celui qui en a le plus.
 

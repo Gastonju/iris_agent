@@ -242,7 +242,7 @@ def test_the_balance_proves_nothing_of_what_it_does_not_count() -> None:
         14/12/2026;LOYER;650,00;1300,00
         20/12/2026;CAFE;12,00;1288,00
         24/12/2026;ELECTRICITE;60,00;1228,00
-        28/12/2026;HOTEL;120,00;
+        28/12/2026;MARTIN;120,00;
     """)
     assert (part.check, amounts(part)[-1]) == (_RIGHT, "120.00")
     assert doubts(part)[1:] == [(), (), (), (LineDoubt.NO_SIGN,)]

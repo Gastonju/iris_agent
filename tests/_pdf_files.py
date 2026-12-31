@@ -45,13 +45,13 @@ def photo(x: float = 100, y: float = 400, *, gray: float = 0.4) -> str:
     return f"{gray} g {x} {y} 200 200 re f 0 g"
 
 
-def write_pdf(path: Path, *drawings: str) -> Path:
+def write_pdf(path: Path, *drawings: str, font: str = "Helvetica") -> Path:
     """Écrit un PDF, un dessin par page."""
     kids = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(drawings)))
     objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
         f"<< /Type /Pages /Kids [{kids}] /Count {len(drawings)} >>",
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        f"<< /Type /Font /Subtype /Type1 /BaseFont /{font} /Encoding /WinAnsiEncoding >>",
     ]
     for n, drawing in enumerate(drawings):
         objects.append(
