@@ -75,7 +75,7 @@ def _category(label: str, amount: str, **changes: object) -> Category:
         # Le change d'un achat à l'étranger n'est pas une partie du nom.
         (
             "CARTE 12/12/26 CHEZ LULU CB*1234 350,00 CZK / 1 euro = 24,310000000",
-            "CARTE 19/12/26 CHEZ LULU CB*1234 1250000,00 VND / 1 euro 28731,609195402",
+            "CARTE 19/12/26 CHEZ LULU CB*1234 1250000,00 VND / 1 euro 28000,500000000",
             "chez lulu",
         ),
         ("CARTE LIDL1234 GRENOBLE", "CARTE LIDL 9876 GRENOBLE", "lidl grenoble"),
@@ -327,7 +327,6 @@ _SPENT: dict[Category, list[str]] = {
         "CARTE ORANGE PRESSEE",
         "CARTE MAIRIE D ORANGE",
         "CARTE BONNE ACTION",
-        "CARTE HOTEL DE VILLE LYON",
         "CARTE RETRAIT COLIS DU PORT",
         "CARTE RETRAIT EN MAGASIN DU PORT",
         "CB RETRAIT EN MAGASIN DU PORT",

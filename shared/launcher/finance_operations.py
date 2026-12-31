@@ -243,18 +243,21 @@ class OperationsPage(FinancePage):
         remove.setToolTip(tr("Effacer"))
         remove.clicked.connect(lambda: self._remove(line))
         amount = amount_text(line.amount, line.currency, signed=True)
-        account = line.account if shown.has_account else ""
+        details = [
+            *([line.account] if shown.has_account else ()),
+            *([tr("Catégorie devinée par Iris")] if line.is_guessed else ()),
+        ]
         label = label_text(line.label)
-        column.addWidget(make_entry(theme, label, account, amount, [category, remove]))
+        column.addWidget(make_entry(theme, label, " · ".join(details), amount, [category, remove]))
         if shown.asked:
             column.addWidget(self._question(line, shown.asked))
         return row
 
     def _choose(self, line: BankLine, category: str) -> None:
         alike = self._finance.count_alike(line.key, category)
-        # Seule de son marchand et encore à classer : Iris retient ce choix pour les suivantes sans
-        # rien demander, comme dans la vue d'ensemble.
-        if alike > 1 or (alike and line.category != TO_SORT):
+        # Seule de son marchand et pas encore classée par la personne : Iris retient ce choix pour
+        # les suivantes sans rien demander, comme dans la vue d'ensemble.
+        if alike > 1 or (alike and line.category != TO_SORT and not line.is_guessed):
             self._asked = (line.key, category)
             self.refresh()
             return

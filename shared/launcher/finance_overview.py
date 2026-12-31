@@ -10,6 +10,7 @@ from functools import partial
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
+from shared.bookkeeping import UnsortedMerchant
 from shared.i18n import month_and_year, tr, translator
 from shared.launcher.charts import Column, Columns, Part
 from shared.launcher.confirm_dialog import confirm
@@ -60,6 +61,8 @@ from shared.ui_theme.theme import Theme
 
 _DUES_SHOWN = 3
 _MERCHANTS_SHOWN = 5
+# Commerces devinés ajoutés à chaque « Voir plus ».
+_MORE_GUESSES = 20
 _MILLION = 1_000_000
 # De la place pour « Septembre 2026 » : la flèche ne bouge pas d'un mois à l'autre.
 _MONTH_PX = 150
@@ -104,6 +107,7 @@ class OverviewPage(FinancePage):
         self._on_open = on_open
         # `None` suit le dernier mois connu, même quand un relevé en apporte un plus récent.
         self._month: date | None = None
+        self._guesses_shown = _MERCHANTS_SHOWN
         self.refresh()
 
     def _content(self) -> list[QWidget]:
@@ -131,6 +135,8 @@ class OverviewPage(FinancePage):
         if over := [total for total in report.totals if total.excess]:
             widgets.append(self._over_budget(over, report.currency))
         widgets.append(make_row(self._spending(report), self._dues(), stretches=(3, 2)))
+        if finance.guessed:
+            widgets.append(self._guessed())
         if finance.unsorted:
             widgets.append(self._to_sort())
         if len(finance.history(last)) > 1:
@@ -309,21 +315,51 @@ class OverviewPage(FinancePage):
         )
         card, layout = make_chart_card(theme, category_name(TO_SORT), note=note, action=see)
         for merchant in merchants[:_MERCHANTS_SHOWN]:
-            label = label_text(merchant.label)
-            choice = make_category_button(
-                theme,
-                TO_SORT,
-                label,
-                partial(self._classify, merchant.key),
-            )
-            count = counted(merchant.count, "{n} opération", "{n} opérations")
-            amount = amount_text(merchant.amount, merchant.currency, signed=True)
             layout.addWidget(make_line(theme))
-            layout.addWidget(make_entry(theme, label, count, amount, [choice]))
+            layout.addWidget(self._merchant(merchant))
         if (rest := len(merchants) - _MERCHANTS_SHOWN) > 0:
             text = tr("et {n} de plus").format(n=number(rest, 0))
             layout.addWidget(make_paragraph(text, theme.slate_500, size=12))
         return card
+
+    def _guessed(self) -> QWidget:
+        """Ce qu'Iris a deviné, déjà compté : à accepter d'un coup, ou à corriger."""
+        theme, merchants = self._theme, self._finance.guessed
+        accept = make_button(tr("Tout accepter"), bg=theme.teal, fg=theme.white)
+        accept.clicked.connect(lambda: self._change(self._finance.accept_guesses))
+        title = counted(
+            len(merchants), "{n} commerce classé par Iris", "{n} commerces classés par Iris"
+        )
+        note = tr(
+            "D'après leur nom, sans rien envoyer. Iris se trompe environ une fois sur dix : "
+            "corrige ce qui est faux, puis accepte le reste d'un clic."
+        )
+        card, layout = make_chart_card(theme, title, note=note, action=accept)
+        for merchant in merchants[: self._guesses_shown]:
+            layout.addWidget(make_line(theme))
+            layout.addWidget(self._merchant(merchant))
+        if (rest := len(merchants) - self._guesses_shown) > 0:
+            more = quiet_button(theme, tr("Voir plus ({n})").format(n=number(rest, 0)))
+            more.clicked.connect(self._show_more_guesses)
+            layout.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
+        return card
+
+    def _show_more_guesses(self) -> None:
+        self._guesses_shown += _MORE_GUESSES
+        self.refresh()
+
+    def _merchant(self, merchant: UnsortedMerchant) -> QWidget:
+        """Un marchand, et le bouton de sa catégorie : elle vaut pour toutes ses opérations."""
+        label = label_text(merchant.label)
+        choice = make_category_button(
+            self._theme,
+            merchant.guess or TO_SORT,
+            label,
+            partial(self._classify, merchant.key),
+        )
+        count = counted(merchant.count, "{n} opération", "{n} opérations")
+        amount = amount_text(merchant.amount, merchant.currency, signed=True)
+        return make_entry(self._theme, label, count, amount, [choice])
 
     def _classify(self, key: str, category: str) -> None:
         self._change(lambda: self._finance.choose_category(key, category, for_all=True))

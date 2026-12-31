@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from decimal import Decimal
 
 from modules.finance_tracker.entities.category import Category
@@ -66,15 +66,29 @@ def list_unsorted(
         Les marchands, ceux qui pèsent le plus en premier. Un libellé qui ne nomme personne a sa
         propre ligne : rien ne dit qu'il ressemble à un autre.
     """
-    accounts = {account.key for account in ledger.accounts if account.currency == currency}
-    merchants: defaultdict[tuple[str, str], list[Operation]] = defaultdict(list)
-    for operation in ledger.operations:
-        is_unsorted = categories.get(operation.key, Category.TO_SORT) is Category.TO_SORT
-        if is_unsorted and operation.account in accounts:
-            merchant = merchant_of(operation.label)
-            merchants[merchant, "" if merchant else operation.key].append(operation)
-    lines = [_unsorted(operations, currency) for operations in merchants.values()]
-    return tuple(sorted(lines, key=lambda line: (-abs(line.amount), -line.count, line.key)))
+    unsorted = [
+        operation
+        for operation in ledger.operations
+        if categories.get(operation.key, Category.TO_SORT) is Category.TO_SORT
+    ]
+    return _by_merchant(ledger, unsorted, currency, {})
+
+
+def list_guessed(
+    ledger: Ledger, guessed: Mapping[str, Category], currency: str
+) -> tuple[UnsortedMerchant, ...]:
+    """Liste les marchands dont Iris a deviné la catégorie, une ligne chacun.
+
+    Args:
+        ledger: Le livre de la personne.
+        guessed: Les catégories devinées, par numéro d'opération (voir `guess_shops`).
+        currency: Devise des comptes à regarder.
+
+    Returns:
+        Les marchands, ceux qui pèsent le plus en premier.
+    """
+    operations = [operation for operation in ledger.operations if operation.key in guessed]
+    return _by_merchant(ledger, operations, currency, guessed)
 
 
 def _decided(
@@ -88,10 +102,29 @@ def _decided(
     return learned.get((merchant, is_income))
 
 
-def _unsorted(operations: list[Operation], currency: str) -> UnsortedMerchant:
+def _by_merchant(
+    ledger: Ledger,
+    operations: Iterable[Operation],
+    currency: str,
+    guessed: Mapping[str, Category],
+) -> tuple[UnsortedMerchant, ...]:
+    accounts = {account.key for account in ledger.accounts if account.currency == currency}
+    merchants: defaultdict[tuple[str, str], list[Operation]] = defaultdict(list)
+    for operation in operations:
+        if operation.account in accounts:
+            merchant = merchant_of(operation.label)
+            merchants[merchant, "" if merchant else operation.key].append(operation)
+    lines = [_unsorted(alike, currency, guessed) for alike in merchants.values()]
+    return tuple(sorted(lines, key=lambda line: (-abs(line.amount), -line.count, line.key)))
+
+
+def _unsorted(
+    operations: list[Operation], currency: str, guessed: Mapping[str, Category]
+) -> UnsortedMerchant:
     # `max` garde le premier en cas d'égalité : à l'envers, c'est le dernier ajouté ce jour-là.
     # L'argent reçu d'abord : « Revenus », choisi pour ce marchand, ne vaudra que pour lui.
     last = max(reversed(operations), key=lambda operation: (operation.amount > 0, operation.day))
     amount = sum((operation.amount for operation in operations), Decimal(0))
     name = readable_name(last.label) or last.label
-    return UnsortedMerchant(last.key, name, len(operations), amount, currency)
+    guess = guessed.get(last.key, "")
+    return UnsortedMerchant(last.key, name, len(operations), amount, currency, guess)

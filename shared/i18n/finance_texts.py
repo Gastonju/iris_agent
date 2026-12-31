@@ -148,6 +148,15 @@ FINANCE_TEXTS: dict[str, str] = {
     "Il manque à Iris un relevé récent pour repérer tes prélèvements.": (
         "Iris lacks a recent statement to spot your direct debits."
     ),
+    "{n} commerce classé par Iris": "{n} shop sorted by Iris",
+    "{n} commerces classés par Iris": "{n} shops sorted by Iris",
+    "D'après leur nom, sans rien envoyer. Iris se trompe environ une fois sur dix : corrige ce "
+    "qui est faux, puis accepte le reste d'un clic.": (
+        "From their names, without sending anything. Iris is wrong about one time in ten: "
+        "correct what is wrong, then accept the rest in one click."
+    ),
+    "Tout accepter": "Accept all",
+    "Catégorie devinée par Iris": "Category guessed by Iris",
     "Tous mois confondus. Ton choix vaut pour toutes les opérations du marchand, et pour les "
     "suivantes. « Revenus » ne vaut que pour l'argent reçu.": (
         "All months together. Your choice applies to all the merchant's transactions, and to the "

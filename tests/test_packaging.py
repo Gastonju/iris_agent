@@ -103,9 +103,11 @@ def test_every_file_next_to_the_code_is_packaged_at_the_same_place() -> None:
     files = _data_files()
     assert files
     for file in files:
-        folder = next((source for source in places if file.is_relative_to(source)), None)
-        assert folder is not None, f"{file.name} manque dans packaging/iris_agent.spec"
-        assert places[folder] == folder.relative_to(_ROOT).as_posix()
+        source = next((source for source in places if file.is_relative_to(source)), None)
+        assert source is not None, f"{file.name} manque dans packaging/iris_agent.spec"
+        # PyInstaller copie le contenu d'un dossier, ou un fichier seul, dans le dossier donné.
+        folder = source if source.is_dir() else source.parent
+        assert places[source] == folder.relative_to(_ROOT).as_posix()
     assert all(source.exists() for source in places)
 
 

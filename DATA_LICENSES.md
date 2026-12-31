@@ -1,6 +1,7 @@
 # Licences des données du Portfolio
 
-Registre des sources lues chaque nuit par `scripts/market_data/`, et de ce que chacune permet.
+Registre des sources lues chaque nuit par `scripts/market_data/`, et de ce que chacune permet. Le guide
+des commerces du Finance Tracker, fait une fois et livré avec Iris, a sa partie à la fin.
 
 Ce document rapporte ce que disent les textes publiés par chaque fournisseur. **Ce n'est pas un avis
 juridique.** Les questions ouvertes sont listées, et chacune a une solution d'attente prudente.
@@ -778,6 +779,36 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 clôture américains en dollars. Iris publie donc deux jeux incomplets et présentés comme tels : les
 prix de référence de la SEC, en dollars et à trous, et la clôture en euros sur les bourses
 européennes.
+
+## Guide des commerces du Finance Tracker
+
+`modules/finance_tracker/shops.bin` dit à quoi sert un commerce d'après son nom. Il est calculé par
+`scripts/build_shop_guide.py` et livré dans Iris. **Aucun nom n'y est écrit** : un numéro calculé pour
+chacun, sa catégorie, et un petit modèle. On ne peut pas y lire les noms, mais on peut vérifier si un
+nom donné y figure. Relu le 2026-12-31.
+
+| Source | Licence | Ce qu'elle demande | Ce que fait Iris |
+|---|---|---|---|
+| [Base Sirene, Insee](https://www.data.gouv.fr/datasets/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret/), fichiers du 1er janvier 2027 (provisoires), mis à jour le 31 décembre 2026 | [Licence Ouverte 2.0](https://github.com/etalab/licence-ouverte/blob/master/LO.md) | « mentionner la paternité de l'Information : sa source […] et la date de la dernière mise à jour » | Citée avec sa date dans `packaging/THIRD_PARTY_NOTICES.txt` |
+| [Overture Maps, Places](https://docs.overturemaps.org/attribution/), monde entier, édition 2026-12-16.0 | [CDLA Permissive 2.0](https://cdla.dev/permissive-2-0/) | Rien pour un résultat : « This agreement does not impose any restriction or obligations with respect to the use, modification, or sharing of Results », dont « machine learning models » | Citée quand même, avec ceux qui lui donnent leurs données |
+| Foursquare, dans Overture | [Apache 2.0](https://opensource.foursquare.com/places-notice-txt/) | « if you use, modify, or distribute the Data » : donner le texte de la licence, dire ce qui a changé, garder son nom et toute sa notice | Notice entière dans `packaging/THIRD_PARTY_NOTICES.txt`, licence dans `packaging/APACHE-2.0.txt`, livrées avec Iris |
+| AllThePlaces, dans Overture | CC0 1.0 | Rien | Cité |
+
+**Vie privée.** L'Insee demande de respecter ceux qui se sont opposés à la diffusion : le programme ne
+lit que le statut « O », jamais « P ». Il ne lit ni adresse, ni dirigeant, ni la raison sociale d'un
+entrepreneur individuel, qui est le nom d'une personne ; seulement son enseigne et son nom d'usage.
+Des personnes qui exercent sous leur propre nom, comme des médecins ou des artisans, y figurent donc,
+par un numéro et un métier, d'après ces sources publiques. Hors de France, l'annuaire ne retient que
+les noms portés par deux lieux au moins.
+
+**OpenStreetMap** ne fournit ni nom ni lieu au guide : sa licence s'étendrait à la base qui en serait
+tirée. Il sert à le mesurer et à régler ses 26 seuils (`scripts/measure_shop_guide.py`). Ces seuils et
+les chiffres du README contiennent des informations d'[OpenStreetMap](https://www.openstreetmap.org/copyright),
+mises à disposition sous [licence ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
+
+**Avant de le refaire** : reprendre les fichiers du moment, car des personnes se sont peut-être opposées
+depuis à la diffusion de leur nom. Le 5 janvier 2027, l'Insee passe à une nouvelle liste de métiers
+(NAF 2025). La table de `scripts/shop_kinds.py` suit l'ancienne : la revoir d'abord, puis mesurer.
 
 ## Refaire cette vérification
 

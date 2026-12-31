@@ -579,6 +579,11 @@ class FinanceControls(ModuleControls, Protocol):
         ...
 
     @property
+    def guessed(self) -> Sequence[UnsortedMerchant]:
+        """Marchands dont Iris a deviné la catégorie, ceux qui pèsent le plus en premier."""
+        ...
+
+    @property
     def unsorted_count(self) -> int:
         """Nombre d'opérations à classer, dans toutes les devises."""
         ...
@@ -604,6 +609,10 @@ class FinanceControls(ModuleControls, Protocol):
             category: Catégorie choisie.
             for_all: Vrai pour toutes celles du même marchand, passées et à venir.
         """
+        ...
+
+    def accept_guesses(self) -> bool:
+        """Retient d'un coup tout ce qu'Iris a deviné dans la devise montrée."""
         ...
 
     def remove_operation(self, key: str) -> bool:

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QApplication
 
 from modules.article_reader.article_reader import ArticleReader
 from modules.email_coach.email_coach import EmailCoach
+from modules.finance_tracker.adapters.shop_guide import load_shop_guide
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
 from modules.focus_guard.detector import format_duration
@@ -564,7 +565,7 @@ def _start_app(
     portfolio = Portfolio(settings)
     app.aboutToQuit.connect(portfolio.stop)
     portfolio.start()
-    finance = FinanceTracker(settings)
+    finance = FinanceTracker(settings, load_guide=load_shop_guide)
     app.aboutToQuit.connect(finance.stop)
     finance.start()
 

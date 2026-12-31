@@ -30,7 +30,7 @@ _NOT_TRANSFERS = frozenset({Means.CARD, Means.DEBIT, Means.PURCHASE, Means.CHEQU
 # Sa carte de crédit se paie aussi ainsi.
 _BY_DEBIT = frozenset({Means.DEBIT})
 # Recharger ces comptes par carte n'est pas un achat.
-_CHARGED_BY_CARD = frozenset({"revolut", "lydia", "sumeria", "wise"})
+CHARGED_BY_CARD = frozenset({"revolut", "lydia", "sumeria", "wise"})
 _SHORTEST_NAME = 3
 # Un prénom et un nom.
 _A_PERSON = 2
@@ -85,7 +85,7 @@ def read_movement(
     """
     names = {label.words[place] for place in label.places}
     is_internal = category is Category.INTERNAL
-    is_charge = Means.REFUND not in label.means and not _CHARGED_BY_CARD.isdisjoint(names)
+    is_charge = Means.REFUND not in label.means and not CHARGED_BY_CARD.isdisjoint(names)
     means = _NOT_TRANSFERS & label.means
     is_purchase = bool(means) and not (is_internal or is_charge)
     is_card_bill = pays_a_card(label, operation.amount)

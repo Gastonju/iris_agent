@@ -66,6 +66,7 @@ class Line:
     merchant: str = ""
     account: str = "main"
     is_chosen: bool = False
+    is_guessed: bool = False
 
 
 def line(
@@ -76,10 +77,12 @@ def line(
     *,
     merchant: str | None = None,
     account: str = "main",
+    is_guessed: bool = False,
 ) -> Line:
     """Une opération. Son numéro et son marchand se déduisent du libellé, sauf s'ils sont donnés."""
-    named = label if merchant is None else merchant
-    return Line(f"{day}-{label}-{amount}", day, label, Decimal(amount), category, named, account)
+    named, key = label if merchant is None else merchant, f"{day}-{label}-{amount}"
+    exact = Decimal(amount)
+    return Line(key, day, label, exact, category, named, account, is_guessed=is_guessed)
 
 
 class FakeFinance(QObject):
@@ -197,10 +200,16 @@ class FakeFinance(QObject):
 
     @property
     def unsorted(self) -> Sequence[UnsortedMerchant]:
+        return self._merchants([line for line in self._shown() if line.category == "to_sort"])
+
+    @property
+    def guessed(self) -> Sequence[UnsortedMerchant]:
+        return self._merchants([shown for shown in self._shown() if shown.is_guessed])
+
+    def _merchants(self, asked: Sequence[Line]) -> Sequence[UnsortedMerchant]:
         merchants: dict[str, list[Line]] = defaultdict(list)
-        for shown in self._shown():
-            if shown.category == "to_sort":
-                merchants[shown.merchant or shown.key].append(shown)
+        for shown in asked:
+            merchants[shown.merchant or shown.key].append(shown)
         found = [
             UnsortedMerchant(
                 lines[-1].key,
@@ -208,6 +217,7 @@ class FakeFinance(QObject):
                 len(lines),
                 sum((shown.amount for shown in lines), Decimal(0)),
                 self.chosen_currency,
+                lines[-1].category if lines[-1].is_guessed else "",
             )
             for lines in merchants.values()
         ]
@@ -229,6 +239,7 @@ class FakeFinance(QObject):
             account=account.name,
             category=shown.category,
             is_chosen=shown.is_chosen,
+            is_guessed=shown.is_guessed,
         )
 
     def count_alike(self, key: str, category: str) -> int:
@@ -262,11 +273,22 @@ class FakeFinance(QObject):
         def classify() -> None:
             alike = [key, *(self._alike(key, category) if for_all else ())]
             self.lines = [
-                replace(shown, category=category, is_chosen=True) if shown.key in alike else shown
+                replace(shown, category=category, is_chosen=True, is_guessed=False)
+                if shown.key in alike
+                else shown
                 for shown in self.lines
             ]
 
         return self._do(classify, "choose_category", key, category, for_all)
+
+    def accept_guesses(self) -> bool:
+        def accept() -> None:
+            self.lines = [
+                replace(shown, is_chosen=True, is_guessed=False) if shown.is_guessed else shown
+                for shown in self.lines
+            ]
+
+        return self._do(accept, "accept_guesses")
 
     def remove_operation(self, key: str) -> bool:
         def remove() -> None:

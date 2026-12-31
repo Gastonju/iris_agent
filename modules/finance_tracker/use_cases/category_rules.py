@@ -475,6 +475,7 @@ _SHOPS: Mapping[Category, str] = {
         todis, famila,
         delhaize, albert heijn, ah to go, plus supermarkt, dirk van den broek, vomar, hoogvliet,
         nettorama, ekoplaza,
+        biedronka, lewiatan, minipreco, bodega aurrera, save a lot, pick n pay,
         rimi, maxima, prisma peremarket, selver, coop, barbora, a1000 market, bolt market,
         tesco, sainsburys, sainsbury s, asda, morrisons, waitrose, m&s simply food, co op,
         iceland foods, ocado, farmfoods, budgens, londis, costcutter,
@@ -515,6 +516,7 @@ _SHOPS: Mapping[Category, str] = {
         planet sushi, eat salad, fresh burritos, chamas tacos, la pataterie, vapiano,
         nandos, nando s, greggs, caffe nero, wagamama, wetherspoon,
         chipotle, taco bell, wendys, wendy s, dunkin, chick fil a, panera bread, popeyes,
+        cinnabon, auntie anne s,
         shake shack, tim hortons, telepizza, autogrill, hesburger, exki,
         deliveroo, uber eats, ubereats, just eat, justeat, takeaway com, thuisbezorgd, lieferando,
         wolt, glovo, bolt food, foodora, foodpanda, doordash, grubhub,
@@ -553,14 +555,14 @@ _SHOPS: Mapping[Category, str] = {
         yves rocher, ikea, leroy merlin, castorama, brico depot, bricomarche, bricorama,
         mr bricolage, weldom, truffaut, jardiland, gamm vert, conforama, maisons du monde,
         foir fouille, gifi, centrakor, stokomani, flying tiger, gibert joseph, decitre,
-        galeries lafayette, apple store, steam games, steamgames,
+        galeries lafayette, bhv, apple store, steam games, steamgames,
         mediamarkt, media markt, dm drogerie, dm drogeriemarkt, dm fil, rossmann, obi, hornbach,
         bauhaus, toom, hagebau, tedi, kik, takko, deichmann, galeria kaufhof, karstadt,
         thalia bucher, thalia buecher, hugendubel, tchibo, about you, aboutyou, woolworth, jysk,
         el corte ingles, corte ingles, pccomponentes, bricomart, primor, druni, casa del libro,
         wallapop, unieuro, mediaworld, euronics, trony, ovs, tigota, feltrinelli, bricocenter,
-        bol com, coolblue, hema, kruidvat, trekpleister, blokker, wehkamp, bijenkorf, vanden borre,
-        krefel, brico, marktplaats,
+        bol com, coolblue, hema, kruidvat, etos, trekpleister, blokker, wehkamp, bijenkorf,
+        vanden borre, krefel, brico, marktplaats,
         kaubamaja, stockmann, kaup 24, photopoint, hansapost, on24, rahva raamat, sportland,
         ehituse abc, bauhof, k rauta, pepco,
         argos, john lewis, currys, b&q, b&m, screwfix, wickes, homebase, dunelm, matalan,
@@ -615,6 +617,14 @@ _OTHERWISE: Mapping[Category, str] = {
     """,
 }
 
+# En tête du nom seulement : ailleurs, « hôtel de ville » dit où est le commerce.
+_NOT_HOTELS: Mapping[Category, str] = {
+    Category.OTHER: "hotel de ville, hotel de police, hotel du departement, hotel de region",
+    Category.HEALTH: "hotel dieu",
+    Category.SHOPPING: "hotel des ventes",
+    Category.BANK_FEES: "coop pank",
+}
+
 _HIDING: Mapping[Category, str] = {
     Category.TO_SORT: """
         hotel de ville, hotel de police, hotel dieu, hotel du departement, hotel de region,
@@ -650,7 +660,7 @@ _FLOORS: tuple[tuple[tuple[_When, Mapping[Category, str]], ...], ...] = (
         (_When.OPENING_BY_DEBIT, _OPENING_BY_DEBIT),
     ),
     ((_When.SPENT_ON_SITE, _SHOPS),),
-    ((_When.SPENT_ON_SITE, _OTHERWISE),),
+    ((_When.SPENT_ON_SITE, _OTHERWISE), (_When.OPENING, _NOT_HOTELS)),
     ((_When.NEVER, _HIDING),),
 )
 _RULES = Phrases(

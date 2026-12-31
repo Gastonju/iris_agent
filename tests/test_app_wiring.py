@@ -30,6 +30,7 @@ from modules.article_reader.notebook import Notebook as ReadingNotebook
 from modules.article_reader.reading import ReadingMode
 from modules.email_coach.email_coach import EmailCoach
 from modules.finance_tracker.adapters.ledger_file import LedgerFile
+from modules.finance_tracker.adapters.shop_guide import load_shop_guide
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
@@ -183,7 +184,9 @@ def launch(
         )
         return portfolios[-1]
 
-    def _build_finance(settings: SettingsStore) -> FinanceTracker:
+    def _build_finance(settings: SettingsStore, *, load_guide: object) -> FinanceTracker:
+        # Le vrai guide prend une seconde à lire : ici, seul compte qu'Iris donne le bon.
+        assert load_guide is load_shop_guide
         file = LedgerFile(tmp_path / "finance", vault)
         finances.append(FinanceTracker(settings, file, lambda work: work(), lambda: TODAY))
         return finances[-1]

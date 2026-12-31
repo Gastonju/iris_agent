@@ -622,6 +622,39 @@ class TestSpending:
         assert "8 opérations · Argent entré moins argent sorti : −171,00 €" in shown_text(screen)
         assert named(screen, QPushButton, "Catégorie").text().startswith("À classer")
 
+    def test_what_iris_guessed_is_accepted_in_one_click(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 12, 9), "ZORGLUBAR", "-21.00", "outings", is_guessed=True),
+            line(date(2026, 12, 3), "ZORGLUBAR", "-9.00", "outings", is_guessed=True),
+            line(date(2026, 12, 4), "MIRLITON", "-12.00", "shopping", is_guessed=True),
+        ]
+        screen = open_screen(finance)
+        said = shown_text(screen)
+        assert "2 commerces classés par Iris" in said and "se trompe environ une fois sur" in said
+        assert "ZORGLUBAR\n2 opérations\n−30,00 €" in said
+        guess = named(screen, QPushButton, "Catégorie de ZORGLUBAR")
+        assert guess.text().startswith("Sorties et restaurants")
+        # Une erreur se corrige sur place, puis tout le reste s'accepte d'un clic.
+        pick(screen, "Catégorie de MIRLITON", "Études")
+        assert "1 commerce classé par Iris" in shown_text(screen)
+        _press(shown_button(screen, "Tout accepter"))
+        assert [asked[0] for asked in finance.asked] == ["choose_category", "accept_guesses"]
+        said = shown_text(screen)
+        assert "classé par Iris" not in said and "À classer\nTous mois confondus" in said
+
+    def test_guesses_are_shown_a_few_at_a_time(self) -> None:
+        finance = FakeFinance(
+            [
+                line(date(2026, 12, 9), f"MARCHAND {rank}", f"-{rank}.00", "other", is_guessed=True)
+                for rank in range(1, 9)
+            ]
+        )
+        screen = open_screen(finance)
+        assert "MARCHAND 4" in shown_text(screen) and "MARCHAND 3" not in shown_text(screen)
+        _press(shown_button(screen, "Voir plus (3)"))
+        assert "MARCHAND 1" in shown_text(screen) and "Voir plus" not in shown_text(screen)
+
     def test_the_last_statement_can_be_undone(self, questions: Questions) -> None:
         finance = two_months()
         assert "Retirer" not in button_texts(open_screen(finance))
@@ -800,6 +833,16 @@ class TestOperations:
         # Le choix vaut aussi pour les suivantes, comme dans la vue d'ensemble.
         key = "2026-12-02-PISCINE--4.00"
         assert finance.asked == [("choose_category", key, "health", True)]
+
+    def test_a_guessed_category_says_so_and_is_corrected_at_once(self) -> None:
+        finance = FakeFinance(
+            [line(date(2026, 12, 2), "MIRLITON", "-4.00", "other", is_guessed=True)]
+        )
+        screen = open_screen(finance, "Opérations")
+        assert "Compte courant · Catégorie devinée par Iris\n−4,00 €" in shown_text(screen)
+        pick(screen, "Catégorie de MIRLITON", "Santé")
+        assert finance.asked == [("choose_category", "2026-12-02-MIRLITON--4.00", "health", True)]
+        assert "devinée par Iris" not in shown_text(screen)
 
     @pytest.mark.parametrize(
         ("answer", "for_all"), [("Celle-ci et les suivantes", True), ("Seulement celle-ci", False)]
