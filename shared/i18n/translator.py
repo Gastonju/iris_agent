@@ -899,6 +899,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "« {topic} » n'est pas dans tes contacts": "“{topic}” isn't in your contacts",
     "Ajoute son numéro, puis redemande-moi.": "Add their number, then ask me again.",
+    "Connecte ton compte Google ou iCloud dans les réglages d'Iris, ou ajoute son numéro.": (
+        "Connect your Google or iCloud account in Iris's settings, or add their number."
+    ),
+    "« {topic} » n'a pas de numéro": "“{topic}” has no number",
+    "Ajoute-le à ce contact, puis redemande-moi.": "Add one to this contact, then ask me again.",
     "À toi de lancer l'appel": "Your turn to start the call",
     "Ton appli d'appels est ouverte. Appuie sur « Appeler », ou compose le numéro.": (
         "Your calling app is open. Press “Call”, or dial the number."
@@ -1059,8 +1064,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris n'a pas pu enregistrer ces contacts sur ce PC. Réessaie.": (
         "Iris could not save these contacts on this PC. Try again."
     ),
-    "Iris n'a pas pu retirer ces contacts de ce PC. Réessaie.": (
-        "Iris could not remove these contacts from this PC. Try again."
+    "Iris n'a pas pu tout retirer de ce PC. Réessaie.": (
+        "Iris could not remove everything from this PC. Try again."
     ),
     (
         "Apple refuse cette adresse ou ce mot de passe. Vérifie-les, ou crée un nouveau mot de "

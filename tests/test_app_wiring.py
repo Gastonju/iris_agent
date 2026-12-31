@@ -1017,11 +1017,12 @@ def test_contacts_of_an_account_are_the_ones_iris_calls(
     launch: _Launch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Un seul carnet : ce que le compte y range, « Hi Iris » et la fenêtre le voient aussitôt."""
-    started = list[bool]()
-    monkeypatch.setattr(ContactAccounts, "start", lambda _self: started.append(True))
+    started = list[Callable[[], bool]]()
+    monkeypatch.setattr(ContactAccounts, "start", lambda _self, is_on: started.append(is_on))
     _iris, window = launch()
     actions = _actions(window)
-    assert started == [True] and isinstance(actions.accounts, ContactAccounts)
+    (is_on,) = started
+    assert is_on() and isinstance(actions.accounts, ContactAccounts)
     seen = list[bool]()
     actions.changed.connect(lambda: seen.append(True))
     accounts = actions.accounts
@@ -1030,10 +1031,9 @@ def test_contacts_of_an_account_are_the_ones_iris_calls(
     accounts.changed.emit()
     assert seen and actions.contacts == (martial,)
     assert actions.call(martial)
-    # Module éteint : le compte n'est plus relu au lancement.
+    # Module éteint : le compte n'est plus relu.
     actions.set_enabled(False)
-    launch()
-    assert started == [True]
+    assert not is_on()
 
 
 def test_a_tax_to_pay_is_announced_on_the_home_page_without_its_amount(

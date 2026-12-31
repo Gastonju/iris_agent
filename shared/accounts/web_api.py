@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from functools import cache
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 
 import httpx
@@ -24,9 +25,11 @@ _MAX_PAGES = 100
 def network() -> httpx.Client:
     """Client réseau des comptes, créé à la première demande : il coûte 0,3 s.
 
-    Il ne suit aucune redirection : l'accès partirait ailleurs.
+    Il ne suit aucune redirection : l'accès partirait ailleurs. Il refuse tout cookie : un compte
+    déconnecté resterait reconnu jusqu'à la fermeture d'Iris.
     """
-    return httpx.Client(timeout=TIMEOUT_S, follow_redirects=False)
+    no_cookie = CookieJar(DefaultCookiePolicy(allowed_domains=[]))
+    return httpx.Client(timeout=TIMEOUT_S, follow_redirects=False, cookies=no_cookie)
 
 
 class WebApi:

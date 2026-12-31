@@ -31,7 +31,7 @@ from shared.accounts.errors import (
 )
 from shared.accounts.provider import GOOGLE_KEY, read_identities
 from shared.accounts.web_api import network
-from shared.actions import MAX_SHORT_CHARS, Contact
+from shared.actions import MAX_CONTACTS, MAX_SHORT_CHARS, Contact
 from shared.app_settings import SettingsStore
 from shared.clean_text import clean_line
 from shared.contact_accounts import (
@@ -49,6 +49,8 @@ logger = logging.getLogger(__name__)
 _SETTING = "contact_accounts"
 # Le démarrage d'Iris passe d'abord.
 _FIRST_MS = 12_000
+# Iris reste ouverte des jours, et le Wi-Fi n'est pas toujours prêt au réveil du PC.
+_EVERY_MS = 30 * 60 * 1000
 _BUSY = (ContactAccountStatus.SIGNING_IN, ContactAccountStatus.READING)
 # La première qui convient.
 _PROBLEMS: tuple[tuple[type[Exception], ContactAccountProblem], ...] = (
@@ -82,6 +84,9 @@ class _Link:
     shown: ContactAccount
     # Change à chaque demande et à chaque arrêt : une réponse d'avant est jetée.
     turn: int = 0
+    # Le service n'accepte plus l'accès gardé. Dit, et plus envoyé sans la personne, jusqu'à ce
+    # qu'une lecture réussisse.
+    is_refused: bool = False
 
 
 class ContactAccounts(QObject):
@@ -127,17 +132,22 @@ class ContactAccounts(QObject):
         for link in self._links.values():
             self._rest(link)
         self._next.connect(self._do_next)
-        self._first = QTimer(self)
-        self._first.setSingleShot(True)
-        self._first.timeout.connect(self._refresh_old)
+        self._is_allowed: Callable[[], bool] = lambda: False
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._refresh_old)
 
-    def start(self) -> None:
-        """Relit un peu plus tard les comptes qui ne l'ont pas été aujourd'hui."""
-        self._first.start(_FIRST_MS)
+    def start(self, is_allowed: Callable[[], bool]) -> None:
+        """Relit chaque compte une fois par jour, sans que la personne le demande.
+
+        Args:
+            is_allowed: Le module est allumé. Relu à chaque fois.
+        """
+        self._is_allowed = is_allowed
+        self._timer.start(_FIRST_MS)
 
     def stop(self) -> None:
         """N'attend plus rien. Les comptes restent connectés."""
-        self._first.stop()
+        self._timer.stop()
         for link in self._links.values():
             link.turn += 1
 
@@ -202,13 +212,14 @@ class ContactAccounts(QObject):
 
     def disconnect_from(self, source: ContactSource) -> None:
         """Oublie l'accès et retire les contacts du compte. À n'appeler qu'après confirmation."""
-        link = self._links[source]
+        link, is_gone = self._links[source], True
         link.turn += 1
+        link.is_refused = False
         if source is ContactSource.ICLOUD:
-            self._icloud.forget()
-        elif self._google is not None:
-            self._forget_google(self._google)
-        if self._keeper.forget_account_contacts(source):
+            is_gone = self._icloud.forget()
+        elif self._google is not None and (token := self._google.forget()) is not None:
+            self._give_back(self._google, token)
+        if self._keeper.forget_account_contacts(source) and is_gone:
             link.shown = ContactAccount(source)
             self._remember(link, is_known=False)
             self._rest(link)
@@ -216,28 +227,34 @@ class ContactAccounts(QObject):
             # Encore montré : la personne peut recommencer.
             self._rest(link, ContactAccountProblem.NOT_REMOVED)
 
-    def _forget_google(self, google: GoogleContacts) -> None:
-        token = google.forget()
+    def _give_back(self, google: GoogleContacts, token: str) -> None:
         # Google retire d'un coup tout ce que la personne a donné à Iris : rendre cet accès
         # déconnecterait aussi son agenda.
-        if token is not None and not self._is_agenda_on_google():
+        if not self._is_agenda_on_google():
             self._run(partial(google.give_back, token))
 
     # ─── Lecture ──────────────────────────────────────────────────────────────
 
     def _refresh_old(self) -> None:
+        self._timer.start(_EVERY_MS)
+        if not self._is_allowed():
+            return
         for source, link in self._links.items():
             read_at = link.shown.read_at
             # Sans trace dans les réglages, la personne s'est déconnectée mais le trousseau a
             # refusé d'effacer l'accès : rien n'est relu sans elle.
             is_today = read_at is not None and read_at.date() == self._now().date()
-            if self._is_known(source) and not is_today:
+            if self._is_known(source) and not is_today and not link.is_refused:
                 self.refresh(source)
 
     def _signed_in(self, link: _Link, turn: int, google: GoogleContacts, grant: Grant) -> None:
         if link.turn != turn:
+            # Acceptée chez Google juste avant que la personne renonce : Iris n'en garde rien.
+            if not google.is_signed_in and link.shown.status not in _BUSY:
+                self._give_back(google, grant.refresh_token or grant.access_token)
             return
         google.accept(grant)
+        link.is_refused = False
         self._remember(link)
         self._read(link, google.read)
 
@@ -255,7 +272,9 @@ class ContactAccounts(QObject):
             try:
                 contacts = read()
             except Exception as error:
-                self._next.emit(partial(self._fail, link, turn, error))
+                # `on_read` : un accès à l'essai. Refusé, il ne dit rien de celui qui est gardé.
+                is_refused = on_read is None and isinstance(error, SignedOutError)
+                self._next.emit(partial(self._fail, link, turn, error, is_refused=is_refused))
             else:
                 self._next.emit(partial(self._keep, link, turn, contacts, on_read))
 
@@ -270,6 +289,7 @@ class ContactAccounts(QObject):
     ) -> None:
         if link.turn != turn:
             return
+        link.is_refused = False
         if on_read is not None:
             on_read()
         useful = _useful(contacts)
@@ -281,9 +301,10 @@ class ContactAccounts(QObject):
         self._remember(link)
         self._rest(link, problem)
 
-    def _fail(self, link: _Link, turn: int, error: Exception) -> None:
+    def _fail(self, link: _Link, turn: int, error: Exception, *, is_refused: bool = False) -> None:
         if link.turn != turn:
             return
+        link.is_refused = link.is_refused or is_refused
         # Le nom seul : le reste pourrait citer le compte.
         logger.info("Contacts %s pas lus : %s.", link.shown.source, type(error).__name__)
         self._rest(link, next(problem for kind, problem in _PROBLEMS if isinstance(error, kind)))
@@ -303,6 +324,8 @@ class ContactAccounts(QObject):
         source = link.shown.source
         if self._has_access(source):
             status = ContactAccountStatus.CONNECTED
+            if link.is_refused:
+                problem = problem or ContactAccountProblem.SIGNED_OUT
         elif self._is_known(source):
             status = ContactAccountStatus.EXPIRED
             problem = problem or ContactAccountProblem.SIGNED_OUT
@@ -368,12 +391,10 @@ def create_contact_accounts(
 def _useful(contacts: Sequence[Contact]) -> tuple[Contact, ...]:
     """Les contacts qu'on peut joindre, leur numéro écrit comme l'attend un lien."""
     country = QLocale.territoryToCode(QLocale.system().territory())
-    return tuple(
-        # Un numéro illisible reste tel quel : la personne le corrigera.
-        replace(one, phone=tidy_phone(one.phone, country) or one.phone)
-        for one in contacts
-        if one.name and (one.phone or one.email)
-    )
+    tidy = (replace(one, phone=tidy_phone(one.phone, country)) for one in contacts if one.name)
+    found = [one for one in tidy if one.phone or one.email]
+    # Si le carnet déborde, ceux qu'Iris peut appeler y entrent d'abord.
+    return tuple(sorted(found, key=lambda one: not one.phone)[:MAX_CONTACTS])
 
 
 def _saved(settings: SettingsStore) -> Mapping[str, object]:

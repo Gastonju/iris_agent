@@ -14,7 +14,7 @@ from urllib.parse import unquote
 from shared.actions import MAX_CONTACTS, MAX_SHORT_CHARS, Contact
 from shared.clean_text import clean_line
 from shared.email_address import is_email
-from shared.phone_number import tidy_phone, to_dial
+from shared.phone_number import to_dial
 
 # Un nom ou un numéro tient dans une centaine de lettres.
 _MAX_LINE_CHARS = 8_000
@@ -29,8 +29,6 @@ _NOT_A_VOICE = {"FAX", "PAGER"}
 _PREFERENCE = re.compile(r"PREF=([0-9]{1,3})")
 # En 4.0, la préférence va de 1, la plus forte, à 100.
 _NOT_PREFERRED = 101
-# Ce que le téléphone compose après une pause : collé au numéro, il en ferait un autre.
-_AFTER_PAUSE = re.compile(r"[,;]")
 _LINK = "tel:"
 
 
@@ -128,12 +126,11 @@ class _Card:
 
 
 def _usable_phone(words: set[str], value: str) -> str:
-    """Le numéro, sans ses espaces. Vide s'il en deviendrait un autre."""
+    """Le numéro, sans ses espaces. Vide s'il ne se compose pas tel quel."""
     text = ";".join(_texts(words, value)).strip()
     if text.lower().startswith(_LINK):
         text = unquote(text[len(_LINK) :])
-    is_whole = not _AFTER_PAUSE.search(text) and to_dial(text)
-    return tidy_phone(text, "") if is_whole else ""
+    return to_dial(text)
 
 
 def _words(options: str) -> set[str]:

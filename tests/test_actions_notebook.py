@@ -223,6 +223,16 @@ def test_what_the_person_wrote_wins(file: Path) -> None:
     assert SealedNotebook(file).contacts == _from("google", OTHER_ZOE)
 
 
+def test_a_contact_written_without_a_number_does_not_hide_the_one_that_has_it(file: Path) -> None:
+    """Sinon, « appelle Zoé » ne trouverait personne alors que son compte connaît son numéro."""
+    notebook = SealedNotebook(file)
+    mine = Contact("ZOÉ", email="zoe@example.com")
+    without_number = Contact("Zoé", email="vieux@example.com")
+    assert notebook.keep_contact(mine)
+    notebook.keep_account_contacts("google", [ZOE, without_number])
+    assert notebook.contacts == (mine, *_from("google", ZOE))
+
+
 def test_a_contact_kept_by_hand_is_hers(file: Path) -> None:
     """Même copié d'un compte : sinon la lecture suivante l'effacerait."""
     notebook = SealedNotebook(file)

@@ -58,7 +58,11 @@ _ASK_CARDS = (
     f"<c:addressbook-multiget {_NAMESPACES}><d:prop><c:address-data/></d:prop>{{cards}}"
     "</c:addressbook-multiget>"
 )
-_PROPERTIES = f"{_DAV}propstat/{_DAV}prop"
+# « HTTP/1.1 200 OK »
+_STATUS = re.compile(r"\s*HTTP/[0-9.]+ ([0-9]{3})\b")
+_GONE = ("404", "410")
+# Des définitions ne peuvent être qu'avant le premier élément.
+_STARTS_AT_ONCE = re.compile(r"\s*(?:<\?xml\b[^<>]*\?>\s*)?<[A-Za-z_]")
 
 
 def app_password(text: str) -> str:
@@ -120,10 +124,14 @@ class ICloudContacts:
         # Si le trousseau refuse (il le note), l'accès dure jusqu'à la fermeture d'Iris.
         set_long_secret(_VAULT_ENTRY, json.dumps(asdict(login)))
 
-    def forget(self) -> None:
-        """Efface l'accès de ce PC. Seule la personne peut le retirer chez Apple."""
+    def forget(self) -> bool:
+        """Efface l'accès de ce PC. Seule la personne peut le retirer chez Apple.
+
+        Returns:
+            Faux si le trousseau refuse : il ne sert plus, mais il y est toujours.
+        """
         self._login = None
-        delete_long_secret(_VAULT_ENTRY)
+        return delete_long_secret(_VAULT_ENTRY)
 
     def read(self, login: AppleLogin, is_cancelled: Callable[[], bool]) -> tuple[Contact, ...]:
         """Tous les contacts du compte. À appeler hors du fil Qt.
@@ -165,20 +173,28 @@ class _Site:
     def address_in(self, url: httpx.URL, name: str, namespace: str) -> httpx.URL:
         """L'adresse que donne une propriété, comme celle du carnet de la personne."""
         place, answer = self._ask("PROPFIND", url, _ASK_PROPERTY.format(name=name), "0")
-        tag = f"{namespace}{name.partition(':')[2]}"
-        href = answer.findtext(f"{_DAV}response/{_PROPERTIES}/{tag}/{_DAV}href", "").strip()
-        if not href:
-            raise UnavailableError("adresse absente")
-        return _apple_url(place, href)
+        path = f"{namespace}{name.partition(':')[2]}/{_DAV}href"
+        for _, properties in _elements(answer):
+            for one in properties:
+                if href := one.findtext(path, "").strip():
+                    return _apple_url(place, href)
+        raise UnavailableError("adresse absente")
 
     def inside(self, url: httpx.URL) -> list[tuple[str, set[str]]]:
         """Ce que contient un dossier : l'adresse de chaque élément, et ses sortes."""
         _, answer = self._ask("PROPFIND", url, _ASK_PROPERTY.format(name="d:resourcetype"), "1")
-        return [
-            (href, {kind.tag for kind in item.iterfind(f"{_PROPERTIES}/{_DAV}resourcetype/*")})
-            for item in answer.iterfind(f"{_DAV}response")
-            if (href := item.findtext(f"{_DAV}href", "").strip())
+        found = [
+            (
+                href,
+                {kind.tag for one in properties for kind in one.iterfind(f"{_DAV}resourcetype/*")},
+            )
+            for href, properties in _elements(answer)
+            if href
         ]
+        # Un dossier est toujours dans sa propre liste, même vide.
+        if not any(f"{_DAV}collection" in kinds for _, kinds in found):
+            raise UnavailableError("liste incomplète")
+        return found
 
     def cards(self, book: httpx.URL) -> Iterator[str]:
         """Chaque fiche d'un carnet."""
@@ -191,13 +207,13 @@ class _Site:
     def _some_cards(self, book: httpx.URL, places: Sequence[str]) -> Iterator[str]:
         cards = "".join(f"<d:href>{escape(place)}</d:href>" for place in places)
         _, answer = self._ask("REPORT", book, _ASK_CARDS.format(cards=cards))
-        items = answer.findall(f"{_DAV}response")
         # Une fiche effacée entre-temps a aussi sa réponse. Une de moins : la liste est coupée.
-        if len(items) < len(places):
+        if len(answer.findall(f"{_DAV}response")) < len(places):
             raise UnavailableError("réponse incomplète")
-        for item in items:
-            if card := item.findtext(f"{_PROPERTIES}/{_CARD}address-data"):
-                yield card
+        for _, properties in _elements(answer):
+            for one in properties:
+                if card := one.findtext(f"{_CARD}address-data"):
+                    yield card
 
     def _ask(
         self, method: str, url: httpx.URL, body: str, depth: str | None = None
@@ -272,6 +288,36 @@ def _apple_url(base: httpx.URL, href: str) -> httpx.URL:
     return url
 
 
+def _elements(answer: ElementTree.Element) -> Iterator[tuple[str, list[ElementTree.Element]]]:
+    """Ce qu'iCloud a trouvé : l'adresse de chaque élément, et ses propriétés.
+
+    Raises:
+        UnavailableError: L'un d'eux est en panne.
+    """
+    for item in answer.iterfind(f"{_DAV}response"):
+        if _is_there(item):
+            parts = [part for part in item.iterfind(f"{_DAV}propstat") if _is_there(part)]
+            properties = [one for part in parts for one in part.iterfind(f"{_DAV}prop")]
+            yield item.findtext(f"{_DAV}href", "").strip(), properties
+
+
+def _is_there(part: ElementTree.Element) -> bool:
+    """Faux si cela n'existe pas, ou plus.
+
+    Raises:
+        UnavailableError: iCloud n'a pas pu le dire. Pris pour une absence, il effacerait des
+            contacts qui existent toujours.
+    """
+    status = part.findtext(f"{_DAV}status")
+    if status is None:
+        return True
+    found = _STATUS.match(status)
+    code = found[1] if found else ""
+    if code not in _GONE and not code.startswith("2"):
+        raise UnavailableError("élément en panne")
+    return code not in _GONE
+
+
 def _read_xml(data: bytes) -> ElementTree.Element:
     """Lit une réponse, sans rien suivre de ce qu'elle pourrait cacher.
 
@@ -279,10 +325,10 @@ def _read_xml(data: bytes) -> ElementTree.Element:
         UnavailableError: Elle est illisible, démesurée, ou contient des définitions.
     """
     text = _CONTROLS.sub("", data.decode("utf-8-sig", errors="replace"))
-    # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
-    # L'UTF-16, qui les cacherait, se trahit par ses caractères nuls.
-    if any(sign in text for sign in ("\0", "<!DOCTYPE", "<!ENTITY")):
-        raise UnavailableError("définitions refusées")
+    # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités. Plus
+    # loin, « <!DOCTYPE » est le texte d'une fiche, ou une faute que le lecteur refuse lui-même.
+    if not _STARTS_AT_ONCE.match(text):
+        raise UnavailableError("début inattendu")
     if text.count("<") > _MOST_TAGS:
         raise UnavailableError("réponse trop longue")
     try:

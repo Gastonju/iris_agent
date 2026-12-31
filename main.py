@@ -718,8 +718,7 @@ def _start_app(
     window.show()
     window.showMaximized()
     agenda_sync.start()
-    if actions.status is ModuleStatus.RUNNING:
-        contact_accounts.start()
+    contact_accounts.start(lambda: actions.status is ModuleStatus.RUNNING)
 
     def _restore_window() -> None:
         window.show()

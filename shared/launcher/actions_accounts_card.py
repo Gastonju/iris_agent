@@ -72,7 +72,7 @@ PROBLEM_TEXTS = {
     ContactAccountProblem.NOT_KEPT: (
         "Iris n'a pas pu enregistrer ces contacts sur ce PC. Réessaie."
     ),
-    ContactAccountProblem.NOT_REMOVED: ("Iris n'a pas pu retirer ces contacts de ce PC. Réessaie."),
+    ContactAccountProblem.NOT_REMOVED: "Iris n'a pas pu tout retirer de ce PC. Réessaie.",
 }
 APPLE_REFUSED = (
     "Apple refuse cette adresse ou ce mot de passe. Vérifie-les, ou crée un nouveau mot de passe "

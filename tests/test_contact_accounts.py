@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -14,6 +14,7 @@ from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
 from modules.autonomous_actions import contact_accounts
+from modules.autonomous_actions.adapters import icloud_contacts
 from modules.autonomous_actions.adapters.icloud_contacts import ICloudContacts
 from modules.autonomous_actions.contact_accounts import ContactAccounts, create_contact_accounts
 from shared.accounts import provider as provider_file
@@ -107,6 +108,7 @@ class Scene:
     waiting: list[Callable[[], None]] = field(default_factory=list)
     now: datetime = NOW
     is_agenda_on_google: bool = False
+    is_module_on: bool = True
 
     def __post_init__(self) -> None:
         self.restart()
@@ -235,12 +237,41 @@ def test_giving_up_a_connection(scene: Scene) -> None:
     assert scene.apple.asked == [] and scene.keeper.contacts == {}
 
 
+def test_accepting_then_giving_up_leaves_nothing_at_google(scene: Scene) -> None:
+    """La page de Google a déjà répondu « oui » quand la personne clique sur « Annuler »."""
+    for is_agenda, given_back in ((True, []), (False, ["durable"])):
+        scene.is_agenda_on_google = is_agenda
+        scene.accounts.connect_google()
+        late: list[Callable[[], None]] = []
+        scene.accounts._next.disconnect()
+        scene.accounts._next.connect(late.append)
+        scene.work()
+        scene.accounts.cancel(GOOGLE)
+        late.pop()()
+        scene.work()
+        assert scene.google.given_back == given_back and not scene.google.is_signed_in
+        assert scene.of(GOOGLE) == ContactAccount(GOOGLE)
+
+
 def test_useless_contacts_are_left_out(scene: Scene) -> None:
     odd = Contact("Zoé", "poste 12")
-    scene.google.answer = (Contact("Sans rien"), Contact("", "+33612345678"), odd, ADA)
+    mail = Contact("Léa", "#31#0612345678", "lea@example.com")
+    scene.google.answer = (Contact("Sans rien"), Contact("", "+33612345678"), odd, mail, ADA)
     scene.accounts.connect_google()
     scene.work()
-    assert scene.keeper.contacts["google"] == (odd, ADA) and scene.of(GOOGLE).count == 2
+    # Celui qu'Iris peut appeler d'abord. Un numéro qui n'en est pas un ne s'affiche pas.
+    assert scene.keeper.contacts["google"] == (ADA, replace(mail, phone=""))
+    assert scene.of(GOOGLE).count == 2
+
+
+def test_the_count_is_what_the_notebook_keeps(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(contact_accounts, "MAX_CONTACTS", 2)
+    scene.google.answer = (Contact("Léa", email="lea@example.com"), ADA, BOB)
+    scene.accounts.connect_google()
+    scene.work()
+    assert scene.keeper.contacts["google"] == (ADA, BOB) and scene.of(GOOGLE).count == 2
 
 
 # ─── Une panne garde les contacts d'avant ───
@@ -277,6 +308,40 @@ def test_a_reading_cut_in_the_middle_keeps_the_contacts(scene: Scene) -> None:
     assert scene.keeper.contacts["icloud"] == (BOB,)
 
 
+def test_an_access_apple_refuses_is_said_until_it_works_again(scene: Scene) -> None:
+    scene.connect()
+    scene.apple.answers = {number: httpx.Response(401) for number in range(1, 50)}
+    scene.accounts.refresh(ICLOUD)
+    scene.work()
+    refused = ContactAccount(ICLOUD, Status.CONNECTED, 1, NOW, Problem.SIGNED_OUT)
+    assert scene.of(ICLOUD) == refused
+    # « Se reconnecter », puis « Annuler ».
+    scene.accounts.connect_icloud(LOGIN.address, LOGIN.password)
+    scene.accounts.cancel(ICLOUD)
+    assert scene.of(ICLOUD) == refused
+    # Renvoyer sans fin un mot de passe refusé ferait bloquer le compte.
+    scene.waiting.clear()
+    scene.now = NOW + timedelta(days=1)
+    scene.accounts.start(lambda: True)
+    scene.accounts._refresh_old()
+    assert scene.of(ICLOUD) == refused and scene.of(GOOGLE).status is Status.READING
+    scene.apple.answers = {}
+    scene.accounts.connect_icloud(LOGIN.address, LOGIN.password)
+    scene.work()
+    scene.accounts.cancel(ICLOUD)
+    assert scene.of(ICLOUD) == ContactAccount(ICLOUD, Status.CONNECTED, 1, scene.now)
+
+
+def test_a_new_login_that_apple_refuses_says_nothing_of_the_old_one(scene: Scene) -> None:
+    scene.connect()
+    scene.apple.answers[len(scene.apple.asked) + 1] = httpx.Response(401)
+    scene.accounts.connect_icloud(LOGIN.address, LOGIN.password)
+    scene.work()
+    assert scene.of(ICLOUD).problem is Problem.SIGNED_OUT
+    scene.accounts.cancel(ICLOUD)
+    assert scene.of(ICLOUD) == ContactAccount(ICLOUD, Status.CONNECTED, 1, NOW)
+
+
 def test_an_access_lost_at_google(scene: Scene) -> None:
     scene.connect()
     scene.google.kept, scene.google.answer = None, SignedOutError()
@@ -309,9 +374,14 @@ def test_a_notebook_that_does_not_open(scene: Scene) -> None:
 
 def _read_at_start(scene: Scene) -> list[ContactSource]:
     scene.restart()
-    scene.accounts.start()
-    assert scene.accounts._first.isActive() and scene.waiting == []
-    scene.accounts._refresh_old()
+    scene.accounts.start(lambda: scene.is_module_on)
+    assert scene.accounts._timer.isActive() and scene.waiting == []
+    return _read_alone(scene)
+
+
+def _read_alone(scene: Scene) -> list[ContactSource]:
+    """Ce qu'Iris relit d'elle-même quand son minuteur sonne."""
+    scene.accounts._timer.timeout.emit()
     asked = [one.source for one in scene.accounts.accounts() if one.status is Status.READING]
     scene.work()
     return asked
@@ -325,6 +395,30 @@ def test_accounts_are_read_again_once_a_day(scene: Scene) -> None:
     scene.now = NOW + timedelta(days=1, hours=-1)
     assert _read_at_start(scene) == [GOOGLE, ICLOUD]
     assert _read_at_start(scene) == []
+
+
+def test_accounts_are_read_again_while_iris_stays_open(scene: Scene) -> None:
+    """Martial change de numéro dans son téléphone, et Iris n'est jamais fermée."""
+    scene.connect()
+    scene.accounts.start(lambda: scene.is_module_on)
+    assert _read_alone(scene) == []
+    assert scene.accounts._timer.isActive() and not scene.accounts._timer.isSingleShot()
+    assert scene.accounts._timer.interval() == 30 * 60 * 1000
+    scene.now, scene.google.answer = NOW + timedelta(days=5), UnavailableError()
+    assert _read_alone(scene) == [GOOGLE, ICLOUD]
+    # Le Wi-Fi n'était pas prêt.
+    scene.google.answer = (replace(ADA, phone="+33699999999"),)
+    assert _read_alone(scene) == [GOOGLE]
+    assert scene.keeper.contacts["google"][0].phone == "+33699999999"
+    assert _read_alone(scene) == []
+
+
+def test_nothing_is_read_while_the_module_is_off(scene: Scene) -> None:
+    scene.connect()
+    scene.now, scene.is_module_on = NOW + timedelta(days=1), False
+    assert _read_at_start(scene) == [] and _read_alone(scene) == []
+    scene.is_module_on = True
+    assert _read_alone(scene) == [GOOGLE, ICLOUD]
 
 
 def test_a_reading_missed_today_is_tried_again_at_the_next_start(scene: Scene) -> None:
@@ -429,6 +523,19 @@ def test_contacts_that_could_not_be_removed(scene: Scene) -> None:
     assert scene.of(ICLOUD) == ContactAccount(ICLOUD) and "icloud" not in scene.keeper.contacts
 
 
+def test_an_access_that_stays_in_the_vault_is_not_said_gone(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene.connect()
+    with monkeypatch.context() as broken:
+        broken.setattr(icloud_contacts, "delete_long_secret", lambda _: False)
+        scene.accounts.disconnect_from(ICLOUD)
+    assert scene.of(ICLOUD).problem is Problem.NOT_REMOVED
+    assert "icloud" not in scene.keeper.contacts
+    scene.accounts.disconnect_from(ICLOUD)
+    assert scene.of(ICLOUD) == ContactAccount(ICLOUD)
+
+
 def test_an_access_the_vault_refused_to_delete_is_not_used_alone(scene: Scene) -> None:
     scene.connect()
     scene.accounts.disconnect_from(GOOGLE)
@@ -442,11 +549,11 @@ def test_stopping_drops_what_was_waiting(scene: Scene) -> None:
     scene.connect()
     scene.google.answer = (ADA, BOB)
     scene.accounts.refresh(GOOGLE)
-    scene.accounts.start()
+    scene.accounts.start(lambda: True)
     scene.accounts.stop()
     scene.work()
     assert scene.keeper.contacts["google"] == (ADA,)
-    assert not scene.accounts._first.isActive() and scene.google.is_signed_in
+    assert not scene.accounts._timer.isActive() and scene.google.is_signed_in
 
 
 # ─── Assemblage ───

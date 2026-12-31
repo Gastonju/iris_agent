@@ -16,7 +16,15 @@ from modules.autonomous_actions.adapters.icloud_contacts import (
 )
 from shared.accounts.errors import AccountError, SignedOutError, UnavailableError
 from shared.actions import Contact
-from tests._fake_icloud import LOGIN, FakeICloud, multistatus, read_vcards, response, vcard
+from tests._fake_icloud import (
+    LOGIN,
+    FakeICloud,
+    failed,
+    multistatus,
+    read_vcards,
+    response,
+    vcard,
+)
 from tests._holdings import FakeVault
 
 ADA, BOB = vcard("Ada Martin", "+33612345678", "ada@example.com"), vcard("Bob", "0476000000")
@@ -111,8 +119,10 @@ def test_the_access_stays_in_the_vault(monkeypatch: pytest.MonkeyPatch) -> None:
     account.accept(LOGIN)
     assert list(vault.secrets) == ["contacts_icloud"]
     assert ICloudContacts(client, read_vcards).login == LOGIN
-    account.forget()
-    assert account.login is None and vault.secrets == {}
+    vault.is_answering = False
+    assert not account.forget() and account.login is None
+    vault.is_answering = True
+    assert account.forget() and vault.secrets == {}
 
 
 @pytest.mark.parametrize(
@@ -219,6 +229,8 @@ WRONG = {
     "autre chose": httpx.Response(207, text="<a/>"),
     "coupée": httpx.Response(207, text=multistatus(response("/", ""))[:-20]),
     "entités": httpx.Response(207, text=BOMB),
+    "entités après une remarque": httpx.Response(207, text=f"<!-- <a> -->{BOMB[21:]}"),
+    "entités trop tard": httpx.Response(207, text=f"<a>{BOMB[21:]}</a>"),
     "entités cachées": httpx.Response(207, content=BOMB.encode("utf-16")),
     "en panne": httpx.Response(503),
     "refusée": httpx.Response(403),
@@ -244,6 +256,49 @@ def test_a_cut_connection_is_a_breakdown() -> None:
     with pytest.raises(UnavailableError) as caught:
         account.read(LOGIN, lambda: False)
     assert "example" not in repr(caught.value) and caught.value.__cause__ is None
+
+
+BOOK, CARD = "/123/carddavhome/card/", "/123/carddavhome/card/0&.vcf"
+FOLDER = "<resourcetype><collection/><card:addressbook/></resourcetype>"
+
+
+@pytest.mark.parametrize("status", ["500 Oups", "503 Occupé", "507 Plein", "403 Non", "OK"])
+@pytest.mark.parametrize("make", [failed, lambda href, status: response(href, "", status)])
+def test_a_breakdown_inside_an_answer_is_not_a_deleted_card(
+    status: str, make: Callable[[str, str], str]
+) -> None:
+    """La réponse entière dit que tout va bien : les contacts d'avant s'effaceraient."""
+    listed = response(BOOK, FOLDER)
+    for question, answer in (
+        (1, make("/", status)),
+        (3, listed + make("/123/carddavhome/autre/", status)),
+        (4, listed + make(CARD, status)),
+        (5, make(CARD, status)),
+    ):
+        apple = FakeICloud(ADA)
+        apple.answers[question] = httpx.Response(207, text=multistatus(answer))
+        with pytest.raises(UnavailableError):
+            _read(apple)
+        assert len(apple.asked) == question
+
+
+def test_a_book_that_says_nothing_is_not_an_empty_one() -> None:
+    apple = FakeICloud(ADA)
+    apple.answers[4] = httpx.Response(207, text=multistatus())
+    with pytest.raises(UnavailableError):
+        _read(apple)
+
+
+@pytest.mark.parametrize("status", ["404 Not Found", "410 Gone"])
+def test_a_card_gone_since_the_list_is_left_out(status: str) -> None:
+    apple = FakeICloud(ADA)
+    apple.answers[5] = httpx.Response(207, text=multistatus(failed(CARD, status)))
+    assert _read(apple) == ()
+
+
+def test_a_note_that_looks_like_a_definition_blocks_nothing() -> None:
+    odd = "<!DOCTYPE html><!ENTITY a 'b'>"
+    assert _read(FakeICloud(f"{ADA}NOTE:{odd}\n", BOB)) == ("Ada Martin", "Bob")
 
 
 def test_a_list_with_missing_cards_is_refused() -> None:

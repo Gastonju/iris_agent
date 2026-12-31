@@ -19,7 +19,7 @@ from shared.accounts.sign_in import sign_in
 from shared.accounts.web_api import WebApi, items, next_google_page
 from shared.actions import MAX_SHORT_CHARS, Contact
 from shared.clean_text import clean_line
-from shared.phone_number import is_international
+from shared.phone_number import is_international, to_dial
 
 PEOPLE_API_URL = "https://people.googleapis.com/v1/"
 GOOGLE_CONTACTS = google("Google", "https://www.googleapis.com/auth/contacts.readonly")
@@ -28,8 +28,10 @@ _VAULT_ENTRY = "contacts_google"
 _PATH = "people/me/connections"
 _PARAMS: dict[str, str | int] = {
     # Seulement ce qui sert : ni les photos, ni les dates de naissance ne quittent Google.
-    "personFields": "names,emailAddresses,phoneNumbers",
+    "personFields": "names,organizations,emailAddresses,phoneNumbers",
     "pageSize": 1000,
+    # Si le carnet déborde, ce sont les plus anciens qui n'y entrent pas.
+    "sortOrder": "LAST_MODIFIED_DESCENDING",
 }
 _MOBILES = ("mobile", "workMobile")
 # Personne n'y répond.
@@ -105,14 +107,17 @@ def _contact(person: Mapping[str, Any]) -> Contact:
     # Un mobile reçoit aussi les messages. Sinon, le premier de la fiche.
     phones.sort(key=lambda one: one.get("type") not in _MOBILES)
     phone = next((number for one in phones if (number := _phone(one))), "")
-    name = clean_line(_main(person, "names").get("displayName"), MAX_SHORT_CHARS)
+    # Un garage ou un dentiste n'a souvent que le nom de sa société.
+    names = (_main(person, "names").get("displayName"), _main(person, "organizations").get("name"))
+    name = next((text for one in names if (text := clean_line(one, MAX_SHORT_CHARS))), "")
     return Contact(name, phone, _whole(_main(person, "emailAddresses").get("value")))
 
 
 def _phone(phone: Mapping[str, Any]) -> str:
+    """Le numéro, vide s'il ne se compose pas tel quel : le suivant de la fiche servira."""
     # Le même numéro avec l'indicatif, quand Google le connaît.
     whole = _whole(phone.get("canonicalForm"))
-    return whole if is_international(whole) else _whole(phone.get("value"))
+    return whole if is_international(whole) else to_dial(_whole(phone.get("value")))
 
 
 def _main(person: Mapping[str, Any], key: str) -> Mapping[str, Any]:

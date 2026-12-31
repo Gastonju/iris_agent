@@ -29,6 +29,7 @@ from shared.accounts.errors import (
 )
 from shared.accounts.provider import Identity, Provider, read_identities
 from shared.accounts.sign_in import sign_in
+from shared.accounts.web_api import network
 from shared.security import keyring_manager
 from tests._fake_agendas import FakeServer
 
@@ -308,3 +309,11 @@ def test_the_identity_file_is_ignored_by_git_and_where_the_package_puts_it() -> 
     root = Path(__file__).resolve().parent.parent
     assert "accounts/identity.json" in (root / ".gitignore").read_text("utf-8").splitlines()
     assert IDENTITY_FILE == root / "accounts" / "identity.json"
+
+
+def test_no_cookie_outlives_an_account() -> None:
+    """Un seul client sert à tous les comptes : le suivant serait pris pour celui d'avant."""
+    question = httpx.Request("GET", "https://contacts.icloud.com/")
+    answer = httpx.Response(200, headers={"Set-Cookie": "qui=ada; Path=/"}, request=question)
+    network().cookies.extract_cookies(answer)
+    assert not list(network().cookies.jar)

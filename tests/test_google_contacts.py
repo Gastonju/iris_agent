@@ -66,7 +66,11 @@ def test_the_contacts_of_every_page(server: FakeServer, google: GoogleContacts) 
         Contact("Bob", "0476000000"),
     )
     first, second = (dict(request.url.params) for request in server.asked)
-    assert first == {"personFields": "names,emailAddresses,phoneNumbers", "pageSize": "1000"}
+    assert first == {
+        "personFields": "names,organizations,emailAddresses,phoneNumbers",
+        "pageSize": "1000",
+        "sortOrder": "LAST_MODIFIED_DESCENDING",
+    }
     assert second == {**first, "pageToken": "suite"}
     assert {request.headers["Authorization"] for request in server.asked} == {"Bearer acces"}
     assert {request.url.host for request in server.asked} == {"people.googleapis.com"}
@@ -80,14 +84,19 @@ def test_an_account_without_contacts_is_empty(server: FakeServer, google: Google
 @pytest.mark.parametrize(
     ("phones", "kept"),
     [
-        ([{"value": "1", "type": "home"}, {"value": "2", "type": "mobile"}], "2"),
-        ([{"value": "1", "type": "work"}, {"value": "2", "type": "workMobile"}], "2"),
-        ([{"value": "1", "type": "work"}, {"value": "2", "type": "home"}], "1"),
-        ([{"value": "1", "type": "workFax"}, {"value": "2"}], "2"),
-        ([{"value": "1", "type": "pager"}], ""),
+        ([{"value": "11", "type": "home"}, {"value": "22", "type": "mobile"}], "22"),
+        ([{"value": "11", "type": "work"}, {"value": "22", "type": "workMobile"}], "22"),
+        ([{"value": "11", "type": "work"}, {"value": "22", "type": "home"}], "11"),
+        ([{"value": "11", "type": "workFax"}, {"value": "22"}], "22"),
+        ([{"value": "11", "type": "pager"}], ""),
         # Une forme inattendue ne passe pas pour un numéro.
-        ([{"value": 612345678}, None, {"value": "2", "type": ["mobile"]}], "2"),
-        ([{"value": "04 76", "canonicalForm": "0476"}], "04 76"),
+        ([{"value": 612345678}, None, {"value": "22", "type": ["mobile"]}], "22"),
+        ([{"value": "04 76", "canonicalForm": "0476"}], "0476"),
+        # Collés, ces chiffres appelleraient quelqu'un d'autre : le numéro suivant sert.
+        ([{"value": "06 12 34 56 78,1234", "type": "mobile"}, {"value": "22"}], "22"),
+        ([{"value": "#31#06 12 34 56 78"}], ""),
+        ([{"value": "poste 12", "type": "mobile"}, {"value": "06 99 88 77 65"}], "0699887765"),
+        ([{"value": "06 11 22 33 44 (perso)"}, {"value": "22"}], "22"),
         # Coupé, ce serait le numéro de quelqu'un d'autre.
         ([{"value": "1" * (MAX_SHORT_CHARS + 1)}], ""),
         ("06 12 34 56 78", ""),
@@ -106,6 +115,13 @@ def test_the_main_name_and_email_are_kept(server: FakeServer, google: GoogleCont
     contact = _read(server, google, names=names, emailAddresses=emails)
     assert (contact.name, contact.email) == ("Ada Martin", "ada@example.com")
     assert _read(server, google, names=None, emailAddresses=[{}]) == Contact("", "+33612345678")
+
+
+def test_a_company_without_a_person_has_a_name(server: FakeServer, google: GoogleContacts) -> None:
+    """Un dentiste ou un garage n'a souvent que le nom de sa société."""
+    company = [{"name": "Cabinet Leroy", "title": "Dentiste"}]
+    assert _read(server, google, names=None, organizations=company).name == "Cabinet Leroy"
+    assert _read(server, google, organizations=company).name == "Ada Martin"
 
 
 @pytest.mark.parametrize("second", [{"connections": "rien"}, {"connections": None}, None, []])

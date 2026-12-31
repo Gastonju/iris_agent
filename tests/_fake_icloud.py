@@ -42,6 +42,11 @@ def response(href: str, prop: str, status: str = "200 OK") -> str:
     )
 
 
+def failed(href: str, status: str) -> str:
+    """Un élément qu'iCloud n'a pas pu donner, ou qui n'existe plus."""
+    return f"<response><href>{escape(href)}</href><status>HTTP/1.1 {status}</status></response>"
+
+
 class FakeICloud:
     """Un compte et ses fiches. `answers` remplace la réponse à une question, dans l'ordre."""
 
