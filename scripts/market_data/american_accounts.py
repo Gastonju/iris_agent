@@ -39,6 +39,7 @@ from scripts.market_data.sec import (
     tagged_amount,
     tidy_name,
 )
+from scripts.market_data.share_counts import drop_contradicted_counts
 from scripts.market_data.web import DAMAGED_ARCHIVE, DownloadError, download
 
 logger = logging.getLogger(__name__)
@@ -164,6 +165,7 @@ def read_companies(
                 processed += 1
                 try:
                     company = json.loads(files.read(name))
+                    drop_contradicted_counts(company)
                     # Une société sans aucun chiffre n'a pas de rubrique `facts`.
                     deposits = _annual_deposits(cik, company.get("facts", {}), company)
                     latest = read_quarters(cik, company, tickers, today)
