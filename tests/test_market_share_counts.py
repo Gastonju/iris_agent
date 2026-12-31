@@ -98,13 +98,35 @@ def test_the_latest_and_shortest_average_is_the_one_compared() -> None:
     assert _kept(company) == []
 
 
+def test_the_latest_first_page_is_the_one_compared() -> None:
+    """Un rapport corrigé en porte deux : seule la dernière date compte."""
+    company = _company()
+    company["facts"]["dei"][_FIRST_PAGE]["units"]["shares"].append(_row(200 * _M, end="2026-01-05"))
+    assert _kept(company) == []
+
+
+def test_the_average_has_two_names() -> None:
+    company = _company()
+    accounts = company["facts"]["us-gaap"]
+    accounts["WeightedAverageNumberOfShareOutstandingBasicAndDiluted"] = accounts.pop(_AVERAGE)
+    assert _kept(company) == []
+
+
 def test_an_incomplete_row_never_costs_the_accounts() -> None:
     company = _company()
-    company["facts"]["dei"][_FIRST_PAGE]["units"]["shares"] += [{"val": 5}, _row(0), _row(-1)]
     company["facts"]["us-gaap"][_WRITTEN]["units"]["shares"].append({"val": 5})
     drop_contradicted_counts(company)
     assert company["facts"]["us-gaap"][_WRITTEN]["units"]["shares"] == [{"val": 5}]
     drop_contradicted_counts({"entityName": "Company Inc."})
+
+
+@pytest.mark.parametrize("damaged", [None, "12", 0, -1, float("inf"), float("nan")])
+def test_a_damaged_number_is_not_read(damaged: Any) -> None:
+    company = _company()
+    late = _row(damaged, end="2026-03-01")
+    undated = {**_row(1.0), "end": None}
+    company["facts"]["dei"][_FIRST_PAGE]["units"]["shares"] += [{"val": 5}, late, undated]
+    assert _kept(company) == []
 
 
 @pytest.mark.parametrize(("first_page", "is_kept"), [(100 * _M, False), (199 * _M, True)])

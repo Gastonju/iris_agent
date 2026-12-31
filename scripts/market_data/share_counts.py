@@ -20,7 +20,6 @@ _AVERAGES = (
     "WeightedAverageNumberOfDilutedSharesOutstanding",
     "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
 )
-_NEEDED = {"val", "end", "accn"}
 # En dessous, quelques actions créées ou rachetées entre deux dates suffisent à l'expliquer.
 _SMALLEST_GAP = math.log(1.05)
 
@@ -61,13 +60,23 @@ def _gap(first: float, second: float) -> float:
     return abs(math.log(first / second))
 
 
+def _is_readable(row: Mapping[str, Any]) -> bool:
+    """Une ligne abîmée ne doit pas coûter tous les comptes de la société."""
+    number = row.get("val")
+    return (
+        isinstance(row.get("accn"), str)
+        and isinstance(row.get("end"), str)
+        and isinstance(number, int | float)
+        and 0 < number < math.inf
+    )
+
+
 def _latest(facts: Mapping[str, Any], tags: tuple[str, ...]) -> dict[str, float]:
     """Nombre le plus récent de chaque rapport, sur la période la plus courte à fin égale."""
     found: dict[str, list[tuple[str, str, float]]] = defaultdict(list)
     for tag in tags:
         for rows in facts.get(tag, {}).get("units", {}).values():
             for row in rows:
-                # Une ligne incomplète ne doit pas coûter tous les comptes de la société.
-                if row.keys() >= _NEEDED and 0 < row["val"] < math.inf:
+                if _is_readable(row):
                     found[row["accn"]].append((row["end"], row.get("start", ""), row["val"]))
     return {report: max(rows)[2] for report, rows in found.items()}
