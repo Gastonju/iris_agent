@@ -17,7 +17,7 @@ from typing import Any, Generic, TypeVar
 
 from modules.portfolio.adapters.company_feed import CompanyFeed, UnreadableCompany, Voices
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
-from modules.portfolio.adapters.holdings_file import HoldingsFile, LockedHoldings
+from modules.portfolio.adapters.holdings_file import HoldingsFile
 from modules.portfolio.adapters.mcp_server import Tool, ToolRefusal
 from modules.portfolio.adapters.securities_feed import SecuritiesFeed
 from modules.portfolio.adapters.shared_feeds import Edition
@@ -28,6 +28,7 @@ from modules.portfolio.entities.risk import Review
 from modules.portfolio.holdings import review_in_market
 from modules.portfolio.use_cases.search_securities import SecuritySearch
 from shared.i18n import tr
+from shared.security.sealed_file import LockedFile
 
 _T = TypeVar("_T")
 
@@ -261,7 +262,7 @@ class IrisTools:
         self._require(Permission.PORTFOLIO_SHARES)
         try:
             purchases = self._sources.holdings.load()
-        except LockedHoldings as error:
+        except LockedFile as error:
             raise ToolRefusal(tr("Iris n'arrive pas à ouvrir le portefeuille.")) from error
         if not purchases:
             raise ToolRefusal(tr("La personne n'a rien entré dans son portefeuille."))

@@ -11,10 +11,10 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, require_version, typed
 from modules.portfolio.entities.index_fund import IndexFund, IndexFundBook, Likeness
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.security import Income
+from shared.typed_json import plain, require, require_version, typed
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1

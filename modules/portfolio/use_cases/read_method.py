@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from datetime import date
 
 from modules.portfolio.entities.method import Method, MethodProblem
-from modules.portfolio.use_cases.clean_text import one_line, without_hidden
+from shared.clean_text import one_line, without_hidden
 
 # L'IA gratuite accepte 8 000 jetons par minute, réponse comprise. Au-delà, la fiche n'aurait plus
 # assez de place (mesuré sur 79 méthodes : 3,9 caractères par jeton au moins).

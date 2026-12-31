@@ -8,8 +8,8 @@ from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, typed
 from modules.portfolio.entities.official_filing import FilingList
+from shared.typed_json import plain, require, typed
 
 # Ce que garde le fichier. La SEC promet au moins cette année-là dans sa propre liste.
 FILING_HISTORY = timedelta(days=365)

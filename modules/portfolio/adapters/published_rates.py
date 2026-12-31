@@ -12,9 +12,9 @@ from datetime import date
 from itertools import pairwise
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import require, require_version
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.rate_book import RateBook
+from shared.typed_json import require, require_version
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1

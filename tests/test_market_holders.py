@@ -16,7 +16,6 @@ from modules.portfolio.adapters.published_holders import (
     read_holders,
     write_holders,
 )
-from modules.portfolio.adapters.typed_json import NewerVersion
 from modules.portfolio.entities.big_holder import BigHolder, CompanyHolders, HolderMoves
 from modules.portfolio.use_cases.sum_up_holders import Position, sum_up_holders
 from scripts.market_data import american_prices, big_holders
@@ -24,6 +23,7 @@ from scripts.market_data.big_holders import read_archives, update_holders
 from scripts.market_data.datasets import AMERICAN_ACCOUNTS, BIG_HOLDERS
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
+from shared.typed_json import NewerVersion
 from tests._companies import APPLE, COMPANIES, FIGMA, MICROSOFT, holder_book, write_companies
 
 _TODAY = date(2026, 12, 26)

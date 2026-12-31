@@ -15,7 +15,6 @@ from modules.portfolio.adapters.published_insiders import (
     read_insiders,
     write_insiders,
 )
-from modules.portfolio.adapters.typed_json import NewerVersion
 from modules.portfolio.entities.insider_trade import (
     FollowedInsiders,
     InsiderBook,
@@ -30,6 +29,7 @@ from scripts.market_data.insiders import WINDOW, read_filing, update_insiders
 from scripts.market_data.publish import read_json
 from scripts.market_data.run_report import SourceReport, Status
 from scripts.market_data.web import DownloadError
+from shared.typed_json import NewerVersion
 from tests._companies import APPLE, COMPANIES, MICROSOFT, insider_book, write_companies
 
 _TODAY = date(2026, 12, 26)

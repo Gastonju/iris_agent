@@ -26,8 +26,6 @@ from modules.portfolio.adapters.mcp_client import (
 )
 from modules.portfolio.adapters.plugin_file import PluginFile
 from modules.portfolio.adapters.published_file import portfolio_dir
-from modules.portfolio.adapters.system_vault import SystemVault, Vault
-from modules.portfolio.adapters.typed_json import plain
 from modules.portfolio.entities.data_source import (
     CompanyCode,
     DataSource,
@@ -35,8 +33,10 @@ from modules.portfolio.entities.data_source import (
     SourceTool,
 )
 from modules.portfolio.use_cases.choose_tools import choose_tools
-from modules.portfolio.use_cases.clean_text import one_line
 from modules.portfolio.use_cases.describe_answer import describe_answer
+from shared.clean_text import one_line
+from shared.security.system_vault import SystemVault, Vault
+from shared.typed_json import plain
 from shared.web_address import split_address
 
 logger = logging.getLogger(__name__)

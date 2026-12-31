@@ -10,13 +10,13 @@ from decimal import Decimal
 from typing import Any
 
 from modules.portfolio.adapters.published_rates import read_rates, write_rates
-from modules.portfolio.adapters.typed_json import require, require_different, require_version
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import PriceKind
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.listed_company import CompanyDirectory, ListedCompany
 from modules.portfolio.entities.quote import Quote
+from shared.typed_json import require, require_different, require_version
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1

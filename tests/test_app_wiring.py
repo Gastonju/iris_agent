@@ -11,6 +11,8 @@ import gc
 import os
 import sqlite3
 from collections.abc import Callable, Iterator
+from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
@@ -27,6 +29,8 @@ from modules.article_reader.groq_reader import GroqReader
 from modules.article_reader.notebook import Notebook as ReadingNotebook
 from modules.article_reader.reading import ReadingMode
 from modules.email_coach.email_coach import EmailCoach
+from modules.finance_tracker.adapters.ledger_file import LedgerFile
+from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
@@ -45,19 +49,21 @@ from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher import home_window, onboarding_wizard
 from shared.launcher.article_reader_screen import READING_AI_TITLE
+from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
     FOCUS_MODE_POMODORO,
     MARKET_DATA_TITLE,
     SCREEN_ARTICLE_READER_DETAIL,
     SCREEN_CONSENTS,
+    SCREEN_FINANCE_DETAIL,
     SCREEN_FOCUS_GUARD_DETAIL,
     SCREEN_MODULES,
     SCREEN_TUTOR_DETAIL,
     SCREEN_WRITING_COACH_DETAIL,
     HomeWindow,
 )
-from shared.launcher.module_catalog import WRITING_COACH_KEY
+from shared.launcher.module_catalog import FINANCE_TRACKER_KEY, WRITING_COACH_KEY
 from shared.launcher.onboarding_wizard import OnboardingWizard
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
@@ -65,6 +71,7 @@ from shared.page_corner.page_corner import PageCorner
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.selection import DragGesture, Selection, SelectionReading
 from shared.web_file import WebFile
+from tests._holdings import FakeVault
 from tests._ideas import book, edition
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
 from tests._statements import TODAY
@@ -72,6 +79,7 @@ from tests._writing_coach_scene import wait_for
 from tests.test_article_reader import FakeGroq, ManualExecutor
 
 _Launch = Callable[..., tuple[IrisSimulation, HomeWindow]]
+_TAX = Decimal("812.50")
 _Replay = Callable[[HomeWindow], OnboardingWizard]
 
 
@@ -113,7 +121,10 @@ def launch(
     started: list[tuple[IrisSimulation, QLocalServer]] = []
     coaches: list[WritingCoach | Tutor] = []
     readers: list[ArticleReader] = []
+    # Le même coffre à chaque lancement, comme sur un vrai PC.
+    vault = FakeVault()
     portfolios: list[Portfolio] = []
+    finances: list[FinanceTracker] = []
     monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
     monkeypatch.setattr(main, "PlannerDb", lambda: PlannerDb(tmp_path / "planner.db"))
     monkeypatch.setattr(main, "restore_appearance", lambda settings: None)
@@ -172,6 +183,11 @@ def launch(
         )
         return portfolios[-1]
 
+    def _build_finance(settings: SettingsStore) -> FinanceTracker:
+        file = LedgerFile(tmp_path / "finance", vault)
+        finances.append(FinanceTracker(settings, file, lambda work: work(), lambda: TODAY))
+        return finances[-1]
+
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:
         if fast:
             enable_fast_mode(monkeypatch, 20)
@@ -182,6 +198,7 @@ def launch(
         monkeypatch.setattr(main, "build_article_reader", _build_article_reader)
         monkeypatch.setattr(main, "build_tutor", _build_tutor)
         monkeypatch.setattr(main, "Portfolio", _build_portfolio)
+        monkeypatch.setattr(main, "FinanceTracker", _build_finance)
         args = argparse.Namespace(fast=fast, fast_seconds=20)
         window, _tray, server = main._start_app(qt_app, args)
         started.append((iris, server))
@@ -193,7 +210,7 @@ def launch(
         qt_app.aboutToQuit.disconnect(iris.guard.stop)
         iris.guard.stop()
         server.close()
-    for module in (*coaches, *readers, *portfolios):
+    for module in (*coaches, *readers, *portfolios, *finances):
         qt_app.aboutToQuit.disconnect(module.stop)
         module.stop()
 
@@ -725,6 +742,34 @@ def test_an_idea_found_while_iris_is_running_is_announced(
     _restarted, new_window = launch()
     assert new_window._portfolio is not portfolio
     assert new_window._portfolio is not None and new_window._portfolio.ideas == book().ideas
+
+
+def test_a_tax_to_pay_is_announced_on_the_home_page_without_its_amount(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    """Entré dans le module, rappelé sur l'Accueil, encore là après un redémarrage."""
+    _iris, window = launch()
+    finance = window._finance
+    assert isinstance(finance, FinanceTracker) and finance.status is ModuleStatus.RUNNING
+    assert finance.save_due("Taxe foncière", TODAY + timedelta(days=2), "yearly", _TAX, "EUR")
+
+    def said(shown: HomeWindow) -> str:
+        return "\n".join(label.text() for label in shown.findChildren(QLabel))
+
+    wait_for(qt_app, lambda: "Taxe foncière" in said(window))
+    assert "812" not in said(window)
+    window._navigate(SCREEN_FINANCE_DETAIL)
+    assert window.findChildren(FinanceScreen)
+
+    _restarted, new_window = launch()
+    assert new_window._finance is not finance
+    assert "Taxe foncière" in said(new_window)
+
+    # Éteint, il ne rappelle plus rien, et ne garde rien en mémoire.
+    new_window._on_tile_toggled(FINANCE_TRACKER_KEY, False)
+    wait_for(qt_app, lambda: "Taxe foncière" not in said(new_window))
+    assert new_window._finance is not None
+    assert new_window._finance.status is ModuleStatus.PAUSED
 
 
 def _consent_toggle(window: HomeWindow, title: str) -> ToggleSwitch:

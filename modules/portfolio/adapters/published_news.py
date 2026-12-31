@@ -11,19 +11,19 @@ from dataclasses import asdict, replace
 from datetime import date, timedelta
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import (
-    plain,
-    require,
-    require_different,
-    require_version,
-    typed,
-)
 from modules.portfolio.entities.news import (
     Attention,
     EventReport,
     Headline,
     NewsBook,
     is_article_address,
+)
+from shared.typed_json import (
+    plain,
+    require,
+    require_different,
+    require_version,
+    typed,
 )
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.

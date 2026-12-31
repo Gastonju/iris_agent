@@ -16,11 +16,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
-from modules.portfolio.adapters.broker_files import read_broker_file
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
-from modules.portfolio.adapters.holdings_file import HoldingsFile, LockedHoldings
-from modules.portfolio.adapters.typed_json import LONGEST_TEXT
-from modules.portfolio.entities.broker_statement import BrokerFileError, FileProblem, Statement
+from modules.portfolio.adapters.holdings_file import HoldingsFile
+from modules.portfolio.entities.broker_statement import Statement
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Purchase
 from modules.portfolio.entities.isin import is_valid_isin
@@ -29,10 +27,14 @@ from modules.portfolio.entities.risk import Review
 from modules.portfolio.entities.security import SecurityKind
 from modules.portfolio.market_prices import OLDEST_PRICES, MarketPrices, Run
 from modules.portfolio.notes import Notes
-from modules.portfolio.use_cases.clean_text import one_line
 from modules.portfolio.use_cases.follow_note import follow_note
 from modules.portfolio.use_cases.read_broker_lines import read_broker_lines
 from modules.portfolio.use_cases.review_holdings import review_holdings
+from shared.clean_text import one_line
+from shared.security.sealed_file import LockedFile
+from shared.table_file import read_table_file
+from shared.table_problem import FileProblem, TableFileError
+from shared.typed_json import LONGEST_TEXT
 
 # Devise voulue, et ce que l'argent sans risque y rapporte.
 Basis = Callable[[], tuple[Currency, float | None]]
@@ -260,7 +262,7 @@ class Holdings(QObject):
         """Repart d'un portefeuille vide. L'ancien fichier est mis de côté, pas effacé."""
         try:
             self._file.set_aside(datetime.now())
-        except LockedHoldings:
+        except LockedFile:
             return False
         self._is_locked, self._purchases = False, ()
         self.changed.emit()
@@ -289,7 +291,7 @@ class Holdings(QObject):
             return False
         try:
             self._file.save(purchases)
-        except LockedHoldings:
+        except LockedFile:
             return False
         gone = {purchase.isin for purchase in self._purchases}
         self._purchases = purchases
@@ -304,7 +306,7 @@ class Holdings(QObject):
         found: tuple[Purchase, ...] | None = None
         try:
             found = self._file.load()
-        except LockedHoldings:
+        except LockedFile:
             pass
         finally:
             self._opened.emit(found)
@@ -322,10 +324,10 @@ class Holdings(QObject):
     def _read(self, path: Path, currencies: Sequence[str], today: date) -> None:
         found: Statement | FileProblem = FileProblem.UNREADABLE
         try:
-            statement = read_broker_lines(read_broker_file(path), currencies, today)
+            statement = read_broker_lines(read_table_file(path), currencies, today)
             has_code = statement.lines or statement.sold or statement.unclear or statement.cancelled
-            found = statement if has_code else FileProblem.NO_ISIN
-        except BrokerFileError as error:
+            found = statement if has_code else FileProblem.NOTHING_FOUND
+        except TableFileError as error:
             found = error.problem
         finally:
             self._was_read.emit(found)

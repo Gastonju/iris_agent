@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QApplication
 
 from modules.article_reader.article_reader import ArticleReader
 from modules.email_coach.email_coach import EmailCoach
+from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
 from modules.focus_guard.detector import format_duration
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
@@ -563,6 +564,9 @@ def _start_app(
     portfolio = Portfolio(settings)
     app.aboutToQuit.connect(portfolio.stop)
     portfolio.start()
+    finance = FinanceTracker(settings)
+    app.aboutToQuit.connect(finance.stop)
+    finance.start()
 
     planner_db = PlannerDb()
     tasks = TaskList(planner_db)
@@ -612,6 +616,7 @@ def _start_app(
         tutor=tutor,
         email_coach=email_coach if writing_coach is not None else None,
         portfolio=portfolio,
+        finance=finance,
         todo=tasks,
         calendar=calendar,
         agenda_accounts=agenda_sync,
@@ -628,6 +633,7 @@ def _start_app(
     if tutor is not None:
         tutor.changed.connect(window.schedule_refresh)
     portfolio.changed.connect(window.schedule_refresh)
+    finance.changed.connect(window.schedule_refresh)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()

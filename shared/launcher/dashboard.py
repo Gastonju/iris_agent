@@ -5,7 +5,7 @@ Le chiffre d'abord, l'explication derrière un « i » : elle s'ouvre d'un clic,
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import QRectF, Qt
@@ -52,6 +52,7 @@ class Figure:
         move: La même, en nombre : son signe donne la flèche et la couleur. 0 : ni l'une ni l'autre.
         trail: Petite courbe en bas de la carte, vide s'il n'y en a pas.
         trail_text: Ce que cette courbe montre, en mots.
+        is_from_zero, partial: Son échelle, et ses valeurs incomplètes (voir `Sparkline`).
         info: Explication, derrière un « i ».
     """
 
@@ -62,6 +63,8 @@ class Figure:
     move: float = 0.0
     trail: Sequence[float] = ()
     trail_text: str = ""
+    is_from_zero: bool = False
+    partial: Collection[int] = ()
     info: str = ""
 
 
@@ -188,7 +191,17 @@ def make_figure_card(
     outer.addStretch(1)
     if figure.trail:
         wave = theme.white if is_strong else color or theme.chart[0]
-        outer.addWidget(_Wave(theme, figure.trail, figure.trail_text, wave, height=_WAVE_PX))
+        outer.addWidget(
+            _Wave(
+                theme,
+                figure.trail,
+                figure.trail_text,
+                wave,
+                height=_WAVE_PX,
+                from_zero=figure.is_from_zero,
+                partial=figure.partial,
+            )
+        )
     return card
 
 

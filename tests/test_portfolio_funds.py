@@ -15,7 +15,6 @@ from modules.portfolio.adapters.published_contents import (
     read_contents,
     write_contents,
 )
-from modules.portfolio.adapters.typed_json import NewerVersion
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.fund_contents import ContentsBook, IndexContents, Ownership
 from modules.portfolio.entities.holding import Place, Purchase
@@ -24,6 +23,7 @@ from modules.portfolio.use_cases.find_index import _INDEXES, find_index
 from modules.portfolio.use_cases.look_inside import look_inside
 from modules.portfolio.use_cases.review_holdings import review_holdings
 from scripts.market_data.fund_contents import FUNDS
+from shared.typed_json import NewerVersion
 from tests._funds import REPORTED_ON, contents_book, held, index_contents
 from tests._holdings import (
     APPLE,

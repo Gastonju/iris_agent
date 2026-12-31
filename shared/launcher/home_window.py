@@ -53,10 +53,20 @@ from shared.launcher.article_reader_screen import (
 from shared.launcher.calendar_page import AccountControls, CalendarControls, CalendarPage
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.email_coach_screen import build_email_coach_screen
+from shared.launcher.finance_controls import BankControls, FinanceControls
+from shared.launcher.finance_draft import StatementDraft
+from shared.launcher.finance_screen import FinanceScreen, build_due_card, finance_tile
+from shared.launcher.finance_words import (
+    BANK_AGREEMENT,
+    BANK_PROBLEM_TEXTS,
+    BANK_TITLE,
+    BANK_WITHDRAWAL,
+)
 from shared.launcher.ideas_page import build_new_ideas_card, ideas_tile
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     EMAIL_COACH_KEY,
+    FINANCE_TRACKER_KEY,
     FOCUS_GUARD_KEY,
     PORTFOLIO_KEY,
     TUTOR_KEY,
@@ -114,6 +124,7 @@ from shared.launcher.widgets import (
     make_button,
     make_icon_badge,
     make_label,
+    make_paragraph,
     make_pill,
     make_status_pill,
     style_frame,
@@ -176,6 +187,7 @@ SCREEN_ARTICLE_READER_DETAIL = "article_reader_detail"
 SCREEN_TUTOR_DETAIL = "tutor_detail"
 SCREEN_EMAIL_COACH_DETAIL = "email_coach_detail"
 SCREEN_PORTFOLIO_DETAIL = "portfolio_detail"
+SCREEN_FINANCE_DETAIL = "finance_detail"
 # Page de réglages de chaque module décrit par `ModuleControls`.
 _MODULE_SCREENS = {
     WRITING_COACH_KEY: SCREEN_WRITING_COACH_DETAIL,
@@ -183,7 +195,10 @@ _MODULE_SCREENS = {
     ARTICLE_READER_KEY: SCREEN_ARTICLE_READER_DETAIL,
     TUTOR_KEY: SCREEN_TUTOR_DETAIL,
     PORTFOLIO_KEY: SCREEN_PORTFOLIO_DETAIL,
+    FINANCE_TRACKER_KEY: SCREEN_FINANCE_DETAIL,
 }
+# Leur page montre autre chose que des réglages, et se met à jour seule.
+_OWN_PAGES = (PORTFOLIO_KEY, FINANCE_TRACKER_KEY)
 # Accord demandé par chacun : titre et description (textes sources en français). Email Coach
 # n'en a pas à lui : il partage celui de Writing Coach.
 _AI_CONSENTS = {
@@ -383,13 +398,6 @@ _PLACEHOLDER_RANGE_SUMMARY = RangeSummaryView(
 _PLACEHOLDER_REQUESTED_CONSENTS: tuple[tuple[str, str, str, str, Plan], ...] = (
     ("microphone", "Microphone", "Transcrire tes appels en direct.", "Call Assistant", Plan.PRO),
     ("meeting", "Calendrier", "Préparer les réunions à venir.", "Meeting Prep", Plan.PRO),
-    (
-        "finance",
-        "Comptes bancaires",
-        "Importer tes transactions.",
-        "Finance Tracker",
-        Plan.PREMIUM,
-    ),
 )
 
 
@@ -506,6 +514,7 @@ class HomeWindow(QMainWindow):
         tutor: TutorControls | None = None,
         email_coach: AiModuleControls | None = None,
         portfolio: PortfolioControls | None = None,
+        finance: FinanceControls | None = None,
         todo: TodoControls | None = None,
         calendar: CalendarControls | None = None,
         agenda_accounts: AccountControls | None = None,
@@ -624,6 +633,7 @@ class HomeWindow(QMainWindow):
             email_coach: Module Email Coach, idem.
             portfolio: Module Portfolio, idem. Sans lui, pas de pages « Idées » et « Actions et
                 ETF ».
+            finance: Module Finance Tracker, idem.
             todo: Tâches, devoirs et examens. `None` : pas de page « À faire ».
             calendar: Agendas importés. `None`, ou pas de `todo` : pas de page « Calendrier ».
             agenda_accounts: Comptes Google et Outlook, `None` s'il n'y en a pas.
@@ -737,7 +747,9 @@ class HomeWindow(QMainWindow):
         # Jour choisi dans le calendrier pour la prochaine tâche.
         self._todo_start: date | TodoItem | None = None
         self._article_reader, self._tutor = article_reader, tutor
-        self._portfolio = portfolio
+        self._portfolio, self._finance = portfolio, finance
+        # Avant tout écran : changer de page ou de thème n'efface pas ce qu'elle a répondu.
+        self._statement_draft = None if finance is None else StatementDraft(finance)
         self._ai_modules: dict[str, AiModuleControls] = {}
         if writing_coach is not None:
             self._ai_modules[WRITING_COACH_KEY] = writing_coach
@@ -750,6 +762,8 @@ class HomeWindow(QMainWindow):
         self._modules: dict[str, ModuleControls] = {**self._ai_modules}
         if portfolio is not None:
             self._modules[PORTFOLIO_KEY] = portfolio
+        if finance is not None:
+            self._modules[FINANCE_TRACKER_KEY] = finance
         self._catalog = build_catalog(self._modules)
         self._theme: Theme = theme_manager.current
         self._active_screen = SCREEN_HOME
@@ -854,8 +868,9 @@ class HomeWindow(QMainWindow):
         if self._popup_auto_close_provider is not None:
             self._popup_auto_close_s = self._popup_auto_close_provider()
         # Ces pages n'affichent rien de tout ça, et la tâche en cours d'écriture, ou le mois
-        # choisi, seraient perdus. Celle du Portfolio se met à jour seule.
-        kept = (SCREEN_TODO, SCREEN_CALENDAR, SCREEN_PORTFOLIO_DETAIL)
+        # choisi, seraient perdus.
+        own_pages = (_MODULE_SCREENS[key] for key in _OWN_PAGES)
+        kept = (SCREEN_TODO, SCREEN_CALENDAR, *own_pages)
         if self._active_screen not in kept:
             self._rebuild()
             return
@@ -909,6 +924,10 @@ class HomeWindow(QMainWindow):
 
     def _on_module_ai_consent_toggled(self, module: AiModuleControls, granted: bool) -> None:
         module.set_ai_consent(granted)
+        self._rebuild()
+
+    def _on_bank_consent_toggled(self, connection: BankControls, granted: bool) -> None:
+        connection.set_allowed(granted)
         self._rebuild()
 
     def _is_surveillance_active(self) -> bool:
@@ -1319,6 +1338,13 @@ class HomeWindow(QMainWindow):
             return PortfolioScreen(
                 theme, self._portfolio, on_back=lambda: self._navigate(SCREEN_MODULES)
             )
+        if self._active_screen == SCREEN_FINANCE_DETAIL and self._finance is not None:
+            return FinanceScreen(
+                theme,
+                self._finance,
+                on_back=lambda: self._navigate(SCREEN_MODULES),
+                draft=self._statement_draft,
+            )
         return self._build_home_screen(theme)
 
     def _open_todo_form(self, start: date | TodoItem) -> None:
@@ -1344,6 +1370,12 @@ class HomeWindow(QMainWindow):
             )
             if soon is not None:
                 body_layout.addWidget(soon)
+        if self._finance is not None:
+            due = build_due_card(
+                theme, self._finance, lambda: self._navigate(SCREEN_FINANCE_DETAIL)
+            )
+            if due is not None:
+                body_layout.addWidget(due)
         if self._portfolio is not None:
             new_ideas = build_new_ideas_card(
                 theme, self._portfolio, lambda: self._navigate(SCREEN_PORTFOLIO_DETAIL)
@@ -1701,7 +1733,7 @@ class HomeWindow(QMainWindow):
                         on_configure=partial(self._navigate, _MODULE_SCREENS[module.key]),
                         on_changed=self._rebuild,
                         on_open=self._window_opener(module.key),
-                        is_settings_only=module.key != PORTFOLIO_KEY,
+                        is_settings_only=module.key not in _OWN_PAGES,
                     )
                 )
             elif module.is_active:
@@ -2476,6 +2508,24 @@ class HomeWindow(QMainWindow):
                     on_toggled=partial(self._on_module_toggled, self._portfolio),
                 )
             )
+        if self._finance is not None and self._finance.agreement is not None:
+            connection = self._finance.agreement
+            is_on = connection.is_allowed
+            # Une fois l'accord retiré, il ne reste à dire qu'une déconnexion pas encore finie.
+            problem = None if is_on else connection.problem
+            rows.append(
+                self._build_granted_consent_row(
+                    theme,
+                    icon_key="finance",
+                    title=tr(BANK_TITLE),
+                    module_label="Finance Tracker",
+                    description=f"{tr(BANK_AGREEMENT)} {tr(BANK_WITHDRAWAL)}",
+                    meta=tr("Actif") if is_on else tr("Désactivé"),
+                    checked=is_on,
+                    on_toggled=partial(self._on_bank_consent_toggled, connection),
+                    warning=tr(BANK_PROBLEM_TEXTS[problem]) if problem else "",
+                )
+            )
         return build_settings_section(theme, tr("Accordés"), rows)
 
     def _build_granted_consent_row(
@@ -2489,12 +2539,14 @@ class HomeWindow(QMainWindow):
         meta: str,
         checked: bool,
         on_toggled: Callable[[bool], None],
+        warning: str = "",
     ) -> QWidget:
         """Construit une ligne de consentement déjà accordé, révocable.
 
         Args:
             on_toggled: Appelé avec le nouvel état quand l'utilisateur
                 bascule l'interrupteur.
+            warning: Ce qui n'a pas marché, déjà traduit. Vide sinon.
         """
         row = QWidget()
         layout = QHBoxLayout(row)
@@ -2520,6 +2572,8 @@ class HomeWindow(QMainWindow):
         description_label.setWordWrap(True)
         text_block.addWidget(description_label)
         text_block.addWidget(make_label(meta, color=theme.slate_400, size=11))
+        if warning:
+            text_block.addWidget(make_paragraph(warning, theme.red, size=12))
         layout.addLayout(text_block, 1)
 
         control_block = QVBoxLayout()
@@ -3072,6 +3126,8 @@ class HomeWindow(QMainWindow):
             statuses[TUTOR_KEY] = tutor_tile(self._tutor)
         if self._portfolio is not None:
             statuses[PORTFOLIO_KEY] = ideas_tile(self._portfolio)
+        if self._finance is not None:
+            statuses[FINANCE_TRACKER_KEY] = finance_tile(self._finance)
         return statuses
 
     def _build_legend_item(self, theme: Theme, text: str, color: str) -> QHBoxLayout:
