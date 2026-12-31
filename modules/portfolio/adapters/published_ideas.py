@@ -13,17 +13,54 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, require_version, typed
 from modules.portfolio.entities.currency import Currency
-from modules.portfolio.entities.idea import Idea, IdeaBook, Market, Region, TrackedIdea
+from modules.portfolio.entities.idea import (
+    Doubt,
+    Idea,
+    IdeaBook,
+    Market,
+    Region,
+    TrackedIdea,
+)
 from modules.portfolio.entities.isin import is_valid_isin
+from modules.portfolio.use_cases.expect_growth import GROWTH_SPANS
 from modules.portfolio.use_cases.find_ideas import MOST_SHOWN
 from modules.portfolio.use_cases.identify_theme import identify_theme
+from shared.typed_json import plain, require, require_version, typed
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 2
 # Ce que les éditions précédentes ne disaient pas de chaque idée.
-_NEW_FIELDS = dict.fromkeys(("traded_a_day", "year_change", "next_accounts_expected"))
+_NEW_FIELDS = {"is_from_profit": False} | dict.fromkeys(
+    (
+        "traded_a_day",
+        "year_change",
+        "next_accounts_expected",
+        "net_margin",
+        "free_cash_flow",
+        "cash_yield",
+        "twelve_months_end",
+        "needed_growth",
+        "unusual_cash",
+        "actual_growth",
+        "actual_years",
+        "forecast",
+        "market_change",
+        "neighbours",
+        "events",
+    )
+)
+_NEW_TRACKED_FIELDS = {"least_growth": None}
+_WITH_FIGURE = frozenset(
+    {
+        Doubt.DEMANDING_PRICE,
+        Doubt.GUIDED_SLOWDOWN,
+        Doubt.PEAK_MARGIN,
+        Doubt.NEIGHBOURS_FELL,
+        Doubt.PAID_IN_SHARES,
+        Doubt.STILL_HIGH,
+    }
+)
 # Documents officiels : ceux de la SEC, et ceux que publie l'État français.
 _OFFICIAL_PAGE = {
     Market.AMERICAN: re.compile(r"https://www\.sec\.gov/[\w./-]+"),
@@ -107,7 +144,12 @@ def _check_book(book: IdeaBook, today: date) -> None:
 
 def _with_new_fields(book: Mapping[str, Any]) -> dict[str, Any]:
     """Complète un bilan d'une édition précédente : ce qu'elle ne dit pas est inconnu."""
-    return {"bets": None, **book, "ideas": [_NEW_FIELDS | idea for idea in book["ideas"]]}
+    return {
+        "bets": None,
+        **book,
+        "ideas": [_NEW_FIELDS | idea for idea in book["ideas"]],
+        "tracked": [_NEW_TRACKED_FIELDS | idea for idea in book["tracked"]],
+    }
 
 
 def _from_first_version(fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -153,7 +195,23 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
     require(is_valid_isin(idea.isin), "code de titre impossible")
     require(0 < idea.price <= idea.high and idea.revenue > 0, "montant impossible")
     require(idea.traded_a_day is None or idea.traded_a_day >= 0, "montant impossible")
-    require(idea.year_change is None or idea.year_change > -1, "montant impossible")
+    for change in (
+        idea.year_change,
+        idea.market_change,
+        idea.needed_growth,
+        idea.actual_growth,
+    ):
+        require(change is None or change > -1, "montant impossible")
+    neighbours, forecast = idea.neighbours, idea.forecast
+    require(neighbours is None or -1 < neighbours.low <= neighbours.high, "montant impossible")
+    require(
+        forecast is None or (0 < forecast.low <= forecast.high and forecast.year_ago > 0),
+        "montant impossible",
+    )
+    _check_figures(idea)
+    _check_events(idea, book)
+    twelve_months = idea.twelve_months_end
+    require(twelve_months is None or twelve_months <= book.searched_on, "dates dans le désordre")
     expected = idea.next_accounts_expected
     require(
         expected is None or book.searched_on < expected <= idea.next_accounts_by,
@@ -166,9 +224,33 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
     )
 
 
+def _check_events(idea: Idea, book: IdeaBook) -> None:
+    """Un évènement a son document officiel, et date de la chute."""
+    for event in idea.events or ():
+        require(bool(_OFFICIAL_PAGE[Market.AMERICAN].fullmatch(event.source)), "source inattendue")
+        require(idea.high_day <= event.day <= book.searched_on, "dates dans le désordre")
+
+
+def _check_figures(idea: Idea) -> None:
+    """Un argument dont la phrase cite un chiffre doit l'avoir."""
+    known = {argument.doubt: argument.value for argument in idea.arguments}
+    require(not any(known[doubt] is None for doubt in _WITH_FIGURE & known.keys()), "sans chiffre")
+    require(
+        idea.actual_years in GROWTH_SPANS
+        if idea.actual_growth is not None
+        else idea.actual_years is None,
+        "durée inconnue",
+    )
+    if Doubt.DEMANDING_PRICE in known:
+        require(idea.needed_growth is not None, "sans chiffre")
+        require(idea.actual_growth is not None, "sans chiffre")
+    require(Doubt.GUIDED_SLOWDOWN not in known or idea.forecast is not None, "sans chiffre")
+
+
 def _check_tracked(idea: TrackedIdea, book: IdeaBook) -> None:
     require(is_valid_isin(idea.isin), "code de titre impossible")
     require(idea.price > 0 and idea.gain >= -1, "montant impossible")
+    require(idea.least_growth is None or idea.least_growth > -1, "montant impossible")
     require(
         idea.price_day <= idea.measured_on <= book.searched_on
         and idea.price_day <= idea.found_on <= book.searched_on,

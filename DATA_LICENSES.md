@@ -16,6 +16,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | SEC, comptes (`sec_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, métiers et pays (`sec_companies`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, annonces de résultats (`sec_releases`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
+| SEC, autres déclarations des sociétés (`sec_events`) | `verified` | 2026-12-30 | Oui | Oui |
 | info-financiere.gouv.fr (`french_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
 | Banque centrale européenne (`ecb_rates`) | `verified` | 2026-12-27 | Oui | Oui, en disant à l'acheteur que c'est gratuit à la BCE |
 | ESMA, liste des titres (`esma_securities`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
@@ -277,6 +278,28 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   dessus. La SEC dit ce contenu libre de réutilisation, mais son catalogue ne tranche pas pour les
   formulaires 8-K. Par prudence, ces textes restent hors de toute offre payante, et l'application
   affichera des extraits courts plutôt que le texte entier.
+
+## SEC, autres déclarations des sociétés : `sec_events`
+
+- **Statut** : `verified`, relu le 2026-12-30.
+- **Preuve** : [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions) :
+  « *All Government-created content on sec.gov and EDGAR public filing content are free to access and
+  reuse.* »
+- **Données** : la liste des dépôts de chaque société, donnée par le
+  [service officiel de la SEC](https://www.sec.gov/search-filings/edgar-application-programming-interfaces),
+  sans clé. Iris en garde le nom du formulaire (8-K, ou NT 10-Q et NT 10-K pour des comptes en retard),
+  le numéro des rubriques, le jour et l'adresse (`events-us.json.gz`). **Jamais le texte**, ni un nom de
+  personne : aucun de ces documents n'est ouvert, et aucun texte écrit par une société n'est repris.
+- **Quelles sociétés** : seulement celles dont l'action a chuté et dont les ventes montent, une centaine
+  par nuit, une demande chacune.
+- **Nombre de demandes** : la même limite que pour les comptes, dix par seconde au plus pour toute la SEC.
+  Iris se limite à **cinq par seconde**.
+- **Question ouverte** : la même que pour les comptes. Le [catalogue de la SEC](https://www.sec.gov/data.json)
+  ne dit pas encore si les formulaires 8-K suivent une licence ouverte. C'est la phrase citée en preuve,
+  qui vise ces dépôts, qui fonde la publication.
+- **Exactitude** : un numéro de rubrique dit de quoi parle la déclaration, pas si c'est grave. La carte
+  donne le lien vers l'original.
+- **Limite commerciale** : aucune trouvée.
 
 ## Comptes français : `french_accounts`
 

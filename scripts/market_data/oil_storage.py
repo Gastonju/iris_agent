@@ -6,13 +6,13 @@ import math
 from collections.abc import Mapping, Sequence
 from datetime import date
 
-from modules.portfolio.adapters.workbook import Limits, read_workbook
-from modules.portfolio.entities.broker_statement import BrokerFileError
 from modules.portfolio.entities.economy import EconomyBook, Storage
-from modules.portfolio.use_cases.read_cells import Cell
 from scripts.market_data.gas_storage import HOST, checked_storage
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import DAMAGED_ARCHIVE, download
+from shared.table_cells import Cell
+from shared.table_problem import TableFileError
+from shared.workbook import Limits, read_workbook
 
 NOTICE = "Petroleum stocks: U.S. Energy Information Administration."
 
@@ -48,7 +48,7 @@ def read_oil_storage(today: date, report: SourceReport) -> EconomyBook:
     with download(_URL, HOST, _MAX_BYTES, redirects_to_itself=True) as file:
         try:
             rows = read_workbook(file, _LIMITS, _SHEET)
-        except (*DAMAGED_ARCHIVE, BrokerFileError) as error:
+        except (*DAMAGED_ARCHIVE, TableFileError) as error:
             raise ValueError("classeur des réserves de pétrole illisible") from error
     companies, state = (_storage(code, _weeks(rows, code), today) for code in (_COMPANIES, _STATE))
     report.measure(last_day=companies.day.isoformat())

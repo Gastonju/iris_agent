@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 from shared.actions import MAX_SHORT_CHARS, Action
-from shared.clean_text import one_line
+from shared.clean_text import clean_line
 from shared.phone_number import is_international, tidy_phone, with_plain_digits
 
 # ─── Un numéro, cherché dans la copie que donne `_seen` ───────────────────────
@@ -402,7 +402,7 @@ def _typed_sign(sign: str) -> str:
 
 def _tight(email: str) -> str:
     """L'adresse d'un bloc, comme une messagerie l'attend."""
-    return one_line(email, len(email)).replace(" ", "")
+    return clean_line(email, len(email)).replace(" ", "")
 
 
 def _line(phone: str) -> str:

@@ -15,17 +15,16 @@ from pathlib import Path
 
 import pytest
 
-from modules.portfolio.adapters import broker_files
-from modules.portfolio.adapters.broker_files import read_broker_file
 from modules.portfolio.entities.broker_statement import (
-    BrokerFileError,
-    FileProblem,
     FoundLine,
     LineDoubt,
     Statement,
 )
 from modules.portfolio.use_cases.read_broker_lines import read_broker_lines
-from modules.portfolio.use_cases.read_cells import Habits, find_currency, find_habits
+from shared import table_file
+from shared.table_cells import Habits, find_currency, find_habits
+from shared.table_file import read_table_file
+from shared.table_problem import FileProblem, TableFileError
 from tests._pdf_files import sentence, write_pdf
 
 _TODAY = date(2026, 12, 26)
@@ -37,7 +36,7 @@ _LVMH, _VODAFONE, _SAP = "FR0000121014", "GB00BH4HKS39", "DE0007164600"
 def _read(folder: Path, name: str, text: str, encoding: str = "utf-8") -> Statement:
     path = folder / name
     path.write_bytes(text.encode(encoding))
-    return read_broker_lines(read_broker_file(path), _CURRENCIES, _TODAY)
+    return read_broker_lines(read_table_file(path), _CURRENCIES, _TODAY)
 
 
 # ─── Ce qui est détenu ────────────────────────────────────────────────────────
@@ -372,7 +371,7 @@ def test_a_number_that_is_not_one_is_never_kept(tmp_path: Path, value: str) -> N
         f"<row>{code}<c><v>3</v></c><c><v>{value}</v></c></row>"
     )
     path = _workbook(tmp_path / "releve.xlsx", rows)
-    (line,) = read_broker_lines(read_broker_file(path), _CURRENCIES, _TODAY).lines
+    (line,) = read_broker_lines(read_table_file(path), _CURRENCIES, _TODAY).lines
     assert (line.quantity, line.price, line.is_sure) == (3, None, False)
     assert Habits().number("9" * 400) is None
 
@@ -393,7 +392,7 @@ def test_a_pdf_gives_the_codes_and_the_numbers_that_multiply(tmp_path: Path) -> 
         )
     )
     path = write_pdf(tmp_path / "releve.pdf", drawing)
-    lvmh, apple = read_broker_lines(read_broker_file(path), _CURRENCIES, _TODAY).lines
+    lvmh, apple = read_broker_lines(read_table_file(path), _CURRENCIES, _TODAY).lines
     # « 3 612,30 » se lit aussi 3 612,30 : seul 3 x 612,30 = 1 836,90 est écrit plus loin.
     assert (lvmh.quantity, lvmh.price, lvmh.currency) == (3, 612.3, "EUR")
     assert (apple.quantity, apple.price) == (None, None)
@@ -470,7 +469,7 @@ def test_a_sheet_of_closed_positions_is_not_added_to_the_open_ones(tmp_path: Pat
     sold = _cells((*title, "Close Date"), (_APPLE, "5", "150.25", "2026-01-13", "2026-04-13"))
     path = _workbook(tmp_path / "releve.xlsx", held)
     _add_sheet(path, "sheet2", sold)
-    statement = read_broker_lines(read_broker_file(path), _CURRENCIES, _TODAY)
+    statement = read_broker_lines(read_table_file(path), _CURRENCIES, _TODAY)
     assert [(line.quantity, line.price) for line in statement.lines] == [(2, 180.25)]
 
 
@@ -483,8 +482,8 @@ def test_a_spreadsheet_keeps_its_numbers_dates_and_empty_cells(tmp_path: Path) -
         '<c r="D2" s="2"><v>612.3</v></c><c r="E2" s="1"><v>46016.4</v></c></row>'
     )
     path = _workbook(tmp_path / "releve.xlsx", rows, ("ISIN", "Quantité", "Date d&apos;achat"))
-    assert read_broker_file(path)[1] == [_LVMH, "", 3.0, 612.3, date(2025, 12, 25)]
-    (line,) = read_broker_lines(read_broker_file(path), _CURRENCIES, _TODAY).lines
+    assert read_table_file(path)[1] == [_LVMH, "", 3.0, 612.3, date(2025, 12, 25)]
+    (line,) = read_broker_lines(read_table_file(path), _CURRENCIES, _TODAY).lines
     assert (line.quantity, line.price, line.day) == (3, 612.3, date(2025, 12, 25))
 
 
@@ -497,8 +496,8 @@ def test_a_spreadsheet_keeps_its_numbers_dates_and_empty_cells(tmp_path: Path) -
 )
 def test_hidden_xml_definitions_are_refused(tmp_path: Path, head: str) -> None:
     path = _workbook(tmp_path / "piege.xlsx", "", styles=head + _STYLES)
-    with pytest.raises(BrokerFileError) as caught:
-        read_broker_file(path)
+    with pytest.raises(TableFileError) as caught:
+        read_table_file(path)
     assert caught.value.problem is FileProblem.UNREADABLE
 
 
@@ -508,18 +507,18 @@ def test_an_encoding_that_could_hide_definitions_is_refused(tmp_path: Path, enco
     head = '<!DOCTYPE styleSheet [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;">]>'
     styles = f'<?xml version="1.0" encoding="{encoding}"?>{head}{_STYLES}'.encode(encoding)
     path = _workbook(tmp_path / "piege.xlsx", "", styles=styles)
-    with pytest.raises(BrokerFileError) as caught:
-        read_broker_file(path)
+    with pytest.raises(TableFileError) as caught:
+        read_table_file(path)
     assert caught.value.problem is FileProblem.UNREADABLE
 
 
 def test_a_sheet_that_would_fill_the_memory_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(broker_files, "_LARGEST_WORKBOOK", 1_000)
+    monkeypatch.setattr(table_file, "_LARGEST_BOOK", 1_000)
     path = _workbook(tmp_path / "bombe.xlsx", "<row/>" * 1_000)
-    with pytest.raises(BrokerFileError) as caught:
-        read_broker_file(path)
+    with pytest.raises(TableFileError) as caught:
+        read_table_file(path)
     assert caught.value.problem is FileProblem.TOO_BIG
 
 
@@ -539,18 +538,30 @@ def test_a_small_file_that_unfolds_into_millions_of_cells_is_refused(
     problem: FileProblem,
 ) -> None:
     path = _workbook(tmp_path / "piege.xlsx", rows)
-    assert read_broker_file(path)
-    monkeypatch.setattr(broker_files, limit, 10)
-    with pytest.raises(BrokerFileError) as caught:
-        read_broker_file(path)
+    assert read_table_file(path)
+    monkeypatch.setattr(table_file, limit, 10)
+    with pytest.raises(TableFileError) as caught:
+        read_table_file(path)
     assert caught.value.problem is problem
+
+
+def test_parts_that_never_close_are_counted_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chacune reste en mémoire : attendre la fin du fichier la remplirait."""
+    monkeypatch.setattr(table_file, "_MOST_PARTS_OF_A_ROW", 10)
+    with pytest.raises(TableFileError) as caught:
+        read_table_file(_workbook(tmp_path / "piege.xlsx", "<row>" + "<c>" * 20))
+    assert caught.value.problem is FileProblem.UNREADABLE
+    # Refusé avant la fin, et non parce que la fin manque.
+    assert type(caught.value.__cause__) is ValueError
 
 
 def test_a_size_that_lies_does_not_fill_the_memory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """La taille annoncée vient du fichier : seul compte ce qui se déplie vraiment."""
-    monkeypatch.setattr(broker_files, "_LARGEST_WORKBOOK", 1_000)
+    monkeypatch.setattr(table_file, "_LARGEST_BOOK", 1_000)
     path = _workbook(tmp_path / "bombe.xlsx", "<row/>" * 2_000_000)
     content = bytearray(path.read_bytes())
     # La feuille est la dernière du sommaire. Elle fait 12 Mo, et en annonce 100 octets.
@@ -558,8 +569,8 @@ def test_a_size_that_lies_does_not_fill_the_memory(
     path.write_bytes(content)
     tracemalloc.start()
     try:
-        with pytest.raises(BrokerFileError) as caught:
-            read_broker_file(path)
+        with pytest.raises(TableFileError) as caught:
+            read_table_file(path)
         assert tracemalloc.get_traced_memory()[1] < 1_000_000
     finally:
         tracemalloc.stop()
@@ -570,12 +581,12 @@ def test_sheets_that_are_too_big_together_are_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Chacune passerait. Un fichier de 20 Mo peut en contenir des centaines, de 50 Mo chacune."""
-    monkeypatch.setattr(broker_files, "_LARGEST_WORKBOOK", 3_000)
+    monkeypatch.setattr(table_file, "_LARGEST_BOOK", 3_000)
     path = _workbook(tmp_path / "piege.xlsx", "<row/>" * 250)
-    assert len(read_broker_file(path)) == 250
+    assert len(read_table_file(path)) == 250
     _add_sheet(path, "sheet2", "<row/>" * 250)
-    with pytest.raises(BrokerFileError) as caught:
-        read_broker_file(path)
+    with pytest.raises(TableFileError) as caught:
+        read_table_file(path)
     assert caught.value.problem is FileProblem.TOO_BIG
 
 
@@ -584,7 +595,7 @@ def test_a_sheet_listed_twice_is_read_once(tmp_path: Path) -> None:
     path = _workbook(tmp_path / "piege.xlsx", "<row><c><v>1</v></c></row>")
     with pytest.warns(UserWarning, match="Duplicate name"):
         _add_sheet(path, "sheet1", "<row><c><v>2</v></c></row>")
-    assert read_broker_file(path) == [[2.0]]
+    assert read_table_file(path) == [[2.0]]
 
 
 @pytest.mark.parametrize(("cells", "is_read"), [(50, True), (51, False)])
@@ -592,14 +603,14 @@ def test_a_text_counts_for_each_cell_that_shows_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cells: int, is_read: bool
 ) -> None:
     """Écrit une seule fois dans le fichier, il est étudié autant de fois qu'il est montré."""
-    monkeypatch.setattr(broker_files, "_LARGEST_WORKBOOK", 5_000)
+    monkeypatch.setattr(table_file, "_LARGEST_BOOK", 5_000)
     row = '<c t="s"><v>0</v></c>' * cells
     path = _workbook(tmp_path / "releve.xlsx", f"<row>{row}</row>", ("a" * 100,))
     if is_read:
-        assert read_broker_file(path) == [["a" * 100] * cells]
+        assert read_table_file(path) == [["a" * 100] * cells]
         return
-    with pytest.raises(BrokerFileError) as caught:
-        read_broker_file(path)
+    with pytest.raises(TableFileError) as caught:
+        read_table_file(path)
     assert caught.value.problem is FileProblem.TOO_BIG
 
 
@@ -610,14 +621,14 @@ def test_only_the_start_of_a_number_format_is_read(
     """Un vrai format tient en quelques mots. Un seul de 49 Mo figeait la fenêtre dix secondes."""
     styles = _STYLES.replace("dd/mm/yyyy", "0" * start + "dd/mm/yyyy")
     path = _workbook(tmp_path / "a.xlsx", '<row><c s="1"><v>46016</v></c></row>', styles=styles)
-    assert read_broker_file(path) == [[expected]]
+    assert read_table_file(path) == [[expected]]
 
 
 def test_a_number_format_made_to_take_hours_is_read_at_once(tmp_path: Path) -> None:
     styles = _STYLES.replace("[Red]0.00", "[" * 100_000)
     path = _workbook(tmp_path / "piege.xlsx", "<row/>", styles=styles)
     start = time.perf_counter()
-    assert read_broker_file(path) == [[]]
+    assert read_table_file(path) == [[]]
     assert time.perf_counter() - start < 3
 
 
@@ -649,31 +660,31 @@ def test_numbers_far_from_the_code_do_not_hide_its_price() -> None:
 def test_a_text_that_does_not_exist_is_an_empty_cell(tmp_path: Path, number: str) -> None:
     rows = f'<row><c t="s"><v>0</v></c><c t="s"><v>{number}</v></c></row>'
     path = _workbook(tmp_path / "releve.xlsx", rows, ("ISIN",))
-    assert read_broker_file(path) == [["ISIN", ""]]
+    assert read_table_file(path) == [["ISIN", ""]]
 
 
 def test_a_cell_placed_absurdly_far_does_not_create_all_the_others(tmp_path: Path) -> None:
     rows = '<row><c r="A1"><v>1</v></c><c r="ZZZ1"><v>2</v></c></row>' * 3
-    assert read_broker_file(_workbook(tmp_path / "loin.xlsx", rows)) == [[1.0]] * 3
+    assert read_table_file(_workbook(tmp_path / "loin.xlsx", rows)) == [[1.0]] * 3
 
 
 def test_a_file_too_long_to_be_read_in_full_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Ses dernières lignes contiennent peut-être une vente : les oublier fausserait tout."""
-    monkeypatch.setattr(broker_files, "_MOST_ROWS", 5)
-    monkeypatch.setattr(broker_files, "_MOST_PAGES", 0)
+    monkeypatch.setattr(table_file, "_MOST_ROWS", 5)
+    monkeypatch.setattr(table_file, "_MOST_PAGES", 0)
     row = '<row><c r="A1"><v>1</v></c></row>'
-    assert len(read_broker_file(_workbook(tmp_path / "juste.xlsx", row * 5))) == 5
+    assert len(read_table_file(_workbook(tmp_path / "juste.xlsx", row * 5))) == 5
     (tmp_path / "juste.csv").write_text("a;b\n" * 5)
-    assert len(read_broker_file(tmp_path / "juste.csv")) == 5
+    assert len(read_table_file(tmp_path / "juste.csv")) == 5
     (tmp_path / "long.csv").write_text("a;b\n" * 6)
     page = write_pdf(
         tmp_path / "long.pdf", sentence("Releve de portefeuille au 24/12/2026, page de trop", 700)
     )
     for path in (_workbook(tmp_path / "long.xlsx", row * 6), tmp_path / "long.csv", page):
-        with pytest.raises(BrokerFileError) as caught:
-            read_broker_file(path)
+        with pytest.raises(TableFileError) as caught:
+            read_table_file(path)
         assert caught.value.problem is FileProblem.TOO_LONG
 
 
@@ -684,29 +695,72 @@ def test_a_file_too_long_to_be_read_in_full_is_refused(
     ("name", "content", "expected"),
     [
         ("releve.xls", b"\xd0\xcf\x11\xe0", FileProblem.UNSUPPORTED),
+        # Un classeur récent protégé par un mot de passe est rangé dans un ancien.
+        ("releve.xlsx", b"\xd0\xcf\x11\xe0", FileProblem.PROTECTED),
         ("programme.exe", b"MZ", FileProblem.UNSUPPORTED),
         ("releve.xlsx", b"pas un classeur", FileProblem.UNREADABLE),
         ("releve.pdf", b"pas un pdf", FileProblem.UNREADABLE),
+        # Une page web, sous le nom d'un vieux classeur : un tableur la réenregistre.
+        ("page.xls", b"\r\n <html><td>24/12/2026</td></html>", FileProblem.UNSUPPORTED),
+        ("page.xls", "\ufeff<?xml version='1.0'?>".encode(), FileProblem.UNSUPPORTED),
+        ("page.xls", "\ufeff<table>".encode("utf-16-le"), FileProblem.UNSUPPORTED),
     ],
 )
 def test_other_files_say_why(
     tmp_path: Path, name: str, content: bytes, expected: FileProblem
 ) -> None:
     (tmp_path / name).write_bytes(content)
-    with pytest.raises(BrokerFileError) as caught:
-        read_broker_file(tmp_path / name)
+    with pytest.raises(TableFileError) as caught:
+        read_table_file(tmp_path / name)
     assert caught.value.problem is expected
     # Ni le nom ni le contenu du fichier ne doivent finir dans un journal.
     assert str(caught.value) == expected.value
 
 
+def test_the_name_of_an_old_workbook_hides_other_files(tmp_path: Path) -> None:
+    """Des banques nomment « .xls » un simple texte, ou un classeur récent."""
+    (tmp_path / "texte.xls").write_text("Date\tMontant\n24/12/2026\t-4,10\n")
+    assert read_table_file(tmp_path / "texte.xls")[1] == ["24/12/2026", "-4,10"]
+    path = _workbook(tmp_path / "recent.xls", '<row><c r="A1"><v>1</v></c></row>')
+    assert read_table_file(path) == [[1.0]]
+
+
+@pytest.mark.parametrize(
+    ("usual", "encoding", "text"),
+    [
+        ("cp1250", "cp1250", "Částka;Příjemce"),
+        ("cp1251", "cp1251", "Сумма;Описание"),
+        ("cp1252", "cp1252", "Libellé;Débit"),
+        # Un Mac ou Linux ne dit rien du pays.
+        ("utf-8", "cp1252", "Libellé;Débit"),
+        ("US-ASCII", "cp1252", "Libellé;Débit"),
+        ("ANSI_X3.4-1968", "cp1252", "Libellé;Débit"),
+    ],
+)
+def test_the_accents_of_a_bank_are_those_of_the_country(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, usual: str, encoding: str, text: str
+) -> None:
+    monkeypatch.setattr(table_file.locale, "getencoding", lambda: usual)
+    (tmp_path / "releve.csv").write_bytes(f"{text}\n1;2\n".encode(encoding))
+    assert read_table_file(tmp_path / "releve.csv", _TODAY)[0] == text.split(";")
+
+
+@pytest.mark.parametrize("usual", ["cp1250", "cp1253", "cp932"])
+def test_a_broker_is_often_from_another_country(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, usual: str
+) -> None:
+    monkeypatch.setattr(table_file.locale, "getencoding", lambda: usual)
+    (tmp_path / "releve.csv").write_bytes("Libellé;Quantité\n1;2\n".encode("cp1252"))
+    assert read_table_file(tmp_path / "releve.csv")[0] == ["Libellé", "Quantité"]
+
+
 def test_a_missing_or_huge_file_says_why(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(BrokerFileError) as missing:
-        read_broker_file(tmp_path / "absent.csv")
-    monkeypatch.setattr(broker_files, "_LARGEST_FILE", 10)
+    with pytest.raises(TableFileError) as missing:
+        read_table_file(tmp_path / "absent.csv")
+    monkeypatch.setattr(table_file, "_LARGEST_FILE", 10)
     (tmp_path / "gros.csv").write_text("a;b;c;d;e;f")
-    with pytest.raises(BrokerFileError) as huge:
-        read_broker_file(tmp_path / "gros.csv")
+    with pytest.raises(TableFileError) as huge:
+        read_table_file(tmp_path / "gros.csv")
     assert (missing.value.problem, huge.value.problem) == (
         FileProblem.UNREADABLE,
         FileProblem.TOO_BIG,

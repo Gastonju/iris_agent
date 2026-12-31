@@ -56,7 +56,7 @@ from shared.actions import (
 from shared.agenda import Saved
 from shared.app_settings import SettingsStore
 from shared.ask_ai import PROBLEM_MESSAGES, AiError, AiProblem
-from shared.clean_text import one_line, several_lines
+from shared.clean_text import clean_line, several_lines
 from shared.i18n import tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -562,7 +562,7 @@ class AutonomousActions(QObject):
 
     def set_booking_name(self, name: str) -> bool:
         """Change ce nom. Rend faux s'il n'a pas pu être gardé."""
-        is_kept = self._notebook.set_booking_name(one_line(name, MAX_SHORT_CHARS))
+        is_kept = self._notebook.set_booking_name(clean_line(name, MAX_SHORT_CHARS))
         self.changed.emit()
         return is_kept
 
@@ -573,11 +573,11 @@ class AutonomousActions(QObject):
 
     def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
         """Ajoute un contact, ou remplace celui du même nom (voir `ActionsControls`)."""
-        name = one_line(contact.name, MAX_SHORT_CHARS)
+        name = clean_line(contact.name, MAX_SHORT_CHARS)
         if not name:
             return False
         # Jamais coupée : une adresse plus courte serait celle de quelqu'un d'autre.
-        email = one_line(contact.email, len(contact.email))
+        email = clean_line(contact.email, len(contact.email))
         tidy = Contact(name, tidy_phone(contact.phone, self._country), email)
         is_kept = self._notebook.keep_contact(tidy, old_name)
         self.changed.emit()

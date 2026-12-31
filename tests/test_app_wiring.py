@@ -12,6 +12,7 @@ import os
 import sqlite3
 from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -40,6 +41,8 @@ from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
 from modules.autonomous_actions.autonomous_actions import AutonomousActions
 from modules.autonomous_actions.voice_request import VoiceRequest
 from modules.email_coach.email_coach import EmailCoach
+from modules.finance_tracker.adapters.ledger_file import LedgerFile
+from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
@@ -64,19 +67,21 @@ from shared.launcher import home_window, onboarding_wizard
 from shared.launcher.actions_ask_page import ACTIONS_AI_TITLE
 from shared.launcher.actions_screen import ActionsScreen
 from shared.launcher.article_reader_screen import READING_AI_TITLE
+from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
     FOCUS_MODE_POMODORO,
     MARKET_DATA_TITLE,
     SCREEN_ARTICLE_READER_DETAIL,
     SCREEN_CONSENTS,
+    SCREEN_FINANCE_DETAIL,
     SCREEN_FOCUS_GUARD_DETAIL,
     SCREEN_MODULES,
     SCREEN_TUTOR_DETAIL,
     SCREEN_WRITING_COACH_DETAIL,
     HomeWindow,
 )
-from shared.launcher.module_catalog import TUTOR_KEY, WRITING_COACH_KEY
+from shared.launcher.module_catalog import FINANCE_TRACKER_KEY, TUTOR_KEY, WRITING_COACH_KEY
 from shared.launcher.onboarding_wizard import OnboardingWizard
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
@@ -87,6 +92,7 @@ from shared.text_selection.selection import DragGesture, Selection, SelectionRea
 from shared.voice.ear import Ear
 from shared.web_file import WebFile
 from tests._actions import FakeDesktop, let_ai_finish
+from tests._holdings import FakeVault
 from tests._ideas import book, edition
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
 from tests._portfolio import shown_button, shown_text
@@ -95,6 +101,7 @@ from tests._writing_coach_scene import wait_for
 from tests.test_article_reader import FakeGroq, ManualExecutor
 
 _Launch = Callable[..., tuple[IrisSimulation, HomeWindow]]
+_TAX = Decimal("812.50")
 _Replay = Callable[[HomeWindow], OnboardingWizard]
 
 
@@ -145,12 +152,15 @@ def launch(
     started: list[tuple[IrisSimulation, QLocalServer]] = []
     coaches: list[WritingCoach | Tutor] = []
     readers: list[ArticleReader] = []
+    # Le même coffre à chaque lancement, comme sur un vrai PC.
+    vault = FakeVault()
     portfolios: list[Portfolio] = []
     actions: list[AutonomousActions] = []
     build_actions = main.build_actions
     memory = SqliteConsentRepository(tmp_path / "iris_memory.db")
     monkeypatch.setattr(main, "SqliteConsentRepository", lambda: memory)
     monkeypatch.setattr(main, "app_data_dir", lambda: tmp_path)
+    finances: list[FinanceTracker] = []
     monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
     monkeypatch.setattr(main, "PlannerDb", lambda: PlannerDb(tmp_path / "planner.db"))
     monkeypatch.setattr(main, "restore_appearance", lambda settings: None)
@@ -220,6 +230,11 @@ def launch(
         actions.append(build_actions(settings, diary, ear))
         return actions[-1]
 
+    def _build_finance(settings: SettingsStore) -> FinanceTracker:
+        file = LedgerFile(tmp_path / "finance", vault)
+        finances.append(FinanceTracker(settings, file, lambda work: work(), lambda: TODAY))
+        return finances[-1]
+
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:
         if fast:
             enable_fast_mode(monkeypatch, 20)
@@ -231,6 +246,7 @@ def launch(
         monkeypatch.setattr(main, "build_tutor", _build_tutor)
         monkeypatch.setattr(main, "Portfolio", _build_portfolio)
         monkeypatch.setattr(main, "build_actions", _build_actions)
+        monkeypatch.setattr(main, "FinanceTracker", _build_finance)
         args = argparse.Namespace(fast=fast, fast_seconds=20)
         window, _tray, server = main._start_app(qt_app, args)
         started.append((iris, server))
@@ -242,7 +258,7 @@ def launch(
         qt_app.aboutToQuit.disconnect(iris.guard.stop)
         iris.guard.stop()
         server.close()
-    for module in (*coaches, *readers, *portfolios, *actions):
+    for module in (*coaches, *readers, *portfolios, *actions, *finances):
         qt_app.aboutToQuit.disconnect(module.stop)
         module.stop()
 
@@ -962,6 +978,34 @@ def test_closing_iris_closes_the_microphone(
     launch()
     qt_app.aboutToQuit.emit()
     assert closed == [True]
+
+
+def test_a_tax_to_pay_is_announced_on_the_home_page_without_its_amount(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    """Entré dans le module, rappelé sur l'Accueil, encore là après un redémarrage."""
+    _iris, window = launch()
+    finance = window._finance
+    assert isinstance(finance, FinanceTracker) and finance.status is ModuleStatus.RUNNING
+    assert finance.save_due("Taxe foncière", TODAY + timedelta(days=2), "yearly", _TAX, "EUR")
+
+    def said(shown: HomeWindow) -> str:
+        return "\n".join(label.text() for label in shown.findChildren(QLabel))
+
+    wait_for(qt_app, lambda: "Taxe foncière" in said(window))
+    assert "812" not in said(window)
+    window._navigate(SCREEN_FINANCE_DETAIL)
+    assert window.findChildren(FinanceScreen)
+
+    _restarted, new_window = launch()
+    assert new_window._finance is not finance
+    assert "Taxe foncière" in said(new_window)
+
+    # Éteint, il ne rappelle plus rien, et ne garde rien en mémoire.
+    new_window._on_tile_toggled(FINANCE_TRACKER_KEY, False)
+    wait_for(qt_app, lambda: "Taxe foncière" not in said(new_window))
+    assert new_window._finance is not None
+    assert new_window._finance.status is ModuleStatus.PAUSED
 
 
 def _consent_toggle(window: HomeWindow, title: str) -> ToggleSwitch:

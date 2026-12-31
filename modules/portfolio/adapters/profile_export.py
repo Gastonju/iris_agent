@@ -15,7 +15,6 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any, TypeVar
 
-from modules.portfolio.adapters.typed_json import plain
 from modules.portfolio.entities.anomaly import AnomalyCheck
 from modules.portfolio.entities.big_holder import HolderBook
 from modules.portfolio.entities.comparison import (
@@ -39,6 +38,7 @@ from modules.portfolio.entities.wording import (
     REJECTIONS,
 )
 from modules.portfolio.use_cases.expect_growth import GROWTH_YEARS, LATER_GROWTH
+from shared.typed_json import plain
 
 # À augmenter si une clé change de nom ou de sens. En ajouter une ne casse aucun lecteur.
 FORMAT_VERSION = 1

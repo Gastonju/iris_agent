@@ -157,7 +157,7 @@ class _MomentField(QWidget):
         layout.addWidget(self._day)
         layout.addWidget(self._time)
         layout.addStretch(1)
-        self._day.calendar.clicked.connect(lambda _day: self.changed.emit())
+        self._day.calendar.selectionChanged.connect(self.changed)
         self._time.timeChanged.connect(lambda _time: self.changed.emit())
 
     @property

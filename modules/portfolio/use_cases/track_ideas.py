@@ -156,6 +156,7 @@ def _start(
         price=idea.price,
         measured_on=idea.price_day,
         fund_gain=fund.value if fund else None,
+        least_growth=idea.least_growth,
     )
 
 

@@ -18,7 +18,7 @@ from modules.planner.use_cases.sync_agenda import (
     UnavailableError,
 )
 from shared.agenda import MAX_TITLE_CHARS, Event, EventKey
-from shared.clean_text import one_line
+from shared.clean_text import clean_line
 from tests._fake_agendas import FakeServer
 
 G, M = "/calendar/v3", "/v1.0/me"
@@ -391,7 +391,7 @@ def test_an_event_comes_back_from_outlook_as_it_was_sent(
     ],
 )
 def test_a_title_cleaned_twice_stays_the_same(typed: str, clean: str) -> None:
-    assert one_line(typed, MAX_TITLE_CHARS) == one_line(clean, MAX_TITLE_CHARS) == clean
+    assert clean_line(typed, MAX_TITLE_CHARS) == clean_line(clean, MAX_TITLE_CHARS) == clean
 
 
 def test_google_creates_a_calendar_it_can_recognise(

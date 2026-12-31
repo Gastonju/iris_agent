@@ -27,7 +27,7 @@ import json
 import logging
 import os
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -36,6 +36,7 @@ from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.idea import Candidate
+from modules.portfolio.entities.official_filing import OfficialFiling
 from modules.portfolio.entities.trend import Caveat
 from modules.portfolio.entities.young_company import PrivateCompany
 from modules.portfolio.use_cases.find_splits import (
@@ -46,6 +47,7 @@ from modules.portfolio.use_cases.find_splits import (
 from scripts.market_data import (
     american_accounts,
     american_companies,
+    american_events,
     american_prices,
     american_results,
     big_holders,
@@ -233,8 +235,7 @@ def main() -> int:
     night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
     _update_america(night)
     rates = _read_rates(night)
-    _update_ideas(night, rates)
-    _update_news(night, _update_trends(night, rates))
+    measured = _update_trends(night, rates)
     _update_economy(night)
     night.attempt(sources.ESMA_SECURITIES, lambda report: _update_securities(night, report))
     night.attempt(
@@ -243,6 +244,9 @@ def main() -> int:
     )
     # Les actions étrangères se trouvent dans la liste des titres, et leur cours dans l'historique.
     _update_company_files(night, rates)
+    # Le prix d'une idée est celui de sa fiche, et la presse suit les idées du jour.
+    _update_ideas(night, rates)
+    _update_news(night, measured)
     night.attempt(sources.SEC_INSIDERS, lambda report: _update_insiders(night, report))
     night.attempt(sources.SEC_HOLDERS, lambda report: _update_holders(night, report))
     night.attempt(sources.SEC_FUNDS, lambda report: _update_fund_contents(night, report))
@@ -402,9 +406,11 @@ def _update_company_files(night: _Night, rates: _Rates) -> None:
 def _update_ideas(night: _Night, rates: _Rates) -> None:
     """Cherche les idées du jour. Sans toutes ses sources, le tri d'hier reste en ligne."""
     if absent := night.absent(sources.IDEA_INPUTS):
-        for source in (sources.SPARCERO_ACCOUNTS, sources.IDEAS):
+        for source in (sources.SPARCERO_ACCOUNTS, sources.SEC_EVENTS, sources.IDEAS):
             night.reports[source.name].skip(f"sources absentes : {absent}")
         return
+    # Présente : sans elle, aucune des sources de la SEC n'aurait répondu.
+    contact = os.environ.get("SEC_CONTACT", "").strip()
     abroad: list[Candidate] = []
     if rates:
         night.attempt(
@@ -421,10 +427,28 @@ def _update_ideas(night: _Night, rates: _Rates) -> None:
         )
     else:
         night.reports[sources.SPARCERO_ACCOUNTS.name].skip(_NO_RATES)
+
+    def read_events(companies: Collection[str]) -> dict[str, tuple[OfficialFiling, ...]]:
+        found: dict[str, tuple[OfficialFiling, ...]] = {}
+        night.attempt(
+            sources.SEC_EVENTS,
+            lambda report: found.update(
+                american_events.update_events(
+                    contact, night.directory, night.today, companies, report
+                )
+            ),
+        )
+        return found
+
     night.attempt(
         sources.IDEAS,
-        lambda report: ideas.prepare_ideas(night.directory, night.today, report, abroad, rates),
+        lambda report: ideas.prepare_ideas(
+            night.directory, night.today, report, abroad, rates, read_events
+        ),
     )
+    events = night.reports[sources.SEC_EVENTS.name]
+    if not (events.coverage or events.problems):
+        events.skip("pas demandées : la recherche des idées s'est arrêtée avant")
 
 
 def _update_trends(night: _Night, rates: _Rates) -> trends.MeasuredTrends | None:

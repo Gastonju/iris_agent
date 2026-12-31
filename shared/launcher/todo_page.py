@@ -451,12 +451,16 @@ class DateButton(QPushButton):
             f"QPushButton:hover {{ border-color: {theme.teal}; }}"
         )
         self.calendar = _calendar(theme, self._locale)
-        self.calendar.clicked.connect(self._pick)
+        # Au clavier, chaque flèche change déjà la date : le bouton la montre aussitôt.
+        self.calendar.selectionChanged.connect(lambda: self._show(self.calendar.selectedDate()))
+        # Un clic, ou Entrée.
+        for picked in (self.calendar.clicked, self.calendar.activated):
+            picked.connect(self._pick)
         self._popup = QMenu(self)
         content = QWidgetAction(self._popup)
         content.setDefaultWidget(self.calendar)
         self._popup.addAction(content)
-        self.clicked.connect(lambda: self._popup.popup(self.mapToGlobal(self.rect().bottomLeft())))
+        self.clicked.connect(self._open)
 
     @property
     def date(self) -> date:
@@ -467,6 +471,11 @@ class DateButton(QPushButton):
     @date.setter
     def date(self, shown: date) -> None:
         self._show(QDate(shown.year, shown.month, shown.day))
+
+    def _open(self) -> None:
+        self._popup.popup(self.mapToGlobal(self.rect().bottomLeft()))
+        # Sans cela, la première flèche entre dans le calendrier sans changer de jour.
+        self.calendar.setFocus()
 
     def _pick(self, day: QDate) -> None:
         self._show(day)

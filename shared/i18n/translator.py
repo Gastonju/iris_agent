@@ -19,6 +19,7 @@ from datetime import date
 from PySide6.QtCore import QDate, QLocale, QObject, Signal
 
 from shared.i18n.company_texts import COMPANY_TEXTS
+from shared.i18n.finance_texts import FINANCE_TEXTS
 
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("fr", "en")
 DEFAULT_LANGUAGE = "fr"
@@ -72,7 +73,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un brief complet avant chaque réunion.": "A full briefing before every meeting.",
     "Un précepteur IA sur n'importe quel sujet.": "An AI tutor on any subject.",
     "Prend des notes intelligentes pendant tes appels.": "Takes smart notes during your calls.",
-    "Suit tes dépenses et tient ton budget.": "Tracks your spending and keeps your budget.",
+    "Montre où part ton argent et tient ton budget.": (
+        "Shows where your money goes and tracks your budget."
+    ),
     "Te trouve des sociétés à étudier, sources comprises.": (
         "Finds companies for you to look into, sources included."
     ),
@@ -133,7 +136,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "162 € sur 250 €": "€162 of €250",
     "38 € sur 90 €": "€38 of €90",
     "118 € sur 100 €": "€118 of €100",
-    "Sorties : tu as dépassé ton budget de 18 €.": "Going out: you're €18 over budget.",
+    "Sorties : 18 € de plus que ton budget.": "Going out: €18 over your budget.",
     "Réserve une table vendredi.": "Book a table on Friday.",
     "À quelle heure, et pour combien ?": "What time, and for how many?",
     "20 h, on est deux.": "8pm, we're two.",
@@ -262,8 +265,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "the press is talking about, interest rates and inflation in official figures, and young "
         "companies to watch. Iris is not a financial adviser."
     ),
-    "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
-        "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
+    "Donne-lui le relevé de n'importe quelle banque, en CSV, Excel ou PDF. Il vérifie le solde au "
+    "centime quand le relevé le donne, classe tes dépenses, tient ton budget, repère tes "
+    "abonnements et te rappelle les échéances, comme les impôts. Quand tu importes un relevé, rien "
+    "n'est envoyé : tout reste sur ton PC, dans un fichier que seul Iris peut lire.": (
+        "Give it the statement of any bank, as CSV, Excel or PDF. It checks the balance to the "
+        "cent when the statement gives it, sorts your spending, tracks your budget, spots your "
+        "subscriptions and reminds you of due dates, like taxes. When you import a statement, "
+        "nothing is sent: everything stays on your PC, in a file only Iris can read."
     ),
     (
         "Écris ou dis « réserve une table vendredi et préviens Thomas ». Iris demande ce qui "
@@ -444,8 +453,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Transcrire tes appels en direct.": "Transcribe your calls live.",
     "Calendrier": "Calendar",
     "Préparer les réunions à venir.": "Prepare upcoming meetings.",
-    "Comptes bancaires": "Bank accounts",
-    "Importer tes transactions.": "Import your transactions.",
     "Tes données": "Your data",
     "Mémoire locale d'Iris": "Iris local memory",
     "Tes réglages, tes accords et ce que retiennent les modules, dans un seul dossier.": (
@@ -868,7 +875,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "C'est envoyé.": "It has been sent.",
     # Autonomous Actions : historique et réglages
     "Ce qui est fait": "What's been done",
-    "Tout effacer": "Clear all",
+    "Tout effacer": "Erase everything",
     "Tes réservations, messages, évènements et tâches terminés seront ici.": (
         "Your finished bookings, messages, events and tasks will be here."
     ),
@@ -1988,10 +1995,69 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Mieux que le fonds": "Better than the fund",
     "Moins bien": "Worse",
-    "Hausse des ventes sur un an": "Sales growth over a year",
-    "Baisse de l'action": "Fall in the share price",
-    "Au plus haut": "At its high",
-    "du {high_day} au {day}": "from {high_day} to {day}",
+    "Est-ce que ça vend ?": "Is it selling?",
+    "de ventes sur un an": "in sales over a year",
+    "Sa prévision": "Its forecast",
+    "Est-ce que ça rapporte ?": "Is it making money?",
+    "Marge nette : {share}": "Net margin: {share}",
+    "Marge nette : inconnue": "Net margin: unknown",
+    "Argent libre : {amount} par an": "Free cash: {amount} a year",
+    "Argent libre : {amount} par an, au {day}": "Free cash: {amount} a year, to {day}",
+    "Argent libre : inconnu": "Free cash: unknown",
+    "Combien ça coûte ?": "What does it cost?",
+    "de croissance supposée pendant dix ans": "growth assumed for ten years",
+    "Supposé par son prix": "Assumed by its price",
+    "Réalisé {period}": "Achieved {period}",
+    "Argent libre : {share} du prix": "Free cash: {share} of the price",
+    "Argent libre face au prix : inconnu": "Free cash against the price: unknown",
+    "Iris n'a pas de quoi faire ce calcul avec certitude.": (
+        "Iris does not have what it takes to work this out with certainty."
+    ),
+    (
+        "Son prix suppose que ce qu'elle gagne va baisser : l'année écoulée est peut-être "
+        "exceptionnelle."
+    ): "Its price assumes that what it earns will fall: the past year may be exceptional.",
+    "Calculé sur ses bénéfices, faute d'argent libre connu.": (
+        "Worked out from its earnings, as its free cash is unknown."
+    ),
+    "D'après ses comptes au {day}, les derniers d'une année entière.": (
+        "From its accounts to {day}, the latest ones that cover a whole year."
+    ),
+    "Argent libre : {share} du prix. Prêter dix ans à l'État américain rapporte {rate}.": (
+        "Free cash: {share} of the price. Lending to the US government for ten years pays {rate}."
+    ),
+    "Qu'a fait l'action ?": "What has the share done?",
+    "Toutes les sociétés": "All companies",
+    "Ses voisines": "Its neighbours",
+    (
+        "Des ventes sous {amount} ({growth}) au prochain trimestre, le bas de sa propre prévision."
+    ): "Sales below {amount} ({growth}) next quarter, the bottom of its own forecast.",
+    (
+        "« Combien ça coûte » : pour que l'action rapporte 9 % par an à ce prix, l'argent libre de "
+        "la société, ou à défaut ses bénéfices, devrait grandir d'autant chaque année, dix ans de "
+        "suite. Sous zéro, elle rapporterait autant même si cet argent baissait. C'est un calcul, "
+        "pas une prévision : sa fiche le détaille, et dit si l'année est inhabituelle. La marge "
+        "opérationnelle est ce qui reste des ventes avant les intérêts et l'impôt ; l'argent "
+        "libre, ce que laisse l'activité une fois ses équipements payés. « Toutes les sociétés » : "
+        "l'action du milieu, parmi toutes celles qu'Iris a lues. « Ses voisines » : l'action du "
+        "milieu, parmi les quinze qui bougeaient le plus comme la sienne avant sa chute. Ces "
+        "quinze changent un peu selon la façon de les chercher, d'où deux chiffres. Des autres "
+        "déclarations officielles d'une société américaine, Iris lit au mieux le titre : fin d'un "
+        "contrat, restructuration, perte de valeur, changement d'auditeur. Un contrat remplacé par "
+        "un autre dans la même déclaration n'est pas compté."
+    ): (
+        "“What does it cost”: for the share to return 9% a year at this price, the company's free "
+        "cash, or failing that its earnings, would have to grow by that much every year, ten years "
+        "in a row. Below zero, it would return as much even if that cash fell. It is a "
+        "calculation, not a forecast: its sheet gives the details, and says if the year is "
+        "unusual. The operating margin is what is left of sales before interest and tax; free cash "
+        "is what the business leaves once its equipment is paid for. “All companies”: the share in "
+        "the middle of all those Iris has read. “Its neighbours”: the share in the middle of the "
+        "fifteen that moved most like it before its fall. These fifteen change a little with the "
+        "way they are looked for, hence two figures. Of an American company's other official "
+        "filings, Iris reads the title at best: end of a contract, restructuring, loss in value, "
+        "change of auditor. A contract replaced by another one in the same filing is not counted."
+    ),
     "{amount} au trimestre fini le {day}": "{amount} in the quarter ended {day}",
     "{amount} au semestre fini le {day}": "{amount} in the half-year ended {day}",
     "Trimestre d'avant": "Quarter before",
@@ -1999,10 +2065,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Semestre d'avant": "Half-year before",
     "Dernier semestre": "Latest half-year",
     "L'action sur un an : {change}": "Share price over a year: {change}",
-    "avant intérêts et impôt": "before interest and tax",
-    "avant intérêts et impôt, gains exceptionnels compris": (
-        "before interest and tax, one-off gains included"
-    ),
+    "de marge opérationnelle": "operating margin",
+    "Gains exceptionnels compris.": "One-off gains included.",
+    "De {high} à {price}, le {day}": "From {high} to {price}, on {day}",
     "Commandes à livrer : {growth} sur un an.": "Orders still to deliver: {growth} in a year.",
     "Sa direction dit avoir relevé ses prévisions.": "Its management says it raised its forecasts.",
     "Environ {amount} échangés par jour en Europe : moins il y en a, moins ce cours est sûr.": (
@@ -2101,6 +2166,70 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "des comptes qu'Iris ne lit pas avec certitude": "accounts Iris cannot read with certainty",
     "aucune annonce de résultats retrouvée": "no earnings announcement found",
     "une annonce plus récente que les comptes": "an announcement more recent than the accounts",
+    "une faillite déclarée": "a declared bankruptcy",
+    "un avis de radiation possible, ou de changement de bourse": (
+        "a notice of possible delisting, or of a change of stock exchange"
+    ),
+    "des comptes passés auxquels elles disent de ne plus se fier": (
+        "past accounts they say should no longer be relied on"
+    ),
+    "des comptes en retard": "late accounts",
+    (
+        "Depuis son plus haut, elle a déclaré officiellement : {events}. La raison de la chute est "
+        "peut-être là."
+    ): (
+        "Since its peak, it has officially declared: {events}. The reason for the fall may be "
+        "there."
+    ),
+    "{event} ({day})": "{event} ({day})",
+    "la fin d'un contrat important": "the end of an important contract",
+    "une dette à rembourser plus tôt que prévu, ou qui grossit": (
+        "a debt to repay earlier than planned, or that grows"
+    ),
+    "une restructuration": "a restructuring",
+    "une perte de valeur de ce qu'elle possède": "a loss in value of what it owns",
+    "un changement d'auditeur": "a change of auditor",
+    "Un départ, une arrivée ou une prime parmi ses dirigeants (déclaration du {day}).": (
+        "A departure, an arrival or a bonus among its leaders (filing of {day})."
+    ),
+    "Ses autres déclarations : {filings}.": "Its other filings: {filings}.",
+    (
+        "Son prix suppose une croissance de {share} par an pendant dix ans. Ses ventes ont fait "
+        "{actual} {period}."
+    ): (
+        "Its price assumes growth of {share} a year for ten years. Its sales have grown {actual} "
+        "{period}."
+    ),
+    "par an sur trois ans": "per year over three years",
+    "par an sur cinq ans": "per year over five years",
+    "Sa direction prévoit un ralentissement : {forecast}, après {growth}.": (
+        "Its management expects a slowdown: {forecast}, after {growth}."
+    ),
+    "{low} à {high}\u202f%": "{low} to {high}%",
+    "Ses ventes dépendent du prix d'une matière première : elles peuvent retomber avec lui.": (
+        "Its sales depend on the price of a raw material: they may fall back with it."
+    ),
+    (
+        "Sa marge opérationnelle sur douze mois vaut {times} fois son niveau habituel : elle peut "
+        "redescendre."
+    ): (
+        "Its operating margin over twelve months is {times} times its usual level: it may come "
+        "back down."
+    ),
+    (
+        "Elle paie une partie des salaires en actions, l'équivalent de {share} de l'argent que "
+        "rapporte son activité : la part de chaque actionnaire peut diminuer."
+    ): (
+        "It pays part of its wages in shares, worth {share} of the cash its business brings in: "
+        "each shareholder's stake may shrink."
+    ),
+    (
+        "Son action vaut encore plus qu'il y a un an ({percent}) : sa chute n'a repris qu'une "
+        "partie de sa hausse."
+    ): (
+        "Its share price is still higher than a year ago ({percent}): its fall has only taken "
+        "back part of its rise."
+    ),
     (
         "Ses ventes ne font peut-être que revenir à leur niveau d'il y a deux ans : {percent} "
         "depuis."
@@ -2141,8 +2270,43 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris n'a lu aucune de ses annonces : la raison de la baisse y est peut-être écrite.": (
         "Iris has read none of its announcements: the reason for the fall may be written there."
     ),
-    "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être.": (
-        "Iris could not find why the share price fell; someone else may know."
+    "Iris n'a pas trouvé la raison de la chute dans ses comptes, ni dans son annonce.": (
+        "Iris has not found the reason for the fall in its accounts or in its announcement."
+    ),
+    (
+        "Les actions qui bougeaient comme la sienne ont chuté aussi : la moitié ont perdu au moins "
+        "{fall}."
+    ): "The shares that used to move like it fell too: half of them have lost at least {fall}.",
+    "La raison ne vient peut-être pas d'elle.": "The reason may not be the company itself.",
+    (
+        "Elle a chuté bien plus que ses voisines, et finit au moins {share} plus bas : il y a sans "
+        "doute une raison qu'Iris n'a pas lue."
+    ): (
+        "It fell much more than its neighbours, and ends at least {share} lower: there is probably "
+        "a reason Iris has not read."
+    ),
+    (
+        "Iris n'a pas lu ses autres déclarations officielles, ni trouvé l'évolution de ses "
+        "commandes sur un an."
+    ): (
+        "Iris has not read its other official filings, nor found how its orders have changed over "
+        "a year."
+    ),
+    (
+        "Iris n'a lu que le titre de ses autres déclarations officielles, et n'a pas trouvé "
+        "l'évolution de ses commandes sur un an."
+    ): (
+        "Iris has only read the title of its other official filings, and has not found how its "
+        "orders have changed over a year."
+    ),
+    "Iris n'a lu que le titre de ses autres déclarations officielles.": (
+        "Iris has only read the title of its other official filings."
+    ),
+    "Iris n'a pas lu ses autres déclarations officielles.": (
+        "Iris has not read its other official filings."
+    ),
+    "Il n'a pas pu la comparer aux actions qui bougent comme elle.": (
+        "It could not compare it with the shares that move like it."
     ),
     (
         "Il y a un argument de plus contre cette société, que cette version d'Iris ne sait pas "
@@ -2271,10 +2435,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque trimestre "
-        "et dont l'action s'échange aussi en Europe, et leurs annonces de résultats."
+        "et dont l'action s'échange aussi en Europe, leurs annonces de résultats et le titre de "
+        "leurs autres déclarations officielles."
     ): (
         "Iris reads companies listed in the United States that publish accounts every quarter and "
-        "whose shares also trade in Europe, along with their results announcements."
+        "whose shares also trade in Europe, their results announcements and the title of their "
+        "other official filings."
     ),
     (
         "Iris part des actions qui ont un cours en euros, et lit les comptes de celles qui ont "
@@ -4975,15 +5141,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "companies to study, not bargains."
     ),
     (
-        "Le tri refait sur le passé n'avait ni les annonces de résultats, ni les sociétés des "
-        "autres pays. Les dividendes ne sont comptés ni pour ces sociétés, ni pour le fonds."
+        "Le tri refait sur le passé n'avait ni les annonces de résultats, ni les autres "
+        "déclarations officielles, ni les sociétés des autres pays. Les dividendes ne sont comptés "
+        "ni pour ces sociétés, ni pour le fonds."
     ): (
-        "The search run on the past had neither these companies' results announcements nor any "
-        "company from other countries. Dividends are counted neither for them nor for the fund."
+        "The search run on the past had neither these companies' results announcements, nor their "
+        "other official filings, nor any company from other countries. Dividends are counted "
+        "neither for them nor for the fund."
     ),
 }
 
-_CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS}
+_CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS | FINANCE_TEXTS}
 
 
 class Translator(QObject):

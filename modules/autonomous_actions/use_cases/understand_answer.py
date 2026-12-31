@@ -54,7 +54,7 @@ from shared.actions import (
     missing_fields,
 )
 from shared.ask_ai import AiError, AiProblem
-from shared.clean_text import one_line, several_lines
+from shared.clean_text import clean_line, several_lines
 from shared.plain_text import plain
 from shared.task_kind import TaskKind
 
@@ -247,7 +247,7 @@ def _said(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         name: value
         for name, value in row.items()
-        if one_line(value, MAX_SHORT_CHARS) or (type(value) is int and value != 0)
+        if clean_line(value, MAX_SHORT_CHARS) or (type(value) is int and value != 0)
     }
 
 
@@ -280,7 +280,7 @@ def _card(
     kind = _type_of(row)
     text = partial(_text, words=words, written=written)
     what, place, city = (
-        one_line(text(row.get(name)), MAX_SHORT_CHARS) for name in ("what", "place", "city")
+        clean_line(text(row.get(name)), MAX_SHORT_CHARS) for name in ("what", "place", "city")
     )
     day, at = _moment(row, today)
     phone, email = phone_said(row.get("phone"), request), email_said(row.get("email"), request)
@@ -295,9 +295,9 @@ def _card(
         return NewEvent(title, where, day, at, _minutes(row.get("minutes")))
     if kind == MESSAGE_TYPE:
         return Message(
-            recipient=one_line(text(row.get("recipient")), MAX_SHORT_CHARS),
+            recipient=clean_line(text(row.get("recipient")), MAX_SHORT_CHARS),
             text=text(row.get("text")),
-            subject=one_line(text(row.get("subject")), MAX_SHORT_CHARS),
+            subject=clean_line(text(row.get("subject")), MAX_SHORT_CHARS),
             way=_way(row.get("way"), MESSAGE_WAYS),
             phone=phone,
             email=email,
@@ -331,7 +331,7 @@ def _type_of(row: Mapping[str, Any]) -> str:
 
 
 def _word(value: object) -> str:
-    return one_line(value, MAX_SHORT_CHARS).lower()
+    return clean_line(value, MAX_SHORT_CHARS).lower()
 
 
 def _text(value: object, *, words: tuple[str, ...], written: str) -> str:
@@ -360,7 +360,7 @@ def _moment(row: Mapping[str, Any], today: date) -> tuple[date | None, time | No
 
 def _day(value: object, today: date) -> date | None:
     try:
-        day = date.fromisoformat(one_line(value, MAX_SHORT_CHARS))
+        day = date.fromisoformat(clean_line(value, MAX_SHORT_CHARS))
     except ValueError:
         return None
     return day if today <= day <= today + timedelta(MAX_DAYS_AHEAD) else None

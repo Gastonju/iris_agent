@@ -13,6 +13,7 @@ from modules.portfolio.entities.business import FINANCIAL, BusinessType
 from modules.portfolio.entities.comparison import PastComparison
 from modules.portfolio.entities.metric import Metric
 from modules.portfolio.entities.price_story import (
+    USUAL_GAIN,
     Expectation,
     Hypothesis,
     Method,
@@ -20,7 +21,7 @@ from modules.portfolio.entities.price_story import (
 )
 
 # Gains voulus : le premier est modeste pour des actions, le dernier exigeant.
-WANTED = (0.07, 0.09, 0.11)
+WANTED = (0.07, USUAL_GAIN, 0.11)
 GROWTH_YEARS = 10
 # Ensuite, aucune société ne grandit durablement plus vite que l'économie, inflation comprise.
 LATER_GROWTH = 0.02
@@ -29,6 +30,8 @@ _HALVINGS = 50
 # Une année est inhabituelle quand elle s'écarte de moitié de son habitude.
 _UNUSUAL = 1.5
 _ACTUAL_GROWTH = (("revenue_growth_5y", 5), ("revenue_growth_3y", 3), ("revenue_growth", 1))
+# Durées, en années, des croissances que donne `Expectation.actual`.
+GROWTH_SPANS = frozenset(years for _, years in _ACTUAL_GROWTH)
 
 
 def expect_growth(
@@ -44,7 +47,7 @@ def expect_growth(
     if business in FINANCIAL:
         return _from_capital(metrics)
     found = _from_cash(metrics, business)
-    unusual = _unusual(past) if found.method is Method.CASH else None
+    unusual = _unusual(metrics, past) if found.method is Method.CASH else None
     return replace(found, is_cyclical=business is BusinessType.ENERGY, unusual=unusual)
 
 
@@ -59,6 +62,18 @@ def price_of_cash(growth: float, wanted: float) -> float:
     first_years = sum(step**year for year in range(1, GROWTH_YEARS + 1))
     later = step**GROWTH_YEARS * (1 + LATER_GROWTH) / (wanted - LATER_GROWTH)
     return first_years + later
+
+
+def past_growth(metrics: Mapping[str, Metric]) -> tuple[float, int] | None:
+    """Croissance annuelle des ventes, et sa durée en années : la plus longue connue.
+
+    Args:
+        metrics: Indicateurs de la société sur douze mois, par identifiant.
+    """
+    for name, years in _ACTUAL_GROWTH:
+        if (known := metrics.get(name)) is not None and known.value is not None:
+            return float(known.value), years
+    return None
 
 
 def _from_cash(metrics: Mapping[str, Metric], business: BusinessType) -> Expectation:
@@ -81,14 +96,7 @@ def _from_cash(metrics: Mapping[str, Metric], business: BusinessType) -> Expecta
     )
     if len(cases) < len(WANTED):
         return Expectation(method, reason=NoExpectation.OUT_OF_RANGE)
-    actual, years = next(
-        (
-            (float(known.value), years)
-            for name, years in _ACTUAL_GROWTH
-            if (known := metrics.get(name)) is not None and known.value is not None
-        ),
-        (None, 1),
-    )
+    actual, years = past_growth(metrics) or (None, 1)
     return Expectation(method, cases, actual, years)
 
 
@@ -119,9 +127,11 @@ def _from_capital(metrics: Mapping[str, Metric]) -> Expectation:
     )
 
 
-def _unusual(past: Iterable[PastComparison]) -> float | None:
+def _unusual(metrics: Mapping[str, Metric], past: Iterable[PastComparison]) -> float | None:
+    """Les douze mois dont part le calcul, et non le dernier exercice, face aux années d'avant."""
+    now = metrics.get("free_cash_flow_margin")
     known = next((p for p in past if p.current.definition.id == "free_cash_flow_margin"), None)
-    if known is None or known.current.value is None or known.distribution.median <= 0:
+    if now is None or now.value is None or known is None or known.distribution.median <= 0:
         return None
-    times = float(known.current.value / known.distribution.median)
+    times = float(now.value / known.distribution.median)
     return times if times >= _UNUSUAL or 0 < times <= 1 / _UNUSUAL else None

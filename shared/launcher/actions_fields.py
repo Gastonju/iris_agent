@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from shared.actions import MAX_DAYS_AHEAD, MAX_SHORT_CHARS
-from shared.clean_text import one_line
+from shared.clean_text import clean_line
 from shared.i18n import tr, translator
 from shared.launcher.fit_row import FitRow
 from shared.launcher.todo_page import DateButton
@@ -82,7 +82,7 @@ def message_phone(text: str) -> str:
             message sans destinataire.
     """
     # Sans les signes invisibles que WhatsApp ou Excel posent autour d'un numéro copié.
-    written = one_line(text, MAX_SHORT_CHARS)
+    written = clean_line(text, MAX_SHORT_CHARS)
     country = QLocale.territoryToCode(QLocale.system().territory())
     return tidy_phone(written, country) or written
 
@@ -93,7 +93,7 @@ def message_email(text: str) -> str:
     Args:
         text: Ce que la personne a tapé.
     """
-    return one_line(text, MAX_SHORT_CHARS).replace(" ", "")
+    return clean_line(text, MAX_SHORT_CHARS).replace(" ", "")
 
 
 def on_one_line(text: str) -> str:

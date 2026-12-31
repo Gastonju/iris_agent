@@ -17,7 +17,6 @@ from typing import Any, NoReturn
 
 from modules.portfolio.adapters.published_securities import ADDED_COLUMNS, read_securities
 from modules.portfolio.adapters.published_securities import COLUMNS as SECURITY_COLUMNS
-from modules.portfolio.adapters.typed_json import LARGEST_CONTENT, LARGEST_FILE, NewerVersion
 from scripts.market_data import sources
 from scripts.market_data.record_checks import (
     Check,
@@ -26,6 +25,7 @@ from scripts.market_data.record_checks import (
     check_company_directory,
     check_company_groups,
     check_economy,
+    check_events,
     check_french_years,
     check_fund_contents,
     check_histories,
@@ -43,6 +43,7 @@ from scripts.market_data.record_checks import (
     count_tracked_ideas,
 )
 from scripts.market_data.sources import Source
+from shared.typed_json import LARGEST_CONTENT, LARGEST_FILE, NewerVersion
 
 _PART = "{part}"
 _PERIOD = r"\d{4}-\d\d[ab]?"
@@ -217,6 +218,15 @@ AMERICAN_RELEASES = Family(
     history=_ANNOUNCEMENT_HISTORY,
     night_only=True,
 )
+# Seulement les sociétés en chute et en croissance : leur nombre suit la bourse.
+AMERICAN_EVENTS = Family(
+    "events-us.json.gz",
+    sources.SEC_EVENTS,
+    completed=True,
+    check=check_events,
+    may_shrink=True,
+    night_only=True,
+)
 SECURITIES = Family(
     "securities.csv.gz",
     sources.ESMA_SECURITIES,
@@ -299,6 +309,7 @@ FAMILIES = (
     COMPANY_GROUPS,
     COMPANY_DIRECTORY,
     AMERICAN_RELEASES,
+    AMERICAN_EVENTS,
     SECURITIES,
     IDEAS,
     TRENDS,

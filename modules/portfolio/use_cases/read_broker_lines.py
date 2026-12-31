@@ -18,7 +18,7 @@ from itertools import combinations
 
 from modules.portfolio.entities.broker_statement import FoundLine, LineDoubt, Statement
 from modules.portfolio.entities.isin import is_valid_isin
-from modules.portfolio.use_cases.read_cells import (
+from shared.table_cells import (
     Cell,
     Habits,
     find_currency,

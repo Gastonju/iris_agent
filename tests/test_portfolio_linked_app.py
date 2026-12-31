@@ -285,10 +285,10 @@ class TestShares:
     def holder(self, bench: _Bench) -> _Bench:
         bench.allowed.add(Access.PORTFOLIO_SHARES)
         bench.holdings.save(
-            [
+            (
                 purchase(APPLE_ISIN, _QUANTITY, _PRICE, name="Apple", day=_DAY),
                 fund(WORLD, WORLD_NAME, quantity=8123.0, price=93.17, day=_DAY),
-            ]
+            )
         )
         return bench
 

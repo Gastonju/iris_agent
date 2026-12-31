@@ -31,7 +31,7 @@ from shared.actions import (
     is_correctable,
 )
 from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
-from shared.clean_text import one_line
+from shared.clean_text import clean_line
 from shared.i18n import tr
 from shared.launcher.actions_controls import ActionsControls, VoiceState
 from shared.launcher.actions_fields import (
@@ -434,7 +434,7 @@ class _RequestCard(Card):
     def holds_request(self) -> bool:
         """Le champ contient la dernière demande envoyée. Le module la garde nettoyée."""
         written, sent = self._field.toPlainText(), self._actions.request
-        return one_line(written, MAX_REQUEST_CHARS) == one_line(sent, MAX_REQUEST_CHARS)
+        return clean_line(written, MAX_REQUEST_CHARS) == clean_line(sent, MAX_REQUEST_CHARS)
 
     def showEvent(self, event: QShowEvent) -> None:
         """Iris a pu finir d'écouter pendant que la page était fermée."""

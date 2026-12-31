@@ -22,6 +22,7 @@ TUTOR_KEY = "tutor"
 EMAIL_COACH_KEY = "email_coach"
 PORTFOLIO_KEY = "portfolio"
 AUTONOMOUS_ACTIONS_KEY = "autonomous_actions"
+FINANCE_TRACKER_KEY = "finance_tracker"
 
 
 class ModuleState(StrEnum):
@@ -96,12 +97,10 @@ def supported_modules() -> frozenset[str]:
 
     La plupart lisent le texte des autres applis, ce qui n'existe pour l'instant que sous Windows.
     """
-    everywhere = {PORTFOLIO_KEY, AUTONOMOUS_ACTIONS_KEY}
+    everywhere = frozenset({PORTFOLIO_KEY, AUTONOMOUS_ACTIONS_KEY, FINANCE_TRACKER_KEY})
     if sys.platform != "win32":
-        return frozenset(everywhere)
-    return frozenset(
-        {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, *everywhere}
-    )
+        return everywhere
+    return everywhere | {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY}
 
 
 def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
@@ -215,15 +214,20 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
     )
     premium_modules = (
         ModuleInfo(
-            key="finance_tracker",
+            # TODO: verrouiller avec le plan Premium dès que l'abonnement existe
+            # (`shared/billing`).
+            key=FINANCE_TRACKER_KEY,
             name="Finance Tracker",
-            tagline="Suit tes dépenses et tient ton budget.",
+            tagline="Montre où part ton argent et tient ton budget.",
             long_description=(
-                "Classe tes dépenses, suit ton budget et te rappelle les "
-                "échéances, comme les impôts."
+                "Donne-lui le relevé de n'importe quelle banque, en CSV, Excel ou PDF. Il vérifie "
+                "le solde au centime quand le relevé le donne, classe tes dépenses, tient ton "
+                "budget, repère tes abonnements et te rappelle les échéances, comme les impôts. "
+                "Quand tu importes un relevé, rien n'est envoyé : tout reste sur ton PC, dans un "
+                "fichier que seul Iris peut lire."
             ),
             icon="finance",
-            state=ModuleState.LOCKED,
+            state=_state(FINANCE_TRACKER_KEY),
             plan=Plan.PREMIUM,
         ),
         ModuleInfo(

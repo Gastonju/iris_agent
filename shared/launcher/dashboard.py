@@ -5,7 +5,7 @@ Le chiffre d'abord, l'explication derrière un « i » : elle s'ouvre d'un clic,
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import QRectF, Qt
@@ -52,6 +52,7 @@ class Figure:
         move: La même, en nombre : son signe donne la flèche et la couleur. 0 : ni l'une ni l'autre.
         trail: Petite courbe en bas de la carte, vide s'il n'y en a pas.
         trail_text: Ce que cette courbe montre, en mots.
+        is_from_zero, partial: Son échelle, et ses valeurs incomplètes (voir `Sparkline`).
         info: Explication, derrière un « i ».
     """
 
@@ -62,6 +63,8 @@ class Figure:
     move: float = 0.0
     trail: Sequence[float] = ()
     trail_text: str = ""
+    is_from_zero: bool = False
+    partial: Collection[int] = ()
     info: str = ""
 
 
@@ -168,7 +171,7 @@ def make_figure_card(
     texts = QVBoxLayout()
     texts.setContentsMargins(16, 0, 12, 0)
     texts.setSpacing(3)
-    hint = _hint(theme, figure.info, soft) if figure.info else None
+    hint = make_hint(theme, figure.info, soft) if figure.info else None
     top = QHBoxLayout()
     top.setSpacing(6)
     # Les gros chiffres d'une rangée restent alignés, avec ou sans « i ».
@@ -188,7 +191,17 @@ def make_figure_card(
     outer.addStretch(1)
     if figure.trail:
         wave = theme.white if is_strong else color or theme.chart[0]
-        outer.addWidget(_Wave(theme, figure.trail, figure.trail_text, wave, height=_WAVE_PX))
+        outer.addWidget(
+            _Wave(
+                theme,
+                figure.trail,
+                figure.trail_text,
+                wave,
+                height=_WAVE_PX,
+                from_zero=figure.is_from_zero,
+                partial=figure.partial,
+            )
+        )
     return card
 
 
@@ -224,7 +237,7 @@ def make_chart_card(
     top.setSpacing(10)
     middle = Qt.AlignmentFlag.AlignVCenter
     top.addWidget(make_paragraph(title, theme.slate_900, size=14, bold=True), 1, middle)
-    hint = _hint(theme, info, theme.slate_600) if info else None
+    hint = make_hint(theme, info, theme.slate_600) if info else None
     if hint is not None:
         top.addWidget(hint[0], 0, middle)
     if action is not None:
@@ -237,8 +250,14 @@ def make_chart_card(
     return card, layout
 
 
-def _hint(theme: Theme, info: str, color: str) -> tuple[QPushButton, QLabel]:
-    """Le « i », et l'explication qu'il ouvre."""
+def make_hint(theme: Theme, info: str, color: str) -> tuple[QPushButton, QLabel]:
+    """Le « i », et l'explication qu'il ouvre.
+
+    Args:
+        theme: Thème actif.
+        info: L'explication, déjà traduite.
+        color: Couleur des deux.
+    """
     button = QPushButton("i")
     button.setFixedSize(_INFO_PX, _INFO_PX)
     button.setCursor(Qt.CursorShape.PointingHandCursor)

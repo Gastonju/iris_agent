@@ -7,7 +7,7 @@ from PySide6.QtGui import QHideEvent
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from shared.actions import MAX_CONTACTS, MAX_SHORT_CHARS, Contact
-from shared.clean_text import one_line
+from shared.clean_text import clean_line
 from shared.email_address import is_email
 from shared.i18n import tr
 from shared.launcher.actions_ask_page import ACTIONS_AI_DESCRIPTION, ACTIONS_AI_TITLE
@@ -193,7 +193,7 @@ class SettingsPage(QWidget):
         return field
 
     def _save_name(self) -> None:
-        name = one_line(self._name.text(), MAX_SHORT_CHARS)
+        name = clean_line(self._name.text(), MAX_SHORT_CHARS)
         is_kept = name == self._actions.booking_name or self._actions.set_booking_name(name)
         self._name_refused.setVisible(not is_kept)
         if is_kept:
@@ -343,7 +343,7 @@ class _ContactForm(QWidget):
     def _save(self) -> None:
         wanted = Contact(
             # Un signe invisible, collé avec lui, ferait un autre « Thomas » à l'œil pareil.
-            one_line(self._name.text(), MAX_SHORT_CHARS),
+            clean_line(self._name.text(), MAX_SHORT_CHARS),
             message_phone(self._phone.text()),
             message_email(self._email.text()),
         )

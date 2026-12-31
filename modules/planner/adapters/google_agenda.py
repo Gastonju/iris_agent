@@ -16,7 +16,7 @@ from modules.planner.use_cases.sync_agenda import (
     UnavailableError,
 )
 from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Event, EventKey
-from shared.clean_text import one_line
+from shared.clean_text import clean_line
 
 GOOGLE_API_URL = "https://www.googleapis.com/calendar/v3/"
 _CREATED_BY_IRIS = "Créé par Iris Agent. Created by Iris Agent."
@@ -174,12 +174,12 @@ def _next(path: str, params: Mapping[str, str | int]) -> Any:
 
 def _calendar(item: Mapping[str, Any]) -> OnlineCalendar:
     calendar_id, is_main = str(item["id"]), item.get("primary") is True
-    name = one_line(item.get("summaryOverride") or item.get("summary"), MAX_NAME_CHARS)
+    name = clean_line(item.get("summaryOverride") or item.get("summary"), MAX_NAME_CHARS)
     return OnlineCalendar(
         id=calendar_id,
         name=name or "Google Agenda",
         # L'agenda principal porte l'adresse du compte.
-        owner=one_line(calendar_id, MAX_NAME_CHARS) if is_main else "",
+        owner=clean_line(calendar_id, MAX_NAME_CHARS) if is_main else "",
         is_main=is_main,
         # « freeBusyReader » : seulement les heures prises de quelqu'un d'autre, sans titre.
         is_shown=item.get("selected") is True and item.get("accessRole") != "freeBusyReader",
@@ -240,8 +240,8 @@ def _event(calendar_id: str, item: Mapping[str, Any]) -> Event | None:
     except (KeyError, TypeError, ValueError, OSError, OverflowError):
         return None
     title, place = (
-        one_line(item.get("summary"), MAX_TITLE_CHARS),
-        one_line(item.get("location"), MAX_TITLE_CHARS),
+        clean_line(item.get("summary"), MAX_TITLE_CHARS),
+        clean_line(item.get("location"), MAX_TITLE_CHARS),
     )
     key = _key(calendar_id, item)
     return Event(title, place, starts, max(starts, ends), is_all_day, key, _tells_guests(item))

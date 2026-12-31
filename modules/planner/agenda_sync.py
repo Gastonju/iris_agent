@@ -46,7 +46,7 @@ from shared.agenda import (
     EventProblem,
     Saved,
 )
-from shared.clean_text import one_line
+from shared.clean_text import clean_line
 
 logger = logging.getLogger(__name__)
 
@@ -241,8 +241,8 @@ class AgendaSync(QObject):
         event = replace(
             event,
             # Nettoyés comme à la lecture d'un compte : `keep_account` y cherche les mêmes.
-            title=one_line(event.title, MAX_TITLE_CHARS),
-            place=one_line(event.place, MAX_TITLE_CHARS),
+            title=clean_line(event.title, MAX_TITLE_CHARS),
+            place=clean_line(event.place, MAX_TITLE_CHARS),
             key=None,
             tells_guests=False,
         )

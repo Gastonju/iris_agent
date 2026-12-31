@@ -98,7 +98,7 @@ Item {
                         anchors.right: parent.right
                         text: rowDelegate.modelData.amount
                         font.pixelSize: 14
-                        color: rowDelegate.modelData.over ? Theme.amberText : Theme.sub
+                        color: rowDelegate.modelData.over ? Theme.red : Theme.sub
                     }
                 }
 
@@ -111,7 +111,7 @@ Item {
                     Rectangle {
                         height: 10
                         radius: 5
-                        color: rowDelegate.modelData.over ? Theme.amber : Theme.accent
+                        color: rowDelegate.modelData.over ? Theme.red : Theme.accent
                         width: parent.width * rowDelegate.modelData.ratio
                             * Theme.easeOut(Theme.progress(root.clock, 0.3 + rowDelegate.index * 0.2, 0.5))
                     }
@@ -137,7 +137,7 @@ Item {
         AppText {
             id: bannerText
             anchors.centerIn: parent
-            text: Tr.translate("Sorties : tu as dépassé ton budget de 18 €.")
+            text: Tr.translate("Sorties : 18 € de plus que ton budget.")
             font.pixelSize: 14
             font.weight: Font.DemiBold
         }

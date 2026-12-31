@@ -9,6 +9,7 @@ from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     AUTONOMOUS_ACTIONS_KEY,
     EMAIL_COACH_KEY,
+    FINANCE_TRACKER_KEY,
     PORTFOLIO_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
@@ -26,6 +27,7 @@ _EVERY_MODULE = frozenset(
         TUTOR_KEY,
         PORTFOLIO_KEY,
         AUTONOMOUS_ACTIONS_KEY,
+        FINANCE_TRACKER_KEY,
     }
 )
 
@@ -58,11 +60,12 @@ def test_build_catalog_matches_plan_grid_module_count() -> None:
                 "email_coach",
                 "tutor",
                 "article_reader",
+                "finance_tracker",
                 "autonomous_actions",
             ],
         ),
-        ("darwin", ["focus_guard", "portfolio", "autonomous_actions"]),
-        ("linux", ["focus_guard", "portfolio", "autonomous_actions"]),
+        ("darwin", ["focus_guard", "portfolio", "finance_tracker", "autonomous_actions"]),
+        ("linux", ["focus_guard", "portfolio", "finance_tracker", "autonomous_actions"]),
     ],
 )
 def test_only_the_modules_that_exist_are_active(

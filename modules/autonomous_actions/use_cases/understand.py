@@ -28,7 +28,7 @@ from shared.actions import (
     NewTask,
 )
 from shared.ask_ai import LANGUAGE_NAMES, json_object
-from shared.clean_text import one_line
+from shared.clean_text import clean_line
 from shared.task_kind import TaskKind
 
 MAX_CARDS = 5
@@ -153,7 +153,7 @@ def question(request: str, drafts: Sequence[Action], now: datetime) -> str:
         (
             _days(now),
             _quoted("Brouillons", "\n".join(rows) or "Aucun."),
-            _quoted("Demande", one_line(request, MAX_REQUEST_CHARS)),
+            _quoted("Demande", clean_line(request, MAX_REQUEST_CHARS)),
         )
     )
 

@@ -14,6 +14,7 @@ from modules.portfolio.entities.business import FINANCIAL, BusinessType
 from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.entities.idea import Announcement, Market, Obstacle
 from modules.portfolio.entities.metric import Metric
+from modules.portfolio.entities.official_filing import OfficialFiling
 from modules.portfolio.entities.statement import APPROXIMATE, Amount, Caveat, Statement
 from modules.portfolio.use_cases.calculate_metrics import (
     calculate_metric,
@@ -22,6 +23,8 @@ from modules.portfolio.use_cases.calculate_metrics import (
 )
 from modules.portfolio.use_cases.derive_amounts import find_amount
 from modules.portfolio.use_cases.metric_catalog import CATALOG
+from modules.portfolio.use_cases.read_backlog import read_backlog
+from modules.portfolio.use_cases.read_events import filing_obstacles
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
 
 _DEFINITIONS = {definition.id: definition for definition in CATALOG}
@@ -48,6 +51,7 @@ def find_obstacles(
     business: BusinessType,
     announcements: Iterable[Announcement],
     market: Market = Market.AMERICAN,
+    filings: Iterable[OfficialFiling] = (),
 ) -> frozenset[Obstacle]:
     """Cherche toutes les raisons d'écarter une société.
 
@@ -57,6 +61,7 @@ def find_obstacles(
         announcements: Ses annonces de résultats connues.
         market: Où ses comptes sont lus. Hors des États-Unis, ses annonces ne le sont pas : ce
             n'est pas un obstacle, mais un argument contre elle, toujours affiché.
+        filings: Ses autres déclarations à la SEC de l'année écoulée.
     """
     if business in _NOT_SALES:
         return frozenset({Obstacle.OTHER_BUSINESS})
@@ -64,7 +69,8 @@ def find_obstacles(
     found = _in_the_accounts(quarters, business) | _in_the_shares(quarters, _SHARES[market])
     if market is Market.WORLD:
         return frozenset(found | _in_the_purchases(quarters) | _before_tax(latest))
-    found |= _in_the_goodwill(quarters) | _in_the_announcements(latest, announcements)
+    found |= _in_the_goodwill(quarters) | _in_the_announcements(quarters, announcements)
+    found |= filing_obstacles(filings, latest.filing.published)
     return frozenset(found)
 
 
@@ -98,7 +104,7 @@ def _in_the_accounts(quarters: Sequence[Statement], business: BusinessType) -> s
         found.add(Obstacle.UNCLEAR_ACCOUNTS)
     elif cash.value < 0:
         found.add(Obstacle.CASH_GOES_OUT)
-    # Peu de sociétés publient leurs commandes : leur absence ne dit rien.
+    # Peu de sociétés étiquettent leurs commandes : leur absence ne dit rien.
     backlog = yearly_growth(Figure.ORDER_BACKLOG, quarters[0], quarters)
     if backlog is not None and backlog < 0:
         found.add(Obstacle.FALLING_BACKLOG)
@@ -171,8 +177,9 @@ def purchases(half_years: Sequence[Statement]) -> tuple[Amount, ...]:
 
 
 def _in_the_announcements(
-    latest: Statement, announcements: Iterable[Announcement]
+    quarters: Sequence[Statement], announcements: Iterable[Announcement]
 ) -> set[Obstacle]:
+    latest = quarters[0]
     since = announced_since(latest, announcements)
     if not since:
         return {Obstacle.NO_ANNOUNCEMENT}
@@ -181,4 +188,9 @@ def _in_the_announcements(
         found.add(Obstacle.NEWER_ANNOUNCEMENT)
     if read_guidance(announcement.text for announcement in since) is Guidance.LOWERED:
         found.add(Obstacle.LOWERED_GUIDANCE)
+    # Les comptes passent d'abord : le texte ne sert que s'ils ne disent rien des commandes.
+    if yearly_growth(Figure.ORDER_BACKLOG, latest, quarters) is None:
+        backlog = read_backlog(since, latest.end)
+        if backlog is not None and backlog.value < 0:
+            found.add(Obstacle.FALLING_BACKLOG)
     return found

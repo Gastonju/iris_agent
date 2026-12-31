@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QObject, QPointF, Qt
+from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -30,6 +31,7 @@ from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     AUTONOMOUS_ACTIONS_KEY,
     EMAIL_COACH_KEY,
+    FINANCE_TRACKER_KEY,
     PORTFOLIO_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
@@ -43,6 +45,7 @@ from shared.launcher.onboarding_wizard import (
     has_seen_onboarding,
     mark_onboarding_seen,
 )
+from shared.ui_theme.theme import theme_manager
 
 
 class TestOnboardingMarker:
@@ -64,7 +67,11 @@ _TRANSLATED = re.compile(r'Tr\.translate(?:Format)?\(\s*"([^"]+)"')
 _CUT_TEXT = re.compile(r'"\s*\+\s*"')
 # Ce qu'une autre app reliée à Iris peut lire : demandé là où elle se relie, dans « Plug-ins ».
 _ASKED_WHEN_LINKING = frozenset(
-    {ConsentFeature.LINKED_APP_COMPANIES, ConsentFeature.LINKED_APP_PORTFOLIO_SHARES}
+    {
+        ConsentFeature.LINKED_APP_COMPANIES,
+        ConsentFeature.LINKED_APP_PORTFOLIO_SHARES,
+        ConsentFeature.BANK_CONNECTION,
+    }
 )
 _EVERY_MODULE = frozenset(
     {
@@ -74,6 +81,7 @@ _EVERY_MODULE = frozenset(
         TUTOR_KEY,
         PORTFOLIO_KEY,
         AUTONOMOUS_ACTIONS_KEY,
+        FINANCE_TRACKER_KEY,
     }
 )
 
@@ -144,6 +152,7 @@ class TestModulesPayload:
                     "email_coach",
                     "tutor",
                     "article_reader",
+                    "finance_tracker",
                     "autonomous_actions",
                 ],
             ),
@@ -537,6 +546,17 @@ class TestModuleScenes:
         assert {"Exemple fictif", "Les arguments contre"} <= said
         assert "Et le risque de ton portefeuille, les tendances, l'actualité et l'économie." in said
 
+    def test_finance_says_in_red_by_how_much_a_budget_is_exceeded(self, root: QQuickItem) -> None:
+        """Comme le module. « Dépassé de 18 € » se lisait aussi « un budget de 18 € »."""
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+        getattr(screen, "selectModule")(6)
+        items = _shown_items(_visible_item(screen, "financeTrackerScene"))
+
+        colors = {str(item.property("text")): item.property("color") for item in items}
+        assert "Sorties : 18 € de plus que ton budget." in colors
+        assert colors["118 € sur 100 €"] == QColor(theme_manager.current.red)
+
 
 def _said(parent: QObject) -> set[str]:
     """Tous les textes affichés sous `parent`."""
@@ -545,14 +565,20 @@ def _said(parent: QObject) -> set[str]:
     }
 
 
-def _visible_item(parent: QQuickItem, name: str) -> QQuickItem:
-    """Élément affiché sous `parent`. `findChild` ne voit pas les lignes d'un `Repeater`."""
+def _shown_items(parent: QQuickItem) -> Iterator[QQuickItem]:
+    """Ce qui est affiché sous `parent`. `findChild` ne voit pas les lignes d'un `Repeater`."""
     waiting = [parent]
     while waiting:
         item = waiting.pop()
+        yield item
+        waiting += item.childItems()
+
+
+def _visible_item(parent: QQuickItem, name: str) -> QQuickItem:
+    """L'élément affiché qui porte ce nom."""
+    for item in _shown_items(parent):
         if item.objectName() == name:
             return item
-        waiting += item.childItems()
     raise AssertionError(f"{name} introuvable")
 
 

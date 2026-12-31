@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from modules.portfolio.entities.data_source import CompanyCode, SourceTool
-from modules.portfolio.use_cases.clean_text import one_line
+from shared.clean_text import one_line
 
 _MOST_TOOLS = 40
 _LONGEST_TITLE, _LONGEST_DESCRIPTION = 80, 240

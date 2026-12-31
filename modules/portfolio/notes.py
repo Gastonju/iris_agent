@@ -14,9 +14,10 @@ from datetime import date, datetime
 
 from PySide6.QtCore import QObject, Signal
 
-from modules.portfolio.adapters.holdings_file import LockedHoldings, NotesFile
+from modules.portfolio.adapters.holdings_file import NotesFile
 from modules.portfolio.entities.note import LONGEST_NOTE, Note
-from modules.portfolio.use_cases.clean_text import one_line
+from shared.clean_text import one_line
+from shared.security.sealed_file import LockedFile
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +119,7 @@ class Notes(QObject):
                 # Jamais effacé : sa clé peut revenir.
                 self._file.set_aside(datetime.now())
             self._file.save(tuple(notes.values()))
-        except LockedHoldings:
+        except LockedFile:
             logger.warning("Les raisons n'ont pas pu être enregistrées.")
             return False
         self._known, self.is_unreadable = notes, False
@@ -129,7 +130,7 @@ class Notes(QObject):
         found: tuple[Note, ...] | None = None
         try:
             found = self._file.load()
-        except LockedHoldings:
+        except LockedFile:
             logger.warning("Les raisons écrites ne peuvent pas être ouvertes.")
         finally:
             self._opened.emit(found)

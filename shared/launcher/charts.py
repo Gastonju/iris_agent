@@ -7,9 +7,10 @@ Chacun a un nom lisible par un lecteur d'écran, et montre ses chiffres au survo
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date
+from itertools import groupby
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -38,6 +39,11 @@ _ZERO = 1e-9
 _HALF_GONE = 0.6
 # Opacité, sur 255, de la surface sous une courbe : en haut, puis en bas.
 _FILL_TOP, _FILL_BOTTOM = 70, 6
+# La même, à l'intérieur d'une barre en pointillés.
+_FILL_PARTIAL = 50
+# Une petite courbe qui part de zéro ne touche pas le haut : elle soulignerait le chiffre écrit
+# juste au-dessus.
+_HEADROOM = 1.25
 _GAP_PX = 2.0
 _BAR_PX, _COLUMN_PX = 8, 34
 _RING_PX = 0.17
@@ -74,6 +80,7 @@ class Column:
         text: Cette valeur, écrite au-dessus.
         color: Sa couleur.
         note: Un détail, sous le nom.
+        is_partial: Vrai si cette valeur est incomplète : la barre est en pointillés.
     """
 
     name: str
@@ -81,6 +88,7 @@ class Column:
     text: str
     color: str
     note: str = ""
+    is_partial: bool = False
 
 
 @dataclass(frozen=True)
@@ -227,7 +235,15 @@ class Sparkline(_Drawing):
     """Petite courbe sans échelle : elle montre une allure, les chiffres sont écrits à côté."""
 
     def __init__(
-        self, theme: Theme, values: Sequence[float], spoken: str, color: str, *, height: int = 44
+        self,
+        theme: Theme,
+        values: Sequence[float],
+        spoken: str,
+        color: str,
+        *,
+        height: int = 44,
+        from_zero: bool = False,
+        partial: Collection[int] = (),
     ) -> None:
         """Prépare le dessin.
 
@@ -237,9 +253,13 @@ class Sparkline(_Drawing):
             spoken: Ce que la courbe montre, en mots.
             color: Sa couleur.
             height: Hauteur en pixels.
+            from_zero: Vrai pour des montants, où deux fois plus haut veut dire deux fois plus.
+                Sinon, la courbe va de sa plus petite valeur à la plus grande.
+            partial: Rangs des valeurs incomplètes : la courbe y est en pointillés.
         """
         super().__init__(theme, height, spoken)
         self._values, self._color = values, color
+        self._from_zero, self._partial = from_zero, partial
         self.setToolTip(spoken)
         self.setMinimumWidth(40)
 
@@ -248,6 +268,8 @@ class Sparkline(_Drawing):
         del event
         painter = self._painter()
         low, high = min(self._values), max(self._values)
+        if self._from_zero:
+            low, high = min(0.0, low), max(_ZERO, high * _HEADROOM)
         room = self.height() - 2 * _LINE_PX - 2
         points = [
             QPointF(
@@ -258,7 +280,15 @@ class Sparkline(_Drawing):
             for index, value in enumerate(self._values)
         ]
         _fill_under(painter, points, self._color, self.height())
-        _draw_line(painter, points, self._color, Qt.PenStyle.SolidLine)
+        ends = range(1, len(points))
+        for is_partial, group in groupby(ends, lambda end: bool({end - 1, end} & {*self._partial})):
+            stretch = list(group)
+            part = points[stretch[0] - 1 : stretch[-1] + 1]
+            if is_partial:
+                painter.setPen(_make_dashes(self._color))
+                painter.drawPolyline(QPolygonF(part))
+            else:
+                _draw_line(painter, part, self._color, Qt.PenStyle.SolidLine)
         painter.end()
 
 
@@ -657,9 +687,15 @@ class Columns(_Drawing):
             tall = abs(value) * scale
             top = zero - tall if value >= 0 else zero
             if tall:
+                color = QColor(column.color)
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor(column.color))
                 bar = QRectF(x + (slot - wide) / 2, top, wide, max(tall, 2.0))
+                if column.is_partial:
+                    painter.setPen(_make_dashes(column.color))
+                    # Le trait déborde des deux côtés : la barre garde ainsi sa largeur.
+                    bar.adjust(_LINE_PX / 2, _LINE_PX / 2, -_LINE_PX / 2, 0)
+                    color.setAlpha(_FILL_PARTIAL)
+                painter.setBrush(color)
                 painter.drawPath(_open_bar(bar, is_up=value >= 0))
             above = top - text_px if value >= 0 else top + tall
             self._write_in(painter, 12, is_bold=True)
@@ -708,6 +744,14 @@ def _draw_line(
     painter.setPen(pen)
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawPolyline(QPolygonF(points))
+
+
+def _make_dashes(color: str) -> QPen:
+    """Trait d'une valeur incomplète : les vides sont aussi longs que les traits, donc visibles."""
+    pen = QPen(QColor(color), _LINE_PX)
+    pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+    pen.setDashPattern([2, 2])
+    return pen
 
 
 def _fill_under(painter: QPainter, points: Sequence[QPointF], color: str, bottom: float) -> None:

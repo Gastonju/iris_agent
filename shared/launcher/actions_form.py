@@ -29,7 +29,7 @@ from shared.actions import (
     Way,
     is_filled,
 )
-from shared.clean_text import one_line
+from shared.clean_text import clean_line
 from shared.i18n import tr
 from shared.launcher.actions_fields import (
     FIELD_HEIGHT_PX,
@@ -284,7 +284,7 @@ class ActionFields(QWidget):
 
     def _rename(self, name: str) -> None:
         """Le numéro suit le nom : resté d'un autre, il enverrait le message à sa place."""
-        name, message = one_line(name, MAX_SHORT_CHARS), self.action
+        name, message = clean_line(name, MAX_SHORT_CHARS), self.action
         if not isinstance(message, Message):
             return
         own = () if self._own is None else (self._own,)
