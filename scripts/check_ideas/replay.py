@@ -194,7 +194,7 @@ def replay(
     days: Sequence[date],
     is_control: bool,
     declared: Declared | None = None,
-    fund: Mapping[date, float] | None = None,
+    market: Mapping[date, float | None] | None = None,
 ) -> Iterator[Moment]:
     """Refait le tri d'une société à chacune de ces dates.
 
@@ -206,12 +206,13 @@ def replay(
         is_control: Vrai pour la garder même quand son action n'a pas chuté : ces sociétés, prises
             au hasard, disent ce que rapportait n'importe quelle autre.
         declared: Annonces et achats de dirigeants, si leurs fichiers ont été lus.
-        fund: Cours du fonds S&P 500, pour mesurer la réaction aux annonces.
+        market: Cours du fonds S&P 500 à chaque jour de bourse, `None` s'il manque, pour mesurer la
+            réaction aux annonces.
 
     Yields:
         Un moment par jour où ses comptes et son cours étaient récents et lisibles.
     """
-    past = _Past(filer, page, prices, declared, fund or {})
+    past = _Past(filer, page, prices, declared, market or {})
     for day in days:
         window = past.window(day)
         if window is None:
@@ -236,10 +237,10 @@ class _Past:
         page: Mapping[str, Any],
         prices: Mapping[date, float],
         declared: Declared | None,
-        fund: Mapping[date, float],
+        market: Mapping[date, float | None],
     ) -> None:
         self._filer, self._page, self._prices = filer, page, prices
-        self._declared, self._fund = declared, fund
+        self._declared, self._market = declared, market
         self._days = list(prices)
         self._filed = sorted(
             {
@@ -313,7 +314,7 @@ class _Past:
         jumps = explain_jumps(prices, self._evidence[self._report_before(day) or day])
         found = measure_signals(history, prices, jumps, day)
         if self._declared is not None:
-            found |= measure_declared(self._declared, prices, jumps, self._fund, day)
+            found |= measure_declared(self._declared, prices, jumps, self._market, day)
         return found
 
     def follow(self, day: date, search: IdeaSearch, fell: bool) -> Moment | None:

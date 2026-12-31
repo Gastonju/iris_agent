@@ -64,12 +64,13 @@ def main() -> None:
         if (found := prices.of_company(filer.codes, filer.names, filer.first, filer.last))
     ]
     logger.info("%d sociétés ont des comptes, %d ont aussi des prix", len(filers), len(tasks))
+    market = {day: america.get(day) for day in prices.sessions}
     del prices
     if options.signals:
         tasks = _with_declarations(tasks, folder, options.workers)
     moments: list[Moment] = []
     with ProcessPoolExecutor(
-        options.workers, initializer=open_accounts, initargs=(folder / "companyfacts.zip", america)
+        options.workers, initializer=open_accounts, initargs=(folder / "companyfacts.zip", market)
     ) as pool:
         for found_moments in pool.map(run, tasks, chunksize=8):
             moments += found_moments

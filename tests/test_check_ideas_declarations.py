@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -37,11 +38,11 @@ _PRICES = {day: 100.0 if day < _SAID else 110.0 for day in _sessions()}
 def _reaction(
     results: Sequence[date] = (_SAID,),
     prices: Mapping[date, float] = _PRICES,
-    fund: Mapping[date, float] = _FUND,
+    market: Mapping[date, float | None] = _FUND,
     jumps: Sequence[PriceJump] = (),
     day: date = _DAY,
 ) -> float | None:
-    found = measure_declared(Declared(tuple(results)), prices, jumps, fund, day)
+    found = measure_declared(Declared(tuple(results)), prices, jumps, market, day)
     return found.get(Signal.RESULTS_REACTION)
 
 
@@ -49,11 +50,18 @@ class TestReaction:
     def test_from_two_sessions_before_to_the_day_after_without_the_market(self) -> None:
         prices = {**_PRICES, _BEFORE: 80.0, _AFTER: 100.0}
         fund = {**_FUND, _BEFORE: 400.0, _AFTER: 420.0}
-        assert _reaction(prices=prices, fund=fund) == pytest.approx(100 / 80 - 420 / 400)
+        assert _reaction(prices=prices, market=fund) == pytest.approx(100 / 80 - 420 / 400)
 
     @pytest.mark.parametrize("missing", [_BEFORE, _AFTER])
     def test_a_missing_price_is_not_replaced_by_its_neighbour(self, missing: date) -> None:
         assert _reaction(prices={d: p for d, p in _PRICES.items() if d != missing}) is None
+
+    def test_a_day_without_the_market_is_still_a_day(self) -> None:
+        """Le fonds manque un jour sur seize : la fenêtre ne glisse pas au jour suivant."""
+        prices = {**_PRICES, _BEFORE: 80.0, _AFTER: 100.0, date(2026, 11, 6): 60.0}
+        assert _reaction(prices=prices, market={**_FUND, _SAID: None}) == pytest.approx(0.25)
+        for missing in (_BEFORE, _AFTER):
+            assert _reaction(prices=prices, market={**_FUND, missing: None}) is None
 
     def test_a_reaction_is_known_only_the_day_after(self) -> None:
         """Le soir de l'annonce, seule celle d'avant est connue."""
@@ -124,14 +132,20 @@ def _purchases(
     code: str = "P",
     form: str = "4",
     role: str = "Director",
+    others: Sequence[tuple[str, str]] = (),
 ) -> tuple[date, ...]:
-    """Achats gardés quand la même personne déclare ces couples (dépôt, opération)."""
+    """Achats gardés quand la même personne déclare ces couples (dépôt, opération).
+
+    `others` : ce qu'elle déclare dans une autre société.
+    """
     tables = {"SUBMISSION.tsv": _SUBMISSION, "REPORTINGOWNER.tsv": _OWNER}
     tables["NONDERIV_TRANS.tsv"] = _TRADE
-    for number, (published, traded) in enumerate(filed):
-        tables["SUBMISSION.tsv"] += f"n{number}\t{published}\t{form}\t{_COMPANY:010d}\n"
+    for number, (published, traded) in enumerate((*filed, *others)):
+        company = _COMPANY if number < len(filed) else _COMPANY + 1
+        tables["SUBMISSION.tsv"] += f"n{number}\t{published}\t{form}\t{company:010d}\n"
         tables["REPORTINGOWNER.tsv"] += f"n{number}\t{_LEADER:010d}\t{role}\n"
-        tables["NONDERIV_TRANS.tsv"] += f"n{number}\t{traded}\t{code}\t{shares}\t{price}\n"
+        for part in shares.split("+"):
+            tables["NONDERIV_TRANS.tsv"] += f"n{number}\t{traded}\t{code}\t{part}\t{price}\n"
     path = folder / "2026q1_form345.zip"
     with zipfile.ZipFile(path, "w") as archive:
         for name, content in tables.items():
@@ -160,9 +174,13 @@ class TestPurchases:
         ],
     )
     def test_what_is_not_a_purchase_by_a_leader(
-        self, tmp_path: Path, changes: dict[str, str]
+        self, tmp_path: Path, changes: dict[str, Any]
     ) -> None:
         assert _purchases(tmp_path, _ONCE, **changes) == ()
+
+    def test_a_purchase_made_in_several_parts_is_one(self, tmp_path: Path) -> None:
+        assert _purchases(tmp_path, _ONCE, shares="600+400") == (date(2026, 3, 5),)
+        assert _purchases(tmp_path, _ONCE, shares="600+399") == ()
 
     def test_a_trade_dated_after_its_declaration_is_a_mistake(self, tmp_path: Path) -> None:
         assert _purchases(tmp_path, ("05-MAR-2026", "06-MAR-2026")) == ()
@@ -174,3 +192,6 @@ class TestPurchases:
         # Une année sautée, ou un autre mois : ce n'est plus une habitude.
         assert date(2026, 3, 5) in _purchases(tmp_path, *years[:2], *years[3:])
         assert date(2026, 4, 3) in _purchases(tmp_path, *years, ("03-APR-2026", "02-APR-2026"))
+        # L'ordre du fichier ne compte pas, et une habitude ailleurs n'en est pas une ici.
+        assert _purchases(tmp_path, *reversed(years)) == first_three
+        assert _purchases(tmp_path, years[-1], others=years[:-1]) == (date(2026, 3, 5),)

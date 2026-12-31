@@ -58,10 +58,15 @@ class PastTitle:
 
 @dataclass(frozen=True)
 class PastPrices:
-    """Tous les titres vus, et à quels titres mène chaque code en bourse."""
+    """Tous les titres vus, et à quels titres mène chaque code en bourse.
+
+    `sessions` donne tous les jours de bourse, dans l'ordre : aucun titre, pas même le plus gros
+    fonds, n'a de prix chaque jour.
+    """
 
     titles: Mapping[str, PastTitle]
     by_code: Mapping[str, tuple[str, ...]]
+    sessions: tuple[date, ...]
 
     def of_company(
         self, codes: Iterable[str], names: Collection[str], first: date, last: date
@@ -188,7 +193,11 @@ def read_past_prices(files: Sequence[Path], workers: int) -> PastPrices:
         for code in title.lives:
             by_code.setdefault(code, []).append(number)
     logger.info("%d titres, %d jours de bourse", len(titles), len(settled))
-    return PastPrices(titles, {code: tuple(numbers) for code, numbers in by_code.items()})
+    return PastPrices(
+        titles,
+        {code: tuple(numbers) for code, numbers in by_code.items()},
+        tuple(map(date.fromordinal, sorted(settled | set(closing.values())))),
+    )
 
 
 def _read_file(path: Path) -> dict[str, PastTitle]:

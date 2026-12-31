@@ -14,7 +14,7 @@ from scripts.check_ideas.past_prices import PackedPrices, unpack
 from scripts.check_ideas.replay import Filer, Moment, keep_needed, replay
 
 _archive: zipfile.ZipFile | None = None
-_fund: Mapping[date, float] = {}
+_market: Mapping[date, float | None] = {}
 
 
 @dataclass(frozen=True)
@@ -28,15 +28,15 @@ class Task:
     declared: Declared | None = None
 
 
-def open_accounts(path: Path, fund: Mapping[date, float]) -> None:
+def open_accounts(path: Path, market: Mapping[date, float | None]) -> None:
     """Ouvre le grand fichier de la SEC, une fois par programme.
 
     Args:
         path: `companyfacts.zip`.
-        fund: Cours du fonds S&P 500, par jour.
+        market: Cours du fonds S&P 500 à chaque jour de bourse, `None` s'il manque.
     """
-    global _archive, _fund
-    _archive, _fund = zipfile.ZipFile(path), fund
+    global _archive, _market
+    _archive, _market = zipfile.ZipFile(path), market
 
 
 def run(task: Task) -> list[Moment]:
@@ -60,6 +60,6 @@ def run(task: Task) -> list[Moment]:
             task.days,
             task.is_control,
             declared=task.declared,
-            fund=_fund,
+            market=_market,
         )
     )

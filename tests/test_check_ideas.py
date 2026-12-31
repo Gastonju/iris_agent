@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from modules.portfolio.entities.idea import Obstacle
+from scripts.check_ideas.declarations import Declared
 from scripts.check_ideas.hypotheses import Signal
 from scripts.check_ideas.past_prices import PastPrices, read_past_prices, unpack
 from scripts.check_ideas.replay import Filer, Moment, as_known, keep_needed, read_filers, replay
@@ -148,6 +149,18 @@ class TestReplay:
         (moment,) = replay(filer, keep_needed(_page()), _prices(), [_DAY], True)
         assert (moment.signals is not None) is is_compared
 
+    def test_what_was_declared_reaches_the_signals(self) -> None:
+        prices = _prices()
+        # Un mercredi : du lundi 12, à 88, au jeudi 15, à 85.
+        declared = Declared((date(2019, 8, 14),), (date(2019, 9, 18),))
+        market = {day: 100.0 for day in prices}
+        (moment,) = _replayed(_page(), prices, days=[_DAY], declared=declared, market=market)
+        assert moment.signals is not None
+        assert moment.signals[Signal.INSIDER_PURCHASE] == 1.0
+        assert moment.signals[Signal.RESULTS_REACTION] == pytest.approx(85 / 88 - 1)
+        (without,) = _replayed(_page(), prices, days=[_DAY])
+        assert without.signals is not None and Signal.INSIDER_PURCHASE not in without.signals
+
     def test_the_accounts_of_a_day_are_those_published_by_then(self) -> None:
         known = as_known(keep_needed(_page()), date(2017, 8, 3))
         rows = known["facts"]["us-gaap"]["Revenues"]["units"]["USD"]
@@ -252,6 +265,22 @@ class TestPrices:
         found = _of_company(past, "GROW", "GROWING INC")
         assert found[date(2019, 1, 2)] == 11.0 and found[date(2019, 1, 3)] == 12.0
         assert 9.0 not in found.values()
+
+    def test_every_session_is_known_even_when_a_share_has_no_price(self, past: PastPrices) -> None:
+        assert date(2019, 1, 3) in past.sessions and date(2019, 1, 4) in past.sessions
+        assert date(2019, 1, 5) not in past.sessions
+        assert list(past.sessions) == sorted(past.sessions)
+
+    def test_a_session_between_two_settlements_counts(self, tmp_path: Path) -> None:
+        """Columbus Day : la bourse est ouverte, les banques non."""
+        path = _price_file(
+            tmp_path,
+            "201910a",
+            "20191011|111111111|GROW|5|GROWING INC;COM|10.00",
+            "20191015|111111111|GROW|5|GROWING INC;COM|11.00",
+        )
+        sessions = (date(2019, 10, 11), date(2019, 10, 14), date(2019, 10, 15))
+        assert read_past_prices([path], workers=1).sessions == sessions
 
     def test_a_code_alone_does_not_make_the_company(self, past: PastPrices) -> None:
         assert _of_company(past, "GROW", "OTHER CORP") == {}

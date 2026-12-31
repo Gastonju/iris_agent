@@ -82,7 +82,7 @@ def measure_declared(
     declared: Declared,
     prices: Mapping[date, float],
     jumps: Sequence[PriceJump],
-    fund: Mapping[date, float],
+    market: Mapping[date, float | None],
     day: date,
 ) -> dict[Signal, float]:
     """Mesure les deux signaux qui viennent de déclarations datées.
@@ -99,7 +99,7 @@ def measure_declared(
     """
     bought = any(day - _RECENT_PURCHASE < filed <= day for filed in declared.purchases)
     found = {Signal.INSIDER_PURCHASE: float(bought)}
-    reaction = _reaction(declared.results, prices, jumps, fund, day)
+    reaction = _reaction(declared.results, prices, jumps, market, day)
     return found if reaction is None else found | {Signal.RESULTS_REACTION: reaction}
 
 
@@ -107,14 +107,14 @@ def _reaction(
     results: Sequence[date],
     prices: Mapping[date, float],
     jumps: Sequence[PriceJump],
-    fund: Mapping[date, float],
+    market: Mapping[date, float | None],
     day: date,
 ) -> float | None:
-    """Réaction à la dernière annonce dont le lendemain est passé, `None` sans les deux cours.
+    """Réaction à la dernière annonce dont le lendemain est passé, `None` sans tous les cours.
 
     Un cours voisin ne remplace pas celui qui manque : la réaction serait à moitié dedans.
     """
-    sessions = list(fund)
+    sessions = list(market)
     for filed in reversed(results[: bisect_right(results, day)]):
         if day - filed >= _RECENT_RESULTS:
             return None
@@ -122,12 +122,13 @@ def _reaction(
         if said < _BEFORE or said + _AFTER >= len(sessions) or sessions[said + _AFTER] > day:
             continue
         start, end = sessions[said - _BEFORE], sessions[said + _AFTER]
-        if start not in prices or end not in prices:
+        before, after = market[start], market[end]
+        if start not in prices or end not in prices or before is None or after is None:
             return None
         gain = measure_gain(prices, jumps, start, end)
         if gain is None or gain.is_worst_case:
             return None
-        return gain.value - (fund[end] / fund[start] - 1)
+        return gain.value - (after / before - 1)
     return None
 
 
