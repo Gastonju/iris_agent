@@ -23,6 +23,20 @@ class ArgumentItem(Protocol):
         ...
 
 
+class RangeItem(Protocol):
+    """Évolution connue à peu près : ce qu'elle est au moins, et au plus."""
+
+    @property
+    def low(self) -> float:
+        """La plus basse, -0,3 pour une baisse de 30 %."""
+        ...
+
+    @property
+    def high(self) -> float:
+        """La plus haute."""
+        ...
+
+
 class ForecastItem(Protocol):
     """Ventes que la direction prévoit pour le prochain trimestre."""
 
@@ -39,6 +53,25 @@ class ForecastItem(Protocol):
     @property
     def most_growth(self) -> float:
         """Hausse sur un an que donnerait le haut."""
+        ...
+
+
+class EventItem(Protocol):
+    """Un évènement que la société a déclaré officiellement."""
+
+    @property
+    def kind(self) -> str:
+        """Sa sorte, parmi `ideas_page.EVENT_TEXTS`, ou `leadership`."""
+        ...
+
+    @property
+    def day(self) -> date:
+        """Jour de la déclaration."""
+        ...
+
+    @property
+    def source(self) -> str:
+        """Sa page officielle."""
         ...
 
 
@@ -253,6 +286,21 @@ class IdeaItem(Protocol):
     @property
     def market_change(self) -> float | None:
         """Ce que l'action du milieu, parmi toutes les sociétés lues, a fait depuis `high_day`."""
+        ...
+
+    @property
+    def neighbours(self) -> RangeItem | None:
+        """La même, parmi les quinze actions qui bougeaient le plus comme la sienne avant."""
+        ...
+
+    @property
+    def fell_like_neighbours(self) -> bool:
+        """La baisse de ses voisines suffit à expliquer la sienne."""
+        ...
+
+    @property
+    def events(self) -> Sequence[EventItem] | None:
+        """Évènements déclarés depuis `high_day`, `None` si ces déclarations n'ont pas été lues."""
         ...
 
     @property

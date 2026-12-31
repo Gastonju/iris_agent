@@ -464,6 +464,17 @@ SEC_HOLDERS = Source(
     caveat="Holdings are reported by the managers themselves, up to 45 days after the end of each"
     " quarter. The SEC does not guarantee their accuracy.",
 )
+# Les idées ne l'attendent pas : sans elle, leur carte dit que ces déclarations n'ont pas été lues.
+SEC_EVENTS = Source(
+    "sec_events",
+    _SEC,
+    "https://www.sec.gov/search-filings/edgar-application-programming-interfaces",
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 30),
+    sec.NOTICE,
+    caveat="Only the item numbers of the filings are read, not their text.",
+)
 INDEX_FUND_INPUTS = (ESMA_SECURITIES, HISTORIES, ECB_RATES, SEC_FUNDS, COMPANY_DIRECTORY)
 INDEX_FUNDS = Source(
     "index_funds",
@@ -511,6 +522,7 @@ SOURCES = (
     SPARCERO_ACCOUNTS,
     ECB_RATES,
     ESMA_SECURITIES,
+    SEC_EVENTS,
     IDEAS,
     SPARCERO_ETFS,
     TRENDS,

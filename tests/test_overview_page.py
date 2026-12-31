@@ -12,7 +12,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit
 
 from modules.portfolio.entities.currency import Currency
-from modules.portfolio.entities.idea import Argument, Doubt
+from modules.portfolio.entities.idea import Argument, ChangeRange, Doubt
 from modules.portfolio.entities.trend import Gains, Topic, TrendBook, TrendKind
 from modules.portfolio.portfolio import Portfolio
 from shared.i18n import DEFAULT_LANGUAGE, translator
@@ -72,6 +72,19 @@ class TestIdeas:
         ):
             assert text in said, text
         assert any(FILING in label.text() for label in page.findChildren(QLabel))
+
+    def test_a_fall_of_its_own_is_not_hidden_by_its_neighbours(self, make: Make) -> None:
+        """Ici, seul le premier argument est dit : son début seul rassurerait à tort."""
+        told = idea(
+            neighbours=ChangeRange(-0.3, -0.28),
+            price=40.0,
+            arguments=(
+                Argument(Doubt.NEIGHBOURS_FELL, -0.28),
+                Argument(Doubt.UNKNOWN_CAUSE, -0.43),
+            ),
+        )
+        said = shown_text(_page(make(ideas=(told,))))
+        assert "ont chuté aussi : la moitié ont perdu au moins 28 %. Elle a chuté bien plus" in said
 
     def test_seeing_them_here_is_enough(self, make: Make) -> None:
         module = make(ideas=(idea("1"), idea("2")))

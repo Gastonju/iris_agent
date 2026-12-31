@@ -52,7 +52,7 @@ _HTTPS_PORT = 443
 # Écart entre deux demandes au même site, toutes tâches confondues. La SEC refuse au-delà de dix
 # par seconde, et bloque alors l'adresse : cinq laissent de la marge. L'agence de l'énergie n'en
 # veut pas plusieurs dans la même seconde.
-_SPACING_S = {"www.sec.gov": 0.2, "ir.eia.gov": 2.0}
+_SPACING_S = {"www.sec.gov": 0.2, "data.sec.gov": 0.2, "ir.eia.gov": 2.0}
 
 
 class DownloadError(Exception):

@@ -12,6 +12,7 @@ from datetime import date
 from enum import StrEnum
 
 from modules.portfolio.entities.corporate_action import PriceJump
+from modules.portfolio.entities.official_filing import OfficialFiling
 from modules.portfolio.entities.quote import Quote
 from modules.portfolio.entities.statement import StatementHistory
 
@@ -67,6 +68,12 @@ class Obstacle(StrEnum):
     NO_ANNOUNCEMENT = "no_announcement"
     # Une annonce plus récente que les comptes : ils ne disent plus où en est la société.
     NEWER_ANNOUNCEMENT = "newer_announcement"
+    # D'après la rubrique d'une déclaration à la SEC, dans l'année écoulée.
+    BANKRUPTCY = "bankruptcy"
+    LISTING_NOTICE = "listing_notice"
+    UNRELIABLE_ACCOUNTS = "unreliable_accounts"
+    # Elle a prévenu que ses prochains comptes ne sortiraient pas à temps.
+    LATE_ACCOUNTS = "late_accounts"
 
 
 class Doubt(StrEnum):
@@ -75,17 +82,24 @@ class Doubt(StrEnum):
     # Son prix suppose, dix ans de suite, une croissance plus forte que celle qu'elle a eue.
     DEMANDING_PRICE = "demanding_price"
     GUIDED_SLOWDOWN = "guided_slowdown"
+    # Pendant sa chute, elle a dû déclarer un évènement : `Idea.events` dit lequel.
+    DECLARED_EVENT = "declared_event"
     COMMODITY_PRICE = "commodity_price"
     PEAK_MARGIN = "peak_margin"
     # Les ventes ne font que revenir à leur niveau d'il y a deux ans.
     REBOUND = "rebound"
     UNPAID_SALES = "unpaid_sales"
     PILING_STOCKS = "piling_stocks"
+    # Les actions qui bougeaient comme la sienne ont chuté aussi.
+    NEIGHBOURS_FELL = "neighbours_fell"
+    # Remplace le précédent, d'après le code du métier, si ses voisines sont inconnues.
     WHOLE_SECTOR = "whole_sector"
     HEAVY_DEBT = "heavy_debt"
     # Les chiffres reçus ne disent pas si elle a racheté d'autres sociétés.
     MAYBE_BOUGHT = "maybe_bought"
-    # Toujours vrai : ne pas avoir trouvé la raison ne veut pas dire qu'il n'y en a pas.
+    # Toujours vrai : ne pas avoir trouvé la raison ne veut pas dire qu'il n'y en a pas. Celui-ci et
+    # le suivant ont un chiffre si la société a chuté bien plus que ses voisines : ce qu'elle a
+    # perdu de plus qu'elles, au moins.
     UNKNOWN_CAUSE = "unknown_cause"
     # Plus fort que le précédent : Iris n'a même pas pu lire ce que la société a annoncé.
     UNREAD_NEWS = "unread_news"
@@ -101,6 +115,18 @@ class Doubt(StrEnum):
         return cls.NEEDS_UPDATE
 
 
+class EventKind(StrEnum):
+    """Évènement qu'une société américaine a déclaré, d'après sa seule rubrique."""
+
+    ENDED_CONTRACT = "ended_contract"
+    DEBT_DUE = "debt_due"
+    RESTRUCTURING = "restructuring"
+    IMPAIRMENT = "impairment"
+    NEW_AUDITOR = "new_auditor"
+    # Un départ, une arrivée ou une prime : la rubrique ne dit pas lequel. Un simple fait.
+    LEADERSHIP = "leadership"
+
+
 # Ils disent ce qu'Iris ignore, pas ce qui ne va pas : seuls, ils ne contredisent rien.
 _VAGUE_DOUBTS = frozenset(
     {Doubt.MAYBE_BOUGHT, Doubt.UNKNOWN_CAUSE, Doubt.UNREAD_NEWS, Doubt.NEEDS_UPDATE}
@@ -109,6 +135,8 @@ _VAGUE_DOUBTS = frozenset(
 
 # Sans cette marge, l'arrondi du calcul ferait échouer des ventes tombées juste sur le seuil.
 _ROUNDING = 1e-9
+# Un quart de moins que ses voisines : leur baisse ne suffit plus à expliquer la sienne.
+OWN_FALL = -0.25
 
 
 @dataclass(frozen=True)
@@ -117,6 +145,15 @@ class Argument:
 
     doubt: Doubt
     value: float | None = None
+
+
+@dataclass(frozen=True)
+class CompanyEvent:
+    """Un évènement déclaré à la SEC, le jour de sa déclaration, et l'adresse de celle-ci."""
+
+    kind: EventKind
+    day: date
+    source: str
 
 
 @dataclass(frozen=True)
@@ -142,6 +179,18 @@ class SalesForecast:
     def most_growth(self) -> float:
         """Hausse sur un an que donnerait le haut."""
         return self.high / self.year_ago - 1
+
+
+@dataclass(frozen=True)
+class ChangeRange:
+    """Évolution connue à peu près : entre -0,30 et -0,22, selon la façon de la mesurer."""
+
+    low: float
+    high: float
+
+    def compare(self, change: float) -> ChangeRange:
+        """Écart d'une autre évolution avec celle-ci : -0,29 si elle finit 29 % plus bas."""
+        return ChangeRange((1 + change) / (1 + self.high) - 1, (1 + change) / (1 + self.low) - 1)
 
 
 @dataclass(frozen=True)
@@ -209,6 +258,8 @@ class Candidate:
         abroad: Ce qu'on sait d'elle si ses comptes ne sont pas à la SEC.
         quote: Le cours qu'emploie sa fiche, quelle que soit la devise de ses titres. `None` si elle
             n'en a pas : ce que suppose son prix est alors inconnu.
+        filings: Ses autres déclarations à la SEC de l'année écoulée. `None` si Iris ne les a pas
+            lues.
     """
 
     company: str
@@ -219,6 +270,7 @@ class Candidate:
     announcements: tuple[Announcement, ...] = ()
     abroad: Abroad | None = None
     quote: Quote | None = None
+    filings: tuple[OfficialFiling, ...] | None = None
 
     @property
     def market(self) -> Market:
@@ -252,7 +304,8 @@ class Idea:
         margin: Marge opérationnelle de la période : le résultat avant intérêts et impôt. Hors des
             États-Unis, gains exceptionnels compris.
         margin_before: La même, un an plus tôt.
-        backlog_growth: Variation sur un an des commandes à livrer, `None` si elle n'en publie pas.
+        backlog_growth: Variation sur un an des commandes à livrer, d'après ses comptes, sinon
+            d'après son annonce. `None` si elle est inconnue.
         guidance_raised: Vrai si la direction dit relever ses prévisions.
         price_day: Jour du dernier cours.
         price: Ce cours, dans la devise de la liste.
@@ -287,6 +340,10 @@ class Idea:
         forecast: Ventes que sa direction prévoit pour le prochain trimestre.
         market_change: Ce que l'action du milieu, parmi toutes les sociétés lues, a fait depuis
             `high_day`.
+        neighbours: Ce qu'a fait depuis `high_day` l'action du milieu, parmi les quinze qui
+            bougeaient le plus comme la sienne avant ce jour.
+        events: Évènements déclarés à la SEC depuis `high_day`, le dernier de chaque sorte. `None`
+            si ces déclarations n'ont pas été lues.
     """
 
     company: str
@@ -331,6 +388,8 @@ class Idea:
     actual_years: int | None = None
     forecast: SalesForecast | None = None
     market_change: float | None = None
+    neighbours: ChangeRange | None = None
+    events: tuple[CompanyEvent, ...] | None = None
 
     @property
     def can_be_shown(self) -> bool:
@@ -345,6 +404,11 @@ class Idea:
     def fall(self) -> float:
         """Écart entre le dernier cours et le plus haut : -0,4 pour une chute de 40 %."""
         return self.price / self.high - 1
+
+    @property
+    def fell_like_neighbours(self) -> bool:
+        """La baisse de ses voisines suffit-elle à expliquer la sienne, dans tous les cas ?"""
+        return self.neighbours is not None and self.neighbours.compare(self.fall).low >= OWN_FALL
 
     @property
     def least_growth(self) -> float:

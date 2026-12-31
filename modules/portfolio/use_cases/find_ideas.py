@@ -17,7 +17,9 @@ from decimal import Decimal
 from modules.portfolio.entities.business import BusinessType
 from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.entities.idea import (
+    Announcement,
     Candidate,
+    ChangeRange,
     Idea,
     IdeaSearch,
     Listing,
@@ -37,12 +39,14 @@ from modules.portfolio.use_cases.count_bets import count_bets
 from modules.portfolio.use_cases.expect_growth import past_growth
 from modules.portfolio.use_cases.explain_price import closes_the_year, next_report
 from modules.portfolio.use_cases.find_doubts import find_doubts
+from modules.portfolio.use_cases.find_neighbours import measure_neighbours
 from modules.portfolio.use_cases.find_obstacles import (
     announced_since,
     find_obstacles,
     measure_quarter,
 )
 from modules.portfolio.use_cases.follow_prices import (
+    SAME_BET,
     Decline,
     SharePrices,
     measure_decline,
@@ -52,6 +56,8 @@ from modules.portfolio.use_cases.follow_prices import (
 from modules.portfolio.use_cases.identify_business import identify_business
 from modules.portfolio.use_cases.identify_theme import identify_theme
 from modules.portfolio.use_cases.quote_company import with_quote
+from modules.portfolio.use_cases.read_backlog import read_backlog
+from modules.portfolio.use_cases.read_events import read_events
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
 from modules.portfolio.use_cases.read_sales_forecast import read_sales_forecast
 
@@ -70,7 +76,6 @@ _SECTOR_DIGITS = 3
 _FEWEST_NEIGHBOURS = 5
 # En dessous, l'action du milieu ne dit rien de l'ensemble de la bourse.
 _FEWEST_COMPANIES = 50
-_SAME_BET = 0.4
 _YEAR_DAYS = 365
 
 
@@ -159,7 +164,11 @@ def find_ideas(
         obstacles: Counter[Obstacle] = Counter()
         for case in both:
             found = find_obstacles(
-                case.quarters, case.business, case.candidate.announcements, market
+                case.quarters,
+                case.business,
+                case.candidate.announcements,
+                market,
+                case.candidate.filings or (),
             )
             obstacles.update(found)
             if not found:
@@ -171,6 +180,7 @@ def find_ideas(
                         today,
                         falls.get(_sector(case.candidate)),
                         _usual_change(known, decline.high_day, decline.day),
+                        _neighbours(case, known),
                         _read_company(case.candidate, today, quote_rates),
                     )
                 )
@@ -181,6 +191,28 @@ def find_ideas(
     shown = {idea.company for idea in choose_ideas(linked)}
     bets = count_bets([case.prices for case in cases if case.candidate.company in shown])
     return IdeaSearch(tuple(sorted(linked, key=_by_name)), steps, bets)
+
+
+def growing_and_fallen(candidates: Iterable[Candidate], today: date) -> frozenset[str]:
+    """Sociétés américaines dont il reste à chercher la raison de la chute.
+
+    Seules leurs autres déclarations à la SEC sont lues : les demander toutes prendrait une heure.
+
+    Args:
+        candidates: Toutes les sociétés connues.
+        today: Jour du tri.
+    """
+    found = set()
+    for candidate in candidates:
+        if candidate.market is not Market.AMERICAN:
+            continue
+        priced = _read_price(candidate, today)
+        if priced is None or not has_fallen(priced.decline):
+            continue
+        case = _read_accounts(priced, today, {})
+        if case is not None and case.growth > _LEAST_GROWTH:
+            found.add(candidate.company)
+    return frozenset(found)
 
 
 def choose_ideas(ideas: Iterable[Idea]) -> tuple[Idea, ...]:
@@ -301,6 +333,24 @@ def _usual_change(companies: Sequence[_Priced], since: date, until: date) -> flo
     return statistics.median(gains) if len(gains) >= _FEWEST_COMPANIES else None
 
 
+def _neighbours(case: _Case, companies: Iterable[_Priced]) -> ChangeRange | None:
+    """Ce qu'ont fait les actions qui bougeaient comme la sienne, depuis son plus haut."""
+    company, decline = case.candidate.company, case.decline
+    others = (other.prices for other in companies if other.candidate.company != company)
+    return measure_neighbours(case.prices, others, decline.high_day, decline.day)
+
+
+def _backlog_growth(
+    quarters: Sequence[Statement], since: Iterable[Announcement]
+) -> Decimal | float | None:
+    """Évolution des commandes sur un an : celle des comptes, sinon celle que dit l'annonce."""
+    growth = yearly_growth(Figure.ORDER_BACKLOG, quarters[0], quarters)
+    if growth is not None:
+        return growth
+    said = read_backlog(since, quarters[0].end)
+    return said.value if said and said.is_yearly else None
+
+
 def _read_company(
     candidate: Candidate, today: date, rates: RateBook | None
 ) -> FinancialProfile | None:
@@ -320,7 +370,7 @@ def _same_bets(cases: Sequence[_Case]) -> dict[str, tuple[str, ...]]:
     for index, one in enumerate(cases):
         for other in cases[:index]:
             link = moves_together(one.prices, other.prices)
-            if link is None or link > _SAME_BET:
+            if link is None or link > SAME_BET:
                 together[one.candidate.company].append(other.candidate.company)
                 together[other.candidate.company].append(one.candidate.company)
     return {company: tuple(sorted(others)) for company, others in together.items()}
@@ -331,6 +381,7 @@ def _describe(
     today: date,
     sector_fall: float | None,
     market_change: float | None,
+    neighbours: ChangeRange | None,
     profile: FinancialProfile | None,
 ) -> Idea:
     """Fige tout ce qui sera montré.
@@ -345,12 +396,14 @@ def _describe(
         measure_quarter(name, quarters, case.business).value or Decimal(0)
         for name in ("operating_margin", "operating_margin_change", "revenue_growth_acceleration")
     )
-    backlog = yearly_growth(Figure.ORDER_BACKLOG, latest, quarters)
+    backlog = _backlog_growth(quarters, since)
     day, deadline = case.decline.day, _next_deadline(candidate.history, _PACE[candidate.market])
     year = measure_gain(*case.prices, day - timedelta(_YEAR_DAYS), day)
     year_change = None if year is None or year.is_worst_case else year.value
     expected = next_report(candidate.history, today, is_sure=True)
     forecast = read_sales_forecast(candidate.announcements, candidate.history)
+    filings = candidate.filings
+    events = None if filings is None else read_events(filings, case.decline.high_day)
     whole_year = _figures(profile.metrics if profile else ())
     of_period = _figures(profile.quarter_metrics if profile else ())
     price = profile.expectation if profile else None
@@ -388,9 +441,12 @@ def _describe(
             sector_fall,
             candidate.market,
             sic=candidate.sic,
+            neighbours=neighbours,
+            own_fall=neighbours.compare(case.decline.fall).high if neighbours else None,
             profile=profile,
             forecast=forecast,
             year_change=year_change,
+            events=events or (),
         ),
         next_accounts_by=deadline,
         traded_a_day=statistics.median(_recent_trades(case.listing, today)),
@@ -407,6 +463,8 @@ def _describe(
         actual_years=done[1] if done else None,
         forecast=forecast,
         market_change=market_change,
+        neighbours=neighbours,
+        events=events,
     )
 
 

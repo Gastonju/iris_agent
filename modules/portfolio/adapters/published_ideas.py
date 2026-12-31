@@ -46,6 +46,8 @@ _NEW_FIELDS = {"is_from_profit": False} | dict.fromkeys(
         "actual_years",
         "forecast",
         "market_change",
+        "neighbours",
+        "events",
     )
 )
 _NEW_TRACKED_FIELDS = {"least_growth": None}
@@ -54,6 +56,7 @@ _WITH_FIGURE = frozenset(
         Doubt.DEMANDING_PRICE,
         Doubt.GUIDED_SLOWDOWN,
         Doubt.PEAK_MARGIN,
+        Doubt.NEIGHBOURS_FELL,
         Doubt.PAID_IN_SHARES,
         Doubt.STILL_HIGH,
     }
@@ -192,14 +195,21 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
     require(is_valid_isin(idea.isin), "code de titre impossible")
     require(0 < idea.price <= idea.high and idea.revenue > 0, "montant impossible")
     require(idea.traded_a_day is None or idea.traded_a_day >= 0, "montant impossible")
-    for change in (idea.year_change, idea.market_change, idea.needed_growth, idea.actual_growth):
+    for change in (
+        idea.year_change,
+        idea.market_change,
+        idea.needed_growth,
+        idea.actual_growth,
+    ):
         require(change is None or change > -1, "montant impossible")
-    forecast = idea.forecast
+    neighbours, forecast = idea.neighbours, idea.forecast
+    require(neighbours is None or -1 < neighbours.low <= neighbours.high, "montant impossible")
     require(
         forecast is None or (0 < forecast.low <= forecast.high and forecast.year_ago > 0),
         "montant impossible",
     )
     _check_figures(idea)
+    _check_events(idea, book)
     twelve_months = idea.twelve_months_end
     require(twelve_months is None or twelve_months <= book.searched_on, "dates dans le désordre")
     expected = idea.next_accounts_expected
@@ -212,6 +222,13 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
         and idea.high_day <= idea.price_day <= book.prices_until,
         "dates dans le désordre",
     )
+
+
+def _check_events(idea: Idea, book: IdeaBook) -> None:
+    """Un évènement a son document officiel, et date de la chute."""
+    for event in idea.events or ():
+        require(bool(_OFFICIAL_PAGE[Market.AMERICAN].fullmatch(event.source)), "source inattendue")
+        require(idea.high_day <= event.day <= book.searched_on, "dates dans le désordre")
 
 
 def _check_figures(idea: Idea) -> None:

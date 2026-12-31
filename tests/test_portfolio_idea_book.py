@@ -6,7 +6,7 @@ import csv
 import gzip
 import io
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -27,11 +27,15 @@ from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
     Argument,
     Candidate,
+    ChangeRange,
+    CompanyEvent,
     Doubt,
+    EventKind,
     Idea,
     IdeaBook,
     IdeaSearch,
     Market,
+    Obstacle,
     Region,
     SalesForecast,
     SearchSteps,
@@ -40,6 +44,7 @@ from modules.portfolio.entities.idea import (
     TradedPrice,
 )
 from modules.portfolio.entities.listed_company import ListedCompany
+from modules.portfolio.entities.official_filing import OfficialFiling
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
 from scripts.market_data import __main__ as night_job
@@ -56,6 +61,7 @@ from tests._ideas import (
     NEW_FIELDS,
     book,
     candidate,
+    filed,
     first_version,
     foreign,
     foreign_idea,
@@ -92,8 +98,12 @@ def _with_forecast() -> Idea:
         actual_years=5,
         forecast=SalesForecast(120.0, 130.0, 100.0),
         market_change=-0.03,
+        neighbours=ChangeRange(-0.36, -0.28),
+        events=(CompanyEvent(EventKind.RESTRUCTURING, date(2026, 11, 20), FILING),),
         arguments=(
             Argument(Doubt.DEMANDING_PRICE, 0.21),
+            Argument(Doubt.DECLARED_EVENT),
+            Argument(Doubt.NEIGHBOURS_FELL, -0.28),
             Argument(Doubt.GUIDED_SLOWDOWN, 0.3),
             Argument(Doubt.UNKNOWN_CAUSE),
         ),
@@ -475,6 +485,16 @@ class TestFile:
             ("next_accounts_expected", "bientôt"),
             ("needed_growth", -1.0),
             ("market_change", -1.0),
+            ("neighbours", {"low": -1.0, "high": -0.3}),
+            ("neighbours", {"low": -0.3, "high": -0.4}),
+            ("neighbours", {"low": -0.3}),
+            ("neighbours", -0.3),
+            ("events", [{"kind": "impairment", "day": "2026-11-20", "source": "https://a.com"}]),
+            # La veille du plus haut, puis le lendemain du tri.
+            ("events", [{"kind": "impairment", "day": "2026-09-29", "source": FILING}]),
+            ("events", [{"kind": "impairment", "day": "2026-12-27", "source": FILING}]),
+            ("events", [{"kind": "impairment", "day": "2026-11-20"}]),
+            ("events", "non"),
             # Les durées que la page sait dire : un, trois ou cinq ans.
             ("actual_years", None),
             ("actual_years", 4),
@@ -485,6 +505,7 @@ class TestFile:
             ("forecast", {"low": 120.0, "high": 130.0}),
             # Un argument sans les chiffres que cite sa phrase.
             ("arguments", [{"doubt": "still_high", "value": None}]),
+            ("arguments", [{"doubt": "neighbours_fell", "value": None}]),
             ("forecast", None),
             ("needed_growth", None),
         ],
@@ -697,6 +718,55 @@ class TestNight:
         night_job.main()
         wanted = ["_update_trends", "_update_company_files", "_update_ideas", "_update_news"]
         assert [step for step in steps if step in wanted] == wanted
+
+    def test_the_filings_of_the_companies_that_fell_are_read(self, night: Path) -> None:
+        """Dans les deux devises, avec une seule lecture."""
+        asked: list[Collection[str]] = []
+        event = filed(date(2026, 12, 1), "2.05")
+
+        def read(companies: Collection[str]) -> dict[str, tuple[OfficialFiling, ...]]:
+            asked.append(companies)
+            return {"1": (event,), "99": ()}
+
+        ideas.prepare_ideas(night, TODAY, SourceReport(), (), self._rates(), read)
+        assert asked == [{"1"}]
+        for found in self._published(night).values():
+            assert found.ideas[0].events == (
+                CompanyEvent(EventKind.RESTRUCTURING, event.day, event.source),
+            )
+        # La nuit suivante, la SEC n'a pas répondu : l'idée sort, et dit ce qui n'a pas été lu.
+        without, _ = self._prepare(night)
+        assert without.ideas[0].events is None
+
+    def test_a_company_that_fell_only_in_dollars_is_asked_too(self, night: Path) -> None:
+        rows = [
+            {"isin": APPLE, "day": day, "close": p.close, "currency": "EUR", "turnover": 5_000}
+            for day, p in prices(last=72.0).items()
+        ]
+        _table(night, datasets.SPARCERO_PRICES, "2026-12", *rows)
+        asked: list[Collection[str]] = []
+
+        def read(companies: Collection[str]) -> dict[str, tuple[OfficialFiling, ...]]:
+            asked.append(companies)
+            return {"1": ()}
+
+        ideas.prepare_ideas(night, TODAY, SourceReport(), (), self._rates(end=0.9), read)
+        assert asked == [{"1"}]
+        books = self._published(night)
+        assert books[Currency.EURO].ideas == ()
+        assert books[Currency.DOLLAR].ideas[0].events == ()
+
+    def test_a_company_ruled_out_by_a_filing_stays_in_the_record(self, night: Path) -> None:
+        first, _ = self._prepare(night)
+        assert [idea.company for idea in first.ideas] == ["1"]
+        filing = filed(date(2026, 3, 3), "4.02")
+        ideas.prepare_ideas(
+            night, TODAY + timedelta(1), SourceReport(), read_events=lambda _: {"1": (filing,)}
+        )
+        after = self._published(night, TODAY + timedelta(1))[Currency.EURO]
+        assert after.ideas == ()
+        assert [idea.company for idea in after.tracked] == ["1"]
+        assert after.steps[Market.AMERICAN].obstacles == {Obstacle.UNRELIABLE_ACCOUNTS: 1}
 
     def test_a_damaged_directory_stops_the_search(self, night: Path) -> None:
         _json(night, "company-directory.json.gz", {"version": 1})

@@ -1646,6 +1646,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Qu'a fait l'action ?": "What has the share done?",
     "Toutes les sociétés": "All companies",
+    "Ses voisines": "Its neighbours",
     (
         "Des ventes sous {amount} ({growth}) au prochain trimestre, le bas de sa propre prévision."
     ): "Sales below {amount} ({growth}) next quarter, the bottom of its own forecast.",
@@ -1656,7 +1657,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "pas une prévision : sa fiche le détaille, et dit si l'année est inhabituelle. La marge "
         "opérationnelle est ce qui reste des ventes avant les intérêts et l'impôt ; l'argent "
         "libre, ce que laisse l'activité une fois ses équipements payés. « Toutes les sociétés » : "
-        "l'action du milieu, parmi toutes celles qu'Iris a lues."
+        "l'action du milieu, parmi toutes celles qu'Iris a lues. « Ses voisines » : l'action du "
+        "milieu, parmi les quinze qui bougeaient le plus comme la sienne avant sa chute. Ces "
+        "quinze changent un peu selon la façon de les chercher, d'où deux chiffres. Des autres "
+        "déclarations officielles d'une société américaine, Iris lit au mieux le titre : fin d'un "
+        "contrat, restructuration, perte de valeur, changement d'auditeur. Un contrat remplacé par "
+        "un autre dans la même déclaration n'est pas compté."
     ): (
         "“What does it cost”: for the share to return 9% a year at this price, the company's free "
         "cash, or failing that its earnings, would have to grow by that much every year, ten years "
@@ -1664,7 +1670,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "calculation, not a forecast: its sheet gives the details, and says if the year is "
         "unusual. The operating margin is what is left of sales before interest and tax; free cash "
         "is what the business leaves once its equipment is paid for. “All companies”: the share in "
-        "the middle of all those Iris has read."
+        "the middle of all those Iris has read. “Its neighbours”: the share in the middle of the "
+        "fifteen that moved most like it before its fall. These fifteen change a little with the "
+        "way they are looked for, hence two figures. Of an American company's other official "
+        "filings, Iris reads the title at best: end of a contract, restructuring, loss in value, "
+        "change of auditor. A contract replaced by another one in the same filing is not counted."
     ),
     "{amount} au trimestre fini le {day}": "{amount} in the quarter ended {day}",
     "{amount} au semestre fini le {day}": "{amount} in the half-year ended {day}",
@@ -1774,6 +1784,33 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "des comptes qu'Iris ne lit pas avec certitude": "accounts Iris cannot read with certainty",
     "aucune annonce de résultats retrouvée": "no earnings announcement found",
     "une annonce plus récente que les comptes": "an announcement more recent than the accounts",
+    "une faillite déclarée": "a declared bankruptcy",
+    "un avis de radiation possible, ou de changement de bourse": (
+        "a notice of possible delisting, or of a change of stock exchange"
+    ),
+    "des comptes passés auxquels elles disent de ne plus se fier": (
+        "past accounts they say should no longer be relied on"
+    ),
+    "des comptes en retard": "late accounts",
+    (
+        "Depuis son plus haut, elle a déclaré officiellement : {events}. La raison de la chute est "
+        "peut-être là."
+    ): (
+        "Since its peak, it has officially declared: {events}. The reason for the fall may be "
+        "there."
+    ),
+    "{event} ({day})": "{event} ({day})",
+    "la fin d'un contrat important": "the end of an important contract",
+    "une dette à rembourser plus tôt que prévu, ou qui grossit": (
+        "a debt to repay earlier than planned, or that grows"
+    ),
+    "une restructuration": "a restructuring",
+    "une perte de valeur de ce qu'elle possède": "a loss in value of what it owns",
+    "un changement d'auditeur": "a change of auditor",
+    "Un départ, une arrivée ou une prime parmi ses dirigeants (déclaration du {day}).": (
+        "A departure, an arrival or a bonus among its leaders (filing of {day})."
+    ),
+    "Ses autres déclarations : {filings}.": "Its other filings: {filings}.",
     (
         "Son prix suppose une croissance de {share} par an pendant dix ans. Ses ventes ont fait "
         "{actual} {period}."
@@ -1851,8 +1888,43 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris n'a lu aucune de ses annonces : la raison de la baisse y est peut-être écrite.": (
         "Iris has read none of its announcements: the reason for the fall may be written there."
     ),
-    "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être.": (
-        "Iris could not find why the share price fell; someone else may know."
+    "Iris n'a pas trouvé la raison de la chute dans ses comptes, ni dans son annonce.": (
+        "Iris has not found the reason for the fall in its accounts or in its announcement."
+    ),
+    (
+        "Les actions qui bougeaient comme la sienne ont chuté aussi : la moitié ont perdu au moins "
+        "{fall}."
+    ): "The shares that used to move like it fell too: half of them have lost at least {fall}.",
+    "La raison ne vient peut-être pas d'elle.": "The reason may not be the company itself.",
+    (
+        "Elle a chuté bien plus que ses voisines, et finit au moins {share} plus bas : il y a sans "
+        "doute une raison qu'Iris n'a pas lue."
+    ): (
+        "It fell much more than its neighbours, and ends at least {share} lower: there is probably "
+        "a reason Iris has not read."
+    ),
+    (
+        "Iris n'a pas lu ses autres déclarations officielles, ni trouvé l'évolution de ses "
+        "commandes sur un an."
+    ): (
+        "Iris has not read its other official filings, nor found how its orders have changed over "
+        "a year."
+    ),
+    (
+        "Iris n'a lu que le titre de ses autres déclarations officielles, et n'a pas trouvé "
+        "l'évolution de ses commandes sur un an."
+    ): (
+        "Iris has only read the title of its other official filings, and has not found how its "
+        "orders have changed over a year."
+    ),
+    "Iris n'a lu que le titre de ses autres déclarations officielles.": (
+        "Iris has only read the title of its other official filings."
+    ),
+    "Iris n'a pas lu ses autres déclarations officielles.": (
+        "Iris has not read its other official filings."
+    ),
+    "Il n'a pas pu la comparer aux actions qui bougent comme elle.": (
+        "It could not compare it with the shares that move like it."
     ),
     (
         "Il y a un argument de plus contre cette société, que cette version d'Iris ne sait pas "
@@ -1981,10 +2053,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque trimestre "
-        "et dont l'action s'échange aussi en Europe, et leurs annonces de résultats."
+        "et dont l'action s'échange aussi en Europe, leurs annonces de résultats et le titre de "
+        "leurs autres déclarations officielles."
     ): (
         "Iris reads companies listed in the United States that publish accounts every quarter and "
-        "whose shares also trade in Europe, along with their results announcements."
+        "whose shares also trade in Europe, their results announcements and the title of their "
+        "other official filings."
     ),
     (
         "Iris part des actions qui ont un cours en euros, et lit les comptes de celles qui ont "
@@ -4685,11 +4759,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "companies to study, not bargains."
     ),
     (
-        "Le tri refait sur le passé n'avait ni les annonces de résultats, ni les sociétés des "
-        "autres pays. Les dividendes ne sont comptés ni pour ces sociétés, ni pour le fonds."
+        "Le tri refait sur le passé n'avait ni les annonces de résultats, ni les autres "
+        "déclarations officielles, ni les sociétés des autres pays. Les dividendes ne sont comptés "
+        "ni pour ces sociétés, ni pour le fonds."
     ): (
-        "The search run on the past had neither these companies' results announcements nor any "
-        "company from other countries. Dividends are counted neither for them nor for the fund."
+        "The search run on the past had neither these companies' results announcements, nor their "
+        "other official filings, nor any company from other countries. Dividends are counted "
+        "neither for them nor for the fund."
     ),
 }
 

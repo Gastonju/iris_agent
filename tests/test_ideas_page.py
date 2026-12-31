@@ -17,7 +17,10 @@ from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.idea import (
     Argument,
+    ChangeRange,
+    CompanyEvent,
     Doubt,
+    EventKind,
     Idea,
     IdeaBook,
     Market,
@@ -145,12 +148,14 @@ class TestIdeaCard:
             "Combien ça coûte ?\ninconnu\nde croissance supposée pendant dix ans\n"
             "Iris n'a pas de quoi faire ce calcul avec certitude.\nQu'a fait l'action ?",
             "Qu'a fait l'action ?\n−40 %\ndepuis le 30 septembre 2026\nCette action\n−40 %\n"
-            "Toutes les sociétés\ninconnu\nL'action sur un an : +20 %\n"
+            "Ses voisines\ninconnu\nToutes les sociétés\ninconnu\nL'action sur un an : +20 %\n"
             "De 100,00 € à 60,00 €, le 24 décembre 2026",
             "Environ 5 000 € échangés par jour en Europe",
             "Les arguments contre",
             "Toutes les sociétés du même métier baissent",
-            "Iris n'a pas trouvé pourquoi l'action a baissé",
+            "La raison ne vient peut-être pas d'elle. Iris n'a pas lu ses autres déclarations "
+            "officielles, ni trouvé l'évolution de ses commandes sur un an. Il n'a pas pu la "
+            "comparer aux actions qui bougent comme elle.",
             "moins de 30 % au prochain trimestre. Comptes attendus vers le 4 février 2027, au plus "
             "tard le 30 mars 2027 environ.",
             "D'après ses comptes du 5 novembre 2026 et son annonce du 4 novembre 2026.",
@@ -254,7 +259,7 @@ class TestIdeaCard:
         arguments = (*(Argument(doubt, 0.3) for doubt in doubts), Argument(Doubt.UNKNOWN_CAUSE))
         said = shown_text(_page(make(ideas=(idea(arguments=arguments),))))
         assert "Sa dette est lourde" in said
-        assert "Iris n'a pas trouvé pourquoi l'action a baissé" not in said
+        assert "Iris n'a pas trouvé la raison" not in said
 
     @pytest.mark.parametrize("cause", [Doubt.UNKNOWN_CAUSE, Doubt.UNREAD_NEWS])
     def test_a_falling_business_and_no_reason_found_are_one_argument(self, cause: Doubt) -> None:
@@ -270,8 +275,111 @@ class TestIdeaCard:
         )
         said = arguments_against(told)
         assert len(said) == 4
-        assert "du même métier" in said[2] and "Iris n'a" in said[2]
+        assert "du même métier" in said[2]
+        assert ("autres déclarations" in said[2]) is (cause is Doubt.UNKNOWN_CAUSE)
+        assert ("Iris n'a lu aucune" in said[2]) is (cause is Doubt.UNREAD_NEWS)
         assert "37" in said[3]
+
+    def test_a_fall_shared_with_its_neighbours(self, make: Make) -> None:
+        shared = idea(
+            price=44.0,
+            neighbours=ChangeRange(-0.53, -0.51),
+            market_change=-0.03,
+            arguments=(Argument(Doubt.NEIGHBOURS_FELL, -0.51), Argument(Doubt.UNKNOWN_CAUSE)),
+        )
+        page = _page(make(ideas=(shared,)))
+        said = shown_text(page)
+        assert "Cette action\n−56 %\nSes voisines\n−53 à −51 %\nToutes les sociétés\n−3 %" in said
+        # La barre s'arrête entre les deux bouts : 52 sur 56.
+        drawn = [round(bar._share, 2) for bar in page.findChildren(Bar)]
+        together = [drawn[rank : rank + 3] for rank in range(len(drawn))]
+        assert [1.0, round(52 / 56, 2), round(3 / 56, 2)] in together
+        (only,) = arguments_against(shared)
+        assert only.replace("\u202f", " ") == (
+            "Les actions qui bougeaient comme la sienne ont chuté aussi : la moitié ont perdu au "
+            "moins 51 %. La raison ne vient peut-être pas d'elle. Iris n'a pas lu ses autres "
+            "déclarations officielles, ni trouvé l'évolution de ses commandes sur un an."
+        )
+
+    @pytest.mark.parametrize("cause", [Doubt.UNKNOWN_CAUSE, Doubt.UNREAD_NEWS])
+    @pytest.mark.parametrize("least", [-0.28, 0.02])
+    def test_a_fall_of_its_own_probably_has_a_reason(self, cause: Doubt, least: float) -> None:
+        """« La raison ne vient peut-être pas d'elle » dirait alors le contraire."""
+        alone = idea(price=51.0, neighbours=ChangeRange(least - 0.02, least), backlog_growth=0.9)
+        others = (Argument(Doubt.NEIGHBOURS_FELL, least),) if least < 0 else ()
+        alone = replace(alone, arguments=(*others, Argument(cause, -0.27)))
+        (only,) = arguments_against(alone)
+        assert (
+            "Elle a chuté bien plus que ses voisines, et finit au moins 27 % plus bas : il y a "
+            "sans doute une raison qu'Iris n'a pas lue."
+        ) in only.replace("\u202f", " ")
+        assert "ne vient peut-être pas d'elle" not in only
+        assert "Iris n'a pas trouvé" not in only and "ses commandes" not in only
+        assert ("la moitié ont perdu au moins 28" in only) is bool(others)
+        assert ("autres déclarations" in only) is (cause is Doubt.UNKNOWN_CAUSE)
+
+    def test_nothing_is_concluded_when_the_measures_disagree(self) -> None:
+        """À -50 %, ses voisines à -30 ou à -50 % : une chute à part, ou la même ?"""
+        torn = idea(
+            price=50.0,
+            neighbours=ChangeRange(-0.5, -0.3),
+            arguments=(Argument(Doubt.NEIGHBOURS_FELL, -0.3), Argument(Doubt.UNKNOWN_CAUSE)),
+        )
+        (only,) = arguments_against(torn)
+        assert "ne vient peut-être pas d'elle" not in only
+        assert "bien plus que ses voisines" not in only
+
+    def test_what_could_not_be_checked_is_named(self) -> None:
+        alone = (Argument(Doubt.UNKNOWN_CAUSE),)
+        base = "Iris n'a pas trouvé la raison de la chute dans ses comptes, ni dans son annonce. "
+        unread = "Iris n'a pas lu ses autres déclarations officielles"
+        known = ChangeRange(-0.1, -0.1)
+        assert arguments_against(idea(arguments=alone, neighbours=known, backlog_growth=0.2)) == [
+            f"{base}{unread}."
+        ]
+        assert arguments_against(idea(arguments=alone)) == [
+            f"{base}{unread}, ni trouvé l'évolution de ses commandes sur un an. Il n'a pas pu la "
+            "comparer aux actions qui bougent comme elle."
+        ]
+
+    def test_what_it_declared_during_its_fall(self, make: Make) -> None:
+        other = FILING.replace("000001-index", "000002-index")
+        found = idea(
+            events=(
+                CompanyEvent(EventKind.LEADERSHIP, date(2026, 12, 18), other),
+                CompanyEvent(EventKind.RESTRUCTURING, date(2026, 11, 20), FILING),
+                CompanyEvent(EventKind.IMPAIRMENT, date(2026, 11, 20), FILING),
+            ),
+            arguments=(Argument(Doubt.DECLARED_EVENT), Argument(Doubt.UNKNOWN_CAUSE)),
+        )
+        page = _page(make(ideas=(found,)))
+        said = shown_text(page)
+        for text in (
+            "Depuis son plus haut, elle a déclaré officiellement : une restructuration (20 "
+            "novembre 2026), une perte de valeur de ce qu'elle possède (20 novembre 2026). La "
+            "raison de la chute est peut-être là.",
+            "Iris n'a lu que le titre de ses autres déclarations officielles, et n'a pas trouvé "
+            "l'évolution de ses commandes sur un an.",
+            "Un départ, une arrivée ou une prime parmi ses dirigeants (déclaration du 18 décembre "
+            "2026).",
+            # Deux évènements d'une même déclaration n'ont qu'un lien.
+            "Ses autres déclarations : 18 décembre 2026, 20 novembre 2026.",
+        ):
+            assert text in said, text
+        links = [label.text() for label in page.findChildren(QLabel) if other in label.text()]
+        assert len(links) == 1 and FILING in links[0]
+
+    @pytest.mark.parametrize("events", [None, ()])
+    def test_nothing_declared_is_not_the_same_as_not_read(
+        self, make: Make, events: tuple[CompanyEvent, ...] | None
+    ) -> None:
+        (only,) = arguments_against(
+            idea(arguments=(Argument(Doubt.UNKNOWN_CAUSE),), events=events, backlog_growth=0.2)
+        )
+        assert ("n'a pas lu ses autres" in only) is (events is None)
+        assert ("n'a lu que le titre de ses autres" in only) is (events is not None)
+        said = shown_text(_page(make(ideas=(idea(events=events),))))
+        assert "Ses autres déclarations" not in said and "parmi ses dirigeants" not in said
 
     def test_the_bars_of_the_four_questions_stay_side_by_side(self, make: Make) -> None:
         """Une ligne de plus au-dessus d'un seul dessin le décalerait des autres."""
@@ -327,9 +435,7 @@ class TestIdeaCard:
         arguments = (Argument(Doubt.UNPAID_SALES, 1.47), Argument(Doubt.UNKNOWN_CAUSE))
         said = shown_text(_page(make(ideas=(idea(arguments=arguments),))))
         assert "monte plus vite que ses ventes : +147 % sur un an" in said
-        assert said.index("Ce que ses clients") < said.index(
-            "Iris n'a pas trouvé pourquoi l'action"
-        )
+        assert said.index("Ce que ses clients") < said.index("Iris n'a pas trouvé la raison")
 
     def test_orders_and_forecast_are_shown_when_known(self, make: Make) -> None:
         said = shown_text(_page(make(ideas=(idea(backlog_growth=0.572, guidance_raised=True),))))
@@ -512,6 +618,7 @@ class TestIdeaFromAbroad:
         (Argument(Doubt.REBOUND, -0.05), "il y a deux ans : −5 % depuis."),
         (Argument(Doubt.PILING_STOCKS, 3.237), "+324 % sur un an."),
         (Argument(Doubt.WHOLE_SECTOR, -0.31), "la moitié ont perdu 31 % ou plus."),
+        (Argument(Doubt.NEIGHBOURS_FELL, -0.31), "la moitié ont perdu au moins 31 %."),
         (Argument(Doubt.HEAVY_DEBT, 4.25), "il faudrait 4,2 ans de résultats"),
         (Argument(Doubt.HEAVY_DEBT), "aucun résultat pour les rembourser."),
         (
@@ -849,6 +956,7 @@ def test_every_code_has_a_text() -> None:
     """Un code sans texte ferait tomber la page le jour où il apparaît."""
     assert set(DOUBT_TEXTS) == set(Doubt)
     assert set(OBSTACLE_LABELS) == set(Obstacle)
+    assert {*ideas_page.EVENT_TEXTS, ideas_page._LEADERSHIP} == set(EventKind)
     assert set(THEME_LABELS) == set(Theme)
     assert set(REGION_LABELS) == set(Region)
     assert set(CURRENCY_LABELS) == set(Currency) >= set(ideas_page._SYMBOLS)
@@ -879,6 +987,7 @@ def test_every_text_of_the_page_is_translated() -> None:
         DISCLAIMER,
         ideas_page._DEBT_WITHOUT_PROFIT,
         *ideas_page.PAST_PERIODS.values(),
+        *ideas_page.EVENT_TEXTS.values(),
     }
     texts |= {ideas_page.PAST_WARNING, ideas_page.SHORT_PAST_WARNING}
     texts |= {text for figure in ideas_page.PAST_FIGURES for text in figure}
@@ -905,7 +1014,8 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
     shown_button(screen, "Companies to study").click()
     said = shown_text(screen)
     for text in (
-        "−40%\nsince 30 September 2026\nThis share\n−40%\nAll companies\nunknown\n"
+        "−40%\nsince 30 September 2026\nThis share\n−40%\nIts neighbours\nunknown\n"
+        "All companies\nunknown\n"
         "Share price over a year: +20%\nFrom €100.00 to €60.00, on 24 December 2026",
         "20.0%\noperating margin\nA year earlier\n18.0%",
         "What does it cost?\n50% a year\ngrowth assumed for ten years\nAssumed by its price\n50%\n"

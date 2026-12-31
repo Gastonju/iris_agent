@@ -7,12 +7,21 @@ d'office, à côté de ce qui la soutient.
 from __future__ import annotations
 
 import statistics
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from decimal import Decimal
 
 from modules.portfolio.entities.business import BusinessType
 from modules.portfolio.entities.company_accounts import Figure
-from modules.portfolio.entities.idea import Argument, Doubt, Market, SalesForecast
+from modules.portfolio.entities.idea import (
+    OWN_FALL,
+    Argument,
+    ChangeRange,
+    CompanyEvent,
+    Doubt,
+    EventKind,
+    Market,
+    SalesForecast,
+)
 from modules.portfolio.entities.profile import FinancialProfile
 from modules.portfolio.entities.statement import (
     Amount,
@@ -55,48 +64,69 @@ def find_doubts(
     market: Market = Market.AMERICAN,
     *,
     sic: str = "",
+    neighbours: ChangeRange | None = None,
+    own_fall: float | None = None,
     profile: FinancialProfile | None = None,
     forecast: SalesForecast | None = None,
     year_change: float | None = None,
+    events: Iterable[CompanyEvent] = (),
 ) -> tuple[Argument, ...]:
     """Réunit les arguments contre une société en forte croissance.
 
     Args:
         history: Ses comptes. Elle a au moins un trimestre et celui d'un an plus tôt.
         business: Son métier.
-        sector_fall: Chute habituelle des actions du même métier, `None` si elles sont trop peu.
+        sector_fall: Chute du milieu des actions du même métier, `None` si elles sont trop peu. Ne
+            sert que si ses voisines sont inconnues.
         market: Où ses comptes sont lus.
         sic: Code de son métier à la SEC, vide s'il est inconnu.
+        neighbours: Évolution des actions qui bougeaient comme la sienne.
+        own_fall: Ce que l'action a perdu de plus qu'elles, au moins. `None` si c'est inconnu.
         profile: Sa fiche sur douze mois, avec ce que suppose son prix.
         forecast: Ventes que sa direction prévoit pour le prochain trimestre.
         year_change: Variation de l'action sur un an.
+        events: Ce qu'elle a déclaré à la SEC depuis son plus haut.
 
     Returns:
         Au moins un argument : personne ne sait pourquoi l'action a baissé.
     """
     quarters = history.quarters
+    cause = Doubt.UNREAD_NEWS if market is Market.WORLD else Doubt.UNKNOWN_CAUSE
+    fell_alone = own_fall is not None and own_fall < OWN_FALL
     found = (
         _demanding_price(profile),
         _guided_slowdown(forecast, quarters),
+        # Un départ ou une arrivée parmi ses dirigeants est un simple fait.
+        Argument(Doubt.DECLARED_EVENT)
+        if any(event.kind is not EventKind.LEADERSHIP for event in events)
+        else None,
         Argument(Doubt.COMMODITY_PRICE) if _follows_a_commodity(sic) else None,
         _peak_margin(profile),
         _rebound(quarters),
         _outgrowing(Figure.RECEIVABLES, Doubt.UNPAID_SALES, quarters),
         _outgrowing(Figure.INVENTORY, Doubt.PILING_STOCKS, quarters),
-        Argument(Doubt.WHOLE_SECTOR, sector_fall)
-        if sector_fall is not None and sector_fall <= _SECTOR_FALL
-        else None,
+        _shared_fall(sector_fall, neighbours),
+        # Une chute à part a sans doute une raison : c'est alors plus grave que ce qui suit.
+        Argument(cause, own_fall) if fell_alone else None,
         _heavy_debt(history.trailing_years or history.years, business),
         Argument(Doubt.MAYBE_BOUGHT)
         if market is Market.WORLD and len(purchases(quarters)) < _HALVES_IN_A_YEAR
         else None,
-        Argument(Doubt.UNREAD_NEWS if market is Market.WORLD else Doubt.UNKNOWN_CAUSE),
+        None if fell_alone else Argument(cause),
         _paid_in_shares(profile),
         Argument(Doubt.STILL_HIGH, year_change)
         if year_change is not None and year_change > 0
         else None,
     )
     return tuple(argument for argument in found if argument)
+
+
+def _shared_fall(sector_fall: float | None, neighbours: ChangeRange | None) -> Argument | None:
+    """D'autres actions ont-elles chuté aussi : ses voisines, ou à défaut celles de son métier ?"""
+    fall = sector_fall if neighbours is None else neighbours.high
+    if fall is None or fall > _SECTOR_FALL:
+        return None
+    return Argument(Doubt.WHOLE_SECTOR if neighbours is None else Doubt.NEIGHBOURS_FELL, fall)
 
 
 def _demanding_price(profile: FinancialProfile | None) -> Argument | None:
