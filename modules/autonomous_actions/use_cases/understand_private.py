@@ -216,7 +216,7 @@ def phone_said(value: object, request: str) -> str:
     """
     wanted = _line(value) if isinstance(value, str) else ""
     for place in _phones(request):
-        phone = tidy_phone(request[place], "")
+        phone = _tidy(request[place], "")
         is_valid = is_international(phone) or _LOCAL_PHONE.fullmatch(phone) is not None
         if is_valid and not _is_mixed(_seen(request[place])) and _line(phone) == wanted:
             return phone
@@ -407,7 +407,12 @@ def _tight(email: str) -> str:
 
 def _line(phone: str) -> str:
     """La ligne au bout du numéro, la même pour « 06… » et « +336… ». À comparer, pas à garder."""
-    return tidy_phone(phone, "FR")
+    return _tidy(phone, "FR")
+
+
+def _tidy(phone: str, country: str) -> str:
+    """Le numéro sans ses signes. Dans une phrase, on écrit aussi « 06,12,34,56,78 »."""
+    return tidy_phone(phone.replace(",", " "), country)
 
 
 def _site(link: str) -> str:
