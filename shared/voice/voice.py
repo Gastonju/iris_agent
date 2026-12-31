@@ -131,7 +131,7 @@ class Voice:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            creationflags=_quiet_flags(),
+            creationflags=quiet_flags(),
         )
         try:
             for _ in range(int(_TIMEOUT_S / _CANCEL_CHECK_S)):
@@ -151,7 +151,7 @@ class Voice:
                 process.wait()
 
 
-def _quiet_flags() -> int:
+def quiet_flags() -> int:
     """Windows : pas de console à l'écran, et le reste de l'ordinateur passe avant la voix."""
     if sys.platform != "win32":
         return 0
