@@ -1468,7 +1468,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Sign out of {name}? Its events leave Iris. The “Iris” calendar stays in your account:"
         " you can delete it there."
     ),
-    # Page vue dans le navigateur à la fin de la connexion (modules/planner/adapters/sign_in.py)
+    # Page vue dans le navigateur à la fin de la connexion (shared/accounts/sign_in.py)
     "C'est fait. Tu peux fermer cette page et revenir dans Iris.": (
         "All done. You can close this page and go back to Iris."
     ),

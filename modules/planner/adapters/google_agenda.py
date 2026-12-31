@@ -8,13 +8,9 @@ from datetime import time as day_time
 from typing import Any
 from urllib.parse import quote
 
-from modules.planner.adapters.web_api import WebApi, identifier, items
-from modules.planner.use_cases.sync_agenda import (
-    IRIS_CALENDAR,
-    NotFoundError,
-    OnlineCalendar,
-    UnavailableError,
-)
+from modules.planner.use_cases.sync_agenda import IRIS_CALENDAR, OnlineCalendar
+from shared.accounts.errors import NotFoundError, UnavailableError
+from shared.accounts.web_api import WebApi, identifier, items
 from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Event, EventKey
 from shared.clean_text import clean_line
 

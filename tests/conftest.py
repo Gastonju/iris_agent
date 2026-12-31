@@ -46,13 +46,13 @@ from PySide6.QtWidgets import QApplication
 
 from modules.finance_tracker import bank_connection
 from modules.finance_tracker.adapters import bank_key, ledger_file
-from modules.planner.adapters import provider
 from modules.portfolio import claude_link, data_sources, methods
 from modules.portfolio.adapters import holdings_file, mcp_client, own_reports_file
 from modules.tutor import course
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
 from shared import ai_client, figure_explainer, web_figures, web_file
+from shared.accounts import provider
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n import DEFAULT_LANGUAGE, translator

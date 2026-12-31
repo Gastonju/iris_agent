@@ -17,20 +17,24 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import httpx
 import pytest
 
-from modules.planner.adapters import provider as provider_file
-from modules.planner.adapters import sign_in as sign_in_file
-from modules.planner.adapters.account_access import AccountAccess, Grant
-from modules.planner.adapters.provider import GOOGLE, OUTLOOK, Identity, Provider, read_identities
-from modules.planner.adapters.sign_in import SignInRefusedError, sign_in
-from modules.planner.use_cases.sync_agenda import (
+from modules.planner.adapters.provider import GOOGLE, OUTLOOK
+from shared.accounts import provider as provider_file
+from shared.accounts import sign_in as sign_in_file
+from shared.accounts.account_access import AccountAccess, Grant
+from shared.accounts.errors import (
     MissingAccessError,
     SignedOutError,
+    SignInRefusedError,
     UnavailableError,
 )
+from shared.accounts.provider import Identity, Provider, read_identities
+from shared.accounts.sign_in import sign_in
 from shared.security import keyring_manager
 from tests._fake_agendas import FakeServer
 
 IDENTITY = Identity("iris-id", "iris-code")
+# Lu à l'import : pendant un test, `_no_real_account` le remplace.
+IDENTITY_FILE = provider_file._IDENTITY_FILE
 SCOPES = " ".join(GOOGLE.scopes)
 GRANTING = "POST /token"
 LONG = "r" * 2_500
@@ -82,6 +86,8 @@ class Browser:
         for query in ({"code": "faux", "state": "faux"}, answer):
             try:
                 visited = f"{address}/?{urlencode(query)}"
+                # L'adresse de retour ouverte par Iris sur ce PC, jamais un site.
+                # nosemgrep: dynamic-urllib-use-detected
                 with urllib.request.urlopen(visited, timeout=10) as page:  # noqa: S310 - ce PC
                     self.pages.append(unescape(page.read().decode()))
             except urllib.error.HTTPError as error:
@@ -298,6 +304,7 @@ def test_identities_are_read_from_a_file_kept_out_of_git(
     assert "client" not in caplog.text
 
 
-def test_the_identity_file_is_ignored_by_git() -> None:
-    ignored = (Path(__file__).parent.parent / ".gitignore").read_text(encoding="utf-8")
-    assert "accounts/identity.json" in ignored.splitlines()
+def test_the_identity_file_is_ignored_by_git_and_where_the_package_puts_it() -> None:
+    root = Path(__file__).resolve().parent.parent
+    assert "accounts/identity.json" in (root / ".gitignore").read_text("utf-8").splitlines()
+    assert IDENTITY_FILE == root / "accounts" / "identity.json"
