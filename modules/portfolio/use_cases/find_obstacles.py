@@ -128,20 +128,31 @@ def _in_the_shares(quarters: Sequence[Statement], counted: Figure) -> set[Obstac
 
 
 def _in_the_goodwill(quarters: Sequence[Statement]) -> set[Obstacle]:
-    """Sociétés rachetées, d'après le prix payé que garde le bilan."""
+    """Sociétés rachetées, d'après le prix payé que garde le bilan.
+
+    Une société rachetée pendant le trimestre d'il y a un an n'a mis qu'une partie de ses ventes
+    dans ce trimestre-là : elle gonfle encore la hausse. Le bilan qui l'ouvre compte donc aussi.
+    Celui qui le ferme reste : une perte de valeur entre les deux cacherait un rachat fait depuis.
+    """
     latest, before = quarters[0], year_before(quarters[0], quarters)
     if before is None or Figure.ASSETS not in latest.amounts:
         return {Obstacle.UNCLEAR_ACCOUNTS}
     if Figure.GOODWILL in {*latest.rejected, *before.rejected}:
         return {Obstacle.UNCLEAR_ACCOUNTS}
+    known = [latest, before]
+    opening = before.opening
+    # Un bilan d'ouverture qui manque, souvent celui d'une société arrivée depuis en bourse, ne
+    # prouve aucun rachat : sans total de l'actif, une ligne absente n'est pas un zéro.
+    if opening and Figure.ASSETS in opening.amounts and Figure.GOODWILL not in opening.rejected:
+        known.append(opening)
     # Sans ligne à ce nom, une société n'a rien racheté : c'est bien zéro.
-    bought, already = (
+    bought, *already = (
         statement.amounts[Figure.GOODWILL].value
         if Figure.GOODWILL in statement.amounts
         else Decimal(0)
-        for statement in (latest, before)
+        for statement in known
     )
-    too_much = bought - already > latest.amounts[Figure.ASSETS].value * _MOST_BOUGHT
+    too_much = bought - min(already) > latest.amounts[Figure.ASSETS].value * _MOST_BOUGHT
     return {Obstacle.BOUGHT_GROWTH} if too_much else set()
 
 

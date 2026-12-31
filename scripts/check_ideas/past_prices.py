@@ -13,6 +13,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import groupby
 from pathlib import Path
 from typing import TypeAlias
 
@@ -30,6 +31,10 @@ _MARGIN_DAYS = 120
 # Quand une société change de numéro, l'ancien traîne quelques semaines dans les livraisons en
 # retard. Au-delà, ce sont deux sortes d'actions : leurs prix ne se suivent pas.
 _LONGEST_HANDOVER_DAYS = 45
+# Ce que la SEC écrit parfois quand elle n'a pas le prix : 0,01 entre deux jours à 77 et 70 dollars.
+# Lu comme un cours, il ruinait la société, ou multipliait par mille l'achat de ce jour-là.
+_FILLERS = (0.01, 1.0)
+_FAR = 10
 
 
 @dataclass
@@ -53,10 +58,15 @@ class PastTitle:
 
 @dataclass(frozen=True)
 class PastPrices:
-    """Tous les titres vus, et à quels titres mène chaque code en bourse."""
+    """Tous les titres vus, et à quels titres mène chaque code en bourse.
+
+    `sessions` donne tous les jours de bourse, dans l'ordre : aucun titre, pas même le plus gros
+    fonds, n'a de prix chaque jour.
+    """
 
     titles: Mapping[str, PastTitle]
     by_code: Mapping[str, tuple[str, ...]]
+    sessions: tuple[date, ...]
 
     def of_company(
         self, codes: Iterable[str], names: Collection[str], first: date, last: date
@@ -94,7 +104,9 @@ class PastPrices:
         for title in _one_after_the_other([self.titles[number] for number in found]):
             for day, price in zip(title.days, title.prices, strict=True):
                 prices.setdefault(day, set()).add(price)
-        sure = [(day, seen.pop()) for day, seen in sorted(prices.items()) if len(seen) == 1]
+        sure = _without_fillers(
+            [(day, seen.pop()) for day, seen in sorted(prices.items()) if len(seen) == 1]
+        )
         if not sure:
             return None
         return array("i", (day for day, _ in sure)), array("d", (price for _, price in sure))
@@ -106,6 +118,18 @@ class PastPrices:
             title = self.titles[number]
             prices |= unpack((title.days, title.prices))
         return dict(sorted(prices.items()))
+
+
+def _without_fillers(prices: Iterable[tuple[int, float]]) -> list[tuple[int, float]]:
+    """Enlève les prix de remplissage : un vrai cours n'est pas dix fois sous tous ses voisins."""
+    runs = [(price, list(same)) for price, same in groupby(prices, key=lambda dated: dated[1])]
+    kept = []
+    for index, (price, same) in enumerate(runs):
+        around = [runs[near][0] for near in (index - 1, index + 1) if 0 <= near < len(runs)]
+        if price in _FILLERS and around and min(around) >= _FAR * price:
+            continue
+        kept += same
+    return kept
 
 
 def _one_after_the_other(titles: Iterable[PastTitle]) -> list[PastTitle]:
@@ -169,7 +193,11 @@ def read_past_prices(files: Sequence[Path], workers: int) -> PastPrices:
         for code in title.lives:
             by_code.setdefault(code, []).append(number)
     logger.info("%d titres, %d jours de bourse", len(titles), len(settled))
-    return PastPrices(titles, {code: tuple(numbers) for code, numbers in by_code.items()})
+    return PastPrices(
+        titles,
+        {code: tuple(numbers) for code, numbers in by_code.items()},
+        tuple(map(date.fromordinal, sorted(settled | set(closing.values())))),
+    )
 
 
 def _read_file(path: Path) -> dict[str, PastTitle]:
