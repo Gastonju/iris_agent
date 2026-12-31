@@ -54,6 +54,10 @@ def _category(label: str, amount: str, **changes: object) -> Category:
             "free mobile",
         ),
         ("VIR LOYER NOVEMBRE 2026", "VIR LOYER MARS 2027", "loyer"),
+        # Celui qui encaisse n'est pas le marchand.
+        ("CARTE 12/12/26 SUMUP *CHEZ LULU", "CARTE 19/12/26 CHEZ LULU", "chez lulu"),
+        ("CARTE SQ *CHEZ LULU", "CARTE ZETTLE_*CHEZ LULU", "chez lulu"),
+        ("PRLV PAYPAL EUROPE 4512", "PRLV SEPA PAYPAL EUROPE", "paypal europe"),
         ("VIR SEPA MARTIN PAUL REF : 2026-ABC-12", "VIR INST MARTIN PAUL", "martin paul"),
         (
             "Kartenzahlung REWE SAGT DANKE. 12345//BERLIN/DE 2026-12-12T12:34:56",
@@ -180,6 +184,7 @@ _SPENT: dict[Category, list[str]] = {
     ],
     Category.TRANSPORT: [
         "CARTE SNCF VOYAGEURS",
+        "CARTE SNCF BILLETTERIE",
         "ABONNEMENT SNCF",
         "CARTE TOTAL 1234",
         "CARTE STATION U LYON",
@@ -281,7 +286,19 @@ _SPENT: dict[Category, list[str]] = {
         "Sularaha väljavõtmine automaadist",
         "ATM WITHDRAWAL 1234",
     ],
-    Category.OTHER: ["VIR SEPA DON CROIX ROUGE"],
+    Category.OTHER: [
+        "VIR SEPA DON CROIX ROUGE",
+        # Des dépenses courantes qui n'ont pas de catégorie à elles.
+        "CARTE COIFFURE DU PORT",
+        "CARTE BARBIER DU PORT",
+        "CARTE TABAC DU CARREFOUR",
+        "CARTE CLINIQUE VETERINAIRE DU PORT",
+        "CARTE LA POSTE 123456",
+        "CARTE SUMUP *SALON DE COIFFURE",
+        "CARTE RELAY 1234 LYON",
+        "Kartenzahlung Friseursalon Berlin",
+        "TARJETA PELUQUERIA DEL PUERTO",
+    ],
     Category.INTERNAL: [
         "VIR LIVRET A",
         "VIR EPARGNE",
@@ -305,12 +322,10 @@ _SPENT: dict[Category, list[str]] = {
         "CARTE MAIRIE D ORANGE",
         "CARTE BONNE ACTION",
         "CARTE HOTEL DE VILLE LYON",
-        "CARTE CLINIQUE VETERINAIRE DU PORT",
         "CARTE RETRAIT COLIS DU PORT",
         "CARTE RETRAIT EN MAGASIN DU PORT",
         "CB RETRAIT EN MAGASIN DU PORT",
         "CARTE VAULT ESCALADE",
-        "CARTE TABAC DU CARREFOUR",
         "CARTE MUSTER AG ZUERICH SFR 20.00",
         "VIR CAISSE D EPARGNE",
         "VIR SALAIRE NOUNOU",
@@ -322,14 +337,12 @@ _SPENT: dict[Category, list[str]] = {
         "CARTE TOTALEMENT FLEURS",
         "CARTE ACTIONNAIRE DU PORT",
         "CARTE ORANGERIE DU PARC",
-        "CARTE BARBIER DU PORT",
+        "CARTE BARRIERE DU PORT",
         "CARTE BOLTON CHAUSSEURS",
         # Deux sens possibles.
         "CARTE HOTEL RESTAURANT DU PORT",
         "CARTE BAR TABAC LE BALTO",
         # Rien ne le dit.
-        "CARTE COIFFURE DU PORT",
-        "CARTE LA POSTE 123456",
         "CARTE LE PETIT MARCHE",
         "CARTE SUMUP *CHEZ LULU",
         "CARTE DR MARTIN",

@@ -20,6 +20,8 @@ from shared.pdf_text.pdf_file import PdfError, PdfProblem, load_pdf
 # Un signe invisible remplace le tiret d'un mot coupé en bout de ligne : sans lui, « SUPER- » serait
 # collé à la date de la ligne d'en dessous.
 _WORD = re.compile("[^\\s\x00-\x1f\ufffe\uffff]+")
+# Des banques rangent « € » à la place qu'il a dans leur alphabet, où Qt lit un signe oublié.
+_EURO = ("\u00a4", "€")
 # En signes : environ 350 opérations sur une seule page, qui se lisent en quatre secondes. Une page
 # dessinée exprès pour occuper Iris en aurait des millions.
 _LONGEST_PAGE = 15_000
@@ -174,7 +176,7 @@ def _words(text: str, places: Mapping[int, _Box]) -> list[Word]:
         boxes = [places[rank] for rank in range(*one.span()) if rank in places]
         if boxes:
             lefts, tops, rights, bottoms = zip(*boxes, strict=True)
-            word = Word(one[0], min(lefts), min(tops), max(rights), max(bottoms))
+            word = Word(one[0].replace(*_EURO), min(lefts), min(tops), max(rights), max(bottoms))
             if is_spelled and words and _touch(words[-1], word):
                 word = _joined(words.pop(), word)
             words.append(word)

@@ -194,6 +194,10 @@ _MAYBE_MONTHS = frozenset(
 )
 _EVERY_MONTH = frozenset("mois loyer loyers rent miete alquiler affitto huur".split())
 
+# Ils encaissent pour un autre, dont le nom vient juste après : « SUMUP *BOULANGERIE MARTIN ».
+# PayPal n'y est pas : « PRLV PAYPAL EUROPE » ne nomme personne d'autre.
+_GO_BETWEENS = frozenset("izettle mollie nayax nyx payplug sq sumup tst yavin zettle".split())
+
 # Petits mots qui annoncent la suite : ils partent avec la date ou le numéro qui les suit.
 _LINKS = frozenset(
     """
@@ -331,7 +335,10 @@ def _name_places(words: tuple[str, ...], removed: set[int]) -> tuple[int, ...]:
     kept = [index for index in kept if index in present]
     while kept and words[kept[0]] in _OPENING_LINKS:
         kept.pop(0)
-    return tuple(kept) if any(_is_name(words[index]) for index in kept) else ()
+    names = [index for index in kept if _is_name(words[index])]
+    if len(names) > 1 and kept[0] == names[0] and words[kept[0]] in _GO_BETWEENS:
+        kept.pop(0)
+    return tuple(kept) if names else ()
 
 
 def _is_name(word: str) -> bool:

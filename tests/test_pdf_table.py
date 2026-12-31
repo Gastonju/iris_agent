@@ -95,7 +95,7 @@ def test_the_amount_and_its_side_on_the_last_line_of_an_operation(tmp_path: Path
         ["", "Kontostand am 30.11.2026, Auszug Nr. 11", "1.000,00"],
         ["03.12.2026", "Lastschrift Stadtwerke Musterstadt", "-85,00"],
         ["05.12.2026", "Baeckerei", "-4,10"],
-        ["28.12.2026", "Gehalt", "2.100,00"],
+        ["28.12.2026", "Gehalt", "+2.100,00"],
         ["29.12.2026", "Miete", "-700,00"],
     ]
 
@@ -271,7 +271,7 @@ def test_the_label_before_the_date(tmp_path: Path) -> None:
     assert _read(tmp_path, page) == [
         ["Description", "Date de reservation", "Montant"],
         ["Boulangerie du Port Mastercard Restaurants", "03/12/2026", "-4,10 €"],
-        ["Paie", "28/12/2026", "1.500,00 €"],
+        ["Paie", "28/12/2026", "+1.500,00 €"],
     ]
 
 

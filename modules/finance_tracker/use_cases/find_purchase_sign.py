@@ -19,7 +19,7 @@ from itertools import chain
 from modules.finance_tracker.entities.bank_statement import LineDoubt
 from modules.finance_tracker.use_cases.category_rules import thanks_for_a_payment
 from modules.finance_tracker.use_cases.name_merchant import read_label
-from modules.finance_tracker.use_cases.read_lines import Line, Lines
+from modules.finance_tracker.use_cases.read_lines import Line, Lines, asks_sign
 from modules.finance_tracker.use_cases.read_surroundings import Surroundings, WrittenBalance
 
 # Un solde, un total ou un montant mal lu n'est pas un achat, et il est presque toujours positif.
@@ -88,7 +88,7 @@ def may_be_purchases(tables: Sequence[Lines]) -> bool:
         tables: Les tableaux du relevé.
     """
     unsaid = [line for table in tables if not table.says_what_comes_in for line in table.lines]
-    return bool(unsaid) and not any(map(_asks_sign, unsaid))
+    return bool(unsaid) and not any(map(asks_sign, unsaid))
 
 
 def turn_around(around: Surroundings, lines: Lines) -> tuple[Surroundings, Lines]:
@@ -103,7 +103,7 @@ def turn_around(around: Surroundings, lines: Lines) -> tuple[Surroundings, Lines
         for name, currency, balance, before in lines.balances
     )
     # Là où les soldes ont dit le sens des autres, une ligne sans signe est peut-être un paiement.
-    are_all_purchases = all(_asks_sign(line) for line in lines.lines)
+    are_all_purchases = all(asks_sign(line) for line in lines.lines)
     turned = tuple(_turned(line, are_all_purchases) for line in lines.lines)
     balances = tuple(map(owed_balance, around.balances))
     return replace(around, balances=balances), replace(lines, lines=turned, balances=on_lines)
@@ -127,7 +127,3 @@ def _turned(line: Line, is_purchase: bool) -> Line:
     if operation.amount is not None:
         operation = replace(operation, amount=-operation.amount)
     return with_owed_balance(replace(line, operation=operation))
-
-
-def _asks_sign(line: Line) -> bool:
-    return LineDoubt.NO_SIGN in line.operation.doubts

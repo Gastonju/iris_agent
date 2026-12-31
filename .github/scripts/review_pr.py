@@ -92,6 +92,7 @@ SENSITIVE_PATH_PREFIXES = (
     # gardée sur le PC, et l'accord donné pour lire sa banque.
     "shared/bookkeeping.py",
     "shared/clean_text.py",
+    "shared/pdf_text/pdf_rows.py",
     "shared/pdf_text/pdf_table.py",
     "shared/pdf_text/pdf_words.py",
     "shared/pdf_text/short_days.py",

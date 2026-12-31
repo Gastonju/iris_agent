@@ -14,14 +14,23 @@ from shared.table_cells import find_habits, month_number, simple_text
 # « 2026-12-03 », « 2026/12/3 », « 2026. 12. 03. » et « 20261203 ».
 _YEAR_FIRST = re.compile(r"(\d{4})([-/.]) ?(\d{1,2})\2 ?(\d{1,2})\.?")
 _ALL_DIGITS = re.compile(r"(20\d{2})(\d{2})(\d{2})")
+# « 04 05 » et « 04 05 2026 », dans une colonne de jours.
+_SPACED = re.compile(r"(\d{2}) (\d{2})(?: (\d{4}|\d{2}))?")
 _NUMBERS = re.compile(r"(\d{1,2})[/.\-](\d{1,2})(?:[/.\-](\d{4}|\d{2}))?\.?")
-_DAY_THEN_MONTH = re.compile(r"(\d{1,2})(?:er|st|nd|rd|th)? ([a-z]{3,9})(?: (\d{4}|\d{2}))?")
-_MONTH_THEN_DAY = re.compile(r"([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)?(?: (\d{4}))?")
+# Aussi « 04MAY2026 », « MAY04 » et « 4 de mayo de 2026 ».
+_DAY_THEN_MONTH = re.compile(
+    r"(\d{1,2})(?:er|st|nd|rd|th)? ?(?:de )?([a-z]{3,9})(?: ?(?:de )?(\d{4}|\d{2}))?"
+)
+_MONTH_THEN_DAY = re.compile(r"([a-z]{3,9}) ?(\d{1,2})(?:st|nd|rd|th)?(?: (\d{4}))?")
 # Les mêmes au milieu d'une phrase, et entières.
 _YEAR_FIRST_INSIDE = re.compile(r"(?<![\d/.\-])(\d{4})([-/.]) ?(\d{1,2})\2 ?(\d{1,2})(?!\d)")
 _NUMBERS_INSIDE = re.compile(r"(?<![\d/.\-])(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|\d{2})(?![\d/\-])")
-_DAY_THEN_MONTH_INSIDE = re.compile(r"\b(\d{1,2})(?:er|st|nd|rd|th)? ([a-z]{3,9}) (\d{4}|\d{2})\b")
+_DAY_THEN_MONTH_INSIDE = re.compile(
+    r"\b(\d{1,2})(?:er|st|nd|rd|th)? ?(?:de )?([a-z]{3,9}) ?(?:de )?(\d{4}|\d{2})\b"
+)
 _MONTH_THEN_DAY_INSIDE = re.compile(r"\b([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)? (\d{4})\b")
+# « APR 30/26 » : la barre est devant l'année.
+_MONTH_DAY_YEAR_INSIDE = re.compile(r"\b([^\W\d_]{3,9})\.? (\d{1,2})/(\d{2})\b(?!/)")
 # « 12/2026 » et « décembre 2026 ».
 _MONTH_INSIDE = re.compile(r"(?<![\d/.\-])(\d{1,2})[/.\-](\d{4})(?!\d)")
 _WRITTEN_MONTH_INSIDE = re.compile(r"\b([a-z]{3,9}) (\d{4})\b")
@@ -114,8 +123,10 @@ def add_years(rows: Sequence[Sequence[str]], others: Sequence[str], today: date)
 
 
 def _bare(text: str) -> str:
-    """« jeu. 03/12* » devient « 03/12 ». « Mar 3 », lui, est le 3 mars."""
+    """« jeu. 03/12* » et « 03 12 » deviennent « 03/12 ». « Mar 3 », lui, est le 3 mars."""
     text = text.strip("* ")
+    if _SPACED.fullmatch(text):
+        return text.replace(" ", "/")
     first, _, rest = text.partition(" ")
     return rest if simple_text(first) in _WEEKDAYS and not _is_date(text) else text
 
@@ -231,6 +242,8 @@ def _whole_days(text: str, month_first: bool) -> Iterator[date]:
         days.append(_day(found[3], month_number(found[2]), found[1]))
     for found in _MONTH_THEN_DAY_INSIDE.finditer(plain):
         days.append(_day(found[3], month_number(found[1]), found[2]))
+    for found in _MONTH_DAY_YEAR_INSIDE.finditer(text):
+        days.append(_day(found[3], month_number(simple_text(found[1])), found[2]))
     months = [(found[2], int(found[1])) for found in _MONTH_INSIDE.finditer(text)]
     months += [
         (found[2], month)

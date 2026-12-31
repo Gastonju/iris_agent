@@ -191,11 +191,11 @@ class StatementReview(QWidget):
         theme, body = self._theme, QWidget()
         self._known = self._compared()
         self._column = make_column(body)
-        title = (
-            tr("Vérifie ce qu'Iris a lu")
-            if self._drafts
-            else tr("Iris n'est pas sûr des colonnes : vérifie-les")
-        )
+        title = tr("Vérifie ce qu'Iris a lu")
+        if not self._drafts:
+            title = tr("Iris n'est pas sûr des colonnes : vérifie-les")
+        elif self._is_all_right():
+            title = tr("Tout est lu, et le compte est bon.")
         self._column.addWidget(make_label(title, color=theme.slate_900, size=16, bold=True))
         note = (
             tr("Ta banque a donné ces opérations, et Iris ne les range pas sans toi.")
@@ -237,6 +237,17 @@ class StatementReview(QWidget):
         """Refait la page si le livre a changé : des lignes y sont peut-être déjà."""
         if self._compared() != self._known:
             self.show_again()
+
+    def _is_all_right(self) -> bool:
+        """Vrai si chaque ligne est lue sans question, et si les soldes le confirment."""
+        statement = self._statement
+        if statement.unread_pages or self._draft.not_shown:
+            return False
+        if statement.asks_day_order or statement.asks_if_card:
+            return False
+        return not self._is_from_bank and all(
+            draft.gap == 0 and not draft.waiting and not draft.unreadable for draft in self._drafts
+        )
 
     def _compared(self) -> list[tuple[str, ...]]:
         return [draft.known for draft in self._drafts]
@@ -427,6 +438,10 @@ class StatementReview(QWidget):
                 "{n} lignes à vérifier sont sans réponse : elles ne seront pas enregistrées.",
             )
             layout.addWidget(make_paragraph(text, theme.amber_dark))
+        ready = sum(len(draft.ready) for draft in drafts)
+        if 1 < ready < waiting:
+            text = tr("{n} d'entre elles n'attendent que ton oui.").format(n=number(ready, 0))
+            layout.addWidget(make_paragraph(text, theme.slate_600))
         if erased := sum(draft.erased for draft in drafts):
             text = counted(
                 erased,
@@ -455,15 +470,25 @@ class StatementReview(QWidget):
             text = tr("Terminer")
         elif not count and self._has_a_balance():
             text = tr("Enregistrer le solde")
-        # Un bouton sans effet se voit : gris, avec la raison juste au-dessus.
-        save = make_button(
-            text,
-            bg=theme.slate_100 if problem else theme.teal,
-            fg=theme.slate_500 if problem else theme.white,
-        )
+        buttons = []
+        if ready > 1:
+            # Le bouton le plus visible ne doit pas être celui qui laisse ces lignes de côté.
+            keep_text = tr("Garder ces {n} lignes").format(n=number(ready, 0))
+            keep = make_button(keep_text, bg=theme.teal, fg=theme.white)
+            keep.clicked.connect(self._keep_ready)
+            buttons.append(keep)
+        if ready > 1 and not problem:
+            save = quiet_button(theme, text)
+        else:
+            # Un bouton sans effet se voit : gris, avec la raison juste au-dessus.
+            save = make_button(
+                text,
+                bg=theme.slate_100 if problem else theme.teal,
+                fg=theme.slate_500 if problem else theme.white,
+            )
         save.setEnabled(not problem)
         save.clicked.connect(lambda: self._on_save(self._draft.choices()))
-        buttons = [save, _forget_button(theme, self._finance, tr("Annuler"))]
+        buttons += [save, _forget_button(theme, self._finance, tr("Annuler"))]
         if self._statement.columns and not self._draft.shows_columns:
             columns = quiet_button(theme, tr("Iris a mal lu ?"))
             columns.clicked.connect(self._show_columns)
@@ -514,9 +539,13 @@ class StatementReview(QWidget):
 
     def _lists(self) -> list[tuple[PartDraft, Sequence[int], Callable[[PartDraft], QWidget]]]:
         """Les lignes de chaque compte et leur titre : ce qui attend une réponse vient d'abord."""
-        drafts = self._drafts
+        drafts, make_head = self._drafts, self._to_check_head
         return [
-            *((draft, draft.to_check, self._to_check_head) for draft in drafts),
+            *(
+                # Celles qui ont déjà leur réponse passent après : les autres s'y cacheraient.
+                (draft, sorted(draft.to_check, key=draft.is_waiting, reverse=True), make_head)
+                for draft in drafts
+            ),
             *((draft, draft.unreadable, self._unreadable_head) for draft in drafts),
             *((draft, draft.sure, self._sure_head) for draft in drafts),
             *((draft, draft.refused, self._refused_head) for draft in drafts),
@@ -571,12 +600,27 @@ class StatementReview(QWidget):
     def _refused_head(self, draft: PartDraft) -> QWidget:
         ranks = draft.refused
         title = counted(len(ranks), "{n} ligne déjà écartée", "{n} lignes déjà écartées")
-        return self._head(draft, ranks, title)
+        return self._head(draft, ranks, title, behind=draft.left_behind)
 
     def _head(
-        self, draft: PartDraft, ranks: Sequence[int], title: str, note: str = "", color: str = ""
+        self,
+        draft: PartDraft,
+        ranks: Sequence[int],
+        title: str,
+        note: str = "",
+        color: str = "",
+        behind: Sequence[int] = (),
     ) -> QWidget:
-        """Titre d'une liste. Un seul clic y donne le même sens à toutes ses lignes sans signe."""
+        """Titre d'une liste. Un seul clic y répond pour toutes ses lignes qui se ressemblent.
+
+        Args:
+            draft: Ce que la personne décide pour ce compte.
+            ranks: Rang de ces lignes.
+            title: Ce qu'elles sont.
+            note: Ce qu'il faut en faire.
+            color: Couleur du titre, celle du texte sans elle.
+            behind: Rang de celles, écartées la fois d'avant, à reprendre toutes ensemble.
+        """
         theme, name = self._theme, draft.part.name or draft.part.currency
         if name and len(self._drafts) > 1:
             title = f"{name} · {title}"
@@ -585,19 +629,37 @@ class StatementReview(QWidget):
         column.addWidget(make_paragraph(title, color or theme.slate_900, size=14, bold=True))
         if note:
             column.addWidget(make_paragraph(note, theme.slate_600, size=12))
+        answers: list[QPushButton] = []
         if sum(map(draft.has_no_side, ranks)) > 1:
-            answers = _chips(
+            answers += _chips(
                 theme,
                 {tr("Tout cet argent sort"): False, tr("Tout cet argent entre"): True},
                 draft.shared_side(ranks),
                 partial(self._choose_every_side, draft, ranks),
             )
+        if len(behind) > 1:
+            text = tr("Reprendre ces {n} lignes").format(n=number(len(behind), 0))
+            take = quiet_button(theme, text)
+            take.clicked.connect(lambda: self._take_back(draft, behind))
+            answers.append(take)
+        if answers:
             column.addWidget(line_up(*answers))
         return head
 
     def _choose_every_side(self, draft: PartDraft, ranks: Sequence[int], comes_in: bool) -> None:
         """Donne le même sens à toutes les lignes qui n'en ont pas, comme sur un relevé de carte."""
         draft.choose_every_side(ranks, comes_in=comes_in)
+        self.show_again()
+
+    def _keep_ready(self) -> None:
+        """Garde d'un seul coup toutes les lignes qui n'attendent que cela."""
+        for draft in self._drafts:
+            draft.keep_all(draft.ready)
+        self.show_again()
+
+    def _take_back(self, draft: PartDraft, ranks: Sequence[int]) -> None:
+        """Garde d'un seul coup des lignes écartées la fois d'avant."""
+        draft.keep_all(ranks)
         self.show_again()
 
 
@@ -946,9 +1008,9 @@ class _Line(QWidget):
             }
             answers = _chips(theme, amounts, draft.is_other(index), self._choose_amount)
             self._column.addWidget(line_up(*answers))
-        if draft.has_no_side(index):
+        if draft.can_turn(index):
             texts = {tr("L'argent sort"): False, tr("L'argent entre"): True}
-            sides = _chips(theme, texts, draft.shared_side([index]), self._choose_side)
+            sides = _chips(theme, texts, draft.side(index), self._choose_side)
             self._column.addWidget(line_up(*sides))
         return body
 

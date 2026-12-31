@@ -51,7 +51,7 @@ def test_a_sum_without_mark_among_both_kinds_is_doubtful() -> None:
     part = only_part("""
         Date;Description;Montant
         03/12/2026;PAIEMENT RECU;1.850,00 CR
-        14/12/2026;LOYER;650,00
+        14/12/2026;MARTIN;650,00
         20/12/2026;ASSURANCE;-30,00
     """)
     assert (amounts(part), doubts(part)) == (["1850.00", "650.00", "-30.00"], [(), _NO_SIGN, ()])
@@ -62,8 +62,8 @@ def test_a_sum_without_mark_among_both_kinds_is_doubtful() -> None:
 def test_a_total_does_not_say_how_operations_are_signed(sign: str, words: str) -> None:
     part = only_part(f"""
         Date;Description;Montant
-        21/12/2026;LIBRAIRIE;813,89
-        22/12/2026;TELEPHONE;81,06
+        21/12/2026;MARTIN;813,89
+        22/12/2026;LEROY;81,06
         {words};{sign}894,95
     """)
     assert (amounts(part)[:2], doubts(part)[:2]) == (["813.89", "81.06"], [_NO_SIGN, _NO_SIGN])

@@ -665,6 +665,13 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "Tout cet argent sort": "All this money goes out",
     "Tout cet argent entre": "All this money comes in",
+    "Garder ces {n} lignes": "Keep these {n} lines",
+    "Reprendre ces {n} lignes": "Take these {n} lines back",
+    "Iris a compris le sens de cet argent d'après les mots, sans solde pour le prouver.": (
+        "Iris worked out from the words if this money comes in or goes out: no balance proves it."
+    ),
+    "{n} d'entre elles n'attendent que ton oui.": "{n} of them only wait for your yes.",
+    "Tout est lu, et le compte est bon.": "Everything was read, and the account adds up.",
     "L'argent sort": "Money goes out",
     "L'argent entre": "Money comes in",
     "Iris n'arrive pas à lire ce fichier : il est abîmé, ou c'est la photo d'un relevé en papier. "

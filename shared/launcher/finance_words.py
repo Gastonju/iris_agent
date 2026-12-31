@@ -98,7 +98,7 @@ PROBLEM_TEXTS = {
     ),
 }
 
-NO_SIGN, MAYBE_BALANCE = "no_sign", "balance"
+NO_SIGN, ONLY_WORDS, MAYBE_BALANCE = "no_sign", "only_words", "balance"
 # Ce qu'il faut vérifier sur une ligne, et pourquoi.
 DOUBT_TEXTS = {
     "no_day": "Iris n'arrive pas à lire sa date : cette ligne ne peut pas être enregistrée.",
@@ -112,6 +112,9 @@ DOUBT_TEXTS = {
         "montant : compare avec ton relevé."
     ),
     NO_SIGN: "Le relevé ne dit pas clairement si cet argent entre ou sort.",
+    ONLY_WORDS: (
+        "Iris a compris le sens de cet argent d'après les mots, sans solde pour le prouver."
+    ),
     "no_currency": (
         "Ta banque ne dit pas dans quelle devise est ce montant. Active cette ligne seulement s'il "
         "est dans celle du compte."
