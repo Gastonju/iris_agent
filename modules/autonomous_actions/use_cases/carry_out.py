@@ -12,6 +12,7 @@ from datetime import datetime
 from modules.autonomous_actions.use_cases.links import (
     Link,
     booking_link,
+    call_link,
     mail_link,
     whatsapp_link,
 )
@@ -50,6 +51,9 @@ def carry_out(step: Step, booking_name: str, desktop: Desktop, diary: Diary) -> 
         if diary.add_task(title_of(action), action.kind, action.due):
             return replace(step, status=StepStatus.DONE)
         return replace(step, status=StepStatus.DRAFT, problem=StepProblem.NOT_SAVED)
+    if isinstance(action, Booking) and action.way is Way.PHONE:
+        # D'abord ce qu'il faut dire. L'appel part d'un autre clic.
+        return replace(step, status=StepStatus.OPENED)
     shown = show(step, booking_name, desktop)
     if shown.problem is not None:
         return replace(shown, status=StepStatus.DRAFT)
@@ -60,7 +64,7 @@ def carry_out(step: Step, booking_name: str, desktop: Desktop, diary: Diary) -> 
 def show(step: Step, booking_name: str, desktop: Desktop) -> Step:
     """Ouvre la page ou l'appli d'une fiche, ou copie son texte, sans changer son état.
 
-    Un appel à passer, un évènement et une tâche n'ouvrent rien.
+    Un évènement et une tâche n'ouvrent rien.
     """
     action = step.action
     if isinstance(action, Message) and action.way is Way.COPY:
@@ -84,6 +88,8 @@ def leaves_text_out(action: Action, booking_name: str) -> bool:
 
 def _way_out(action: Action, booking_name: str) -> tuple[Link | None, str]:
     """Le lien à ouvrir, et le texte qu'il contient."""
+    if isinstance(action, Booking | Message) and action.way is Way.PHONE:
+        return call_link(action.phone), ""
     if isinstance(action, Booking) and action.way is Way.ONLINE:
         return booking_link(action), ""
     if isinstance(action, Booking) and action.way is Way.EMAIL:

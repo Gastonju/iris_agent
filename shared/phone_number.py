@@ -22,6 +22,10 @@ _ZERO_IS_DIALED = re.compile(r"(?:\+|00)[^0-9]*(?:39|378|225|226|229|242)")
 _INTERNATIONAL = re.compile(r"\+[1-9][0-9]{6,14}")
 _FRENCH = re.compile(r"\+33[1-9][0-9]{8}")
 _NOT_A_DIGIT = re.compile(r"[^0-9]")
+# Un numéro court d'un service, ou un numéro complet.
+_DIALED = re.compile(r"\+?[0-9]{2,15}")
+# Dans un numéro, ils commandent le téléphone au lieu d'appeler : renvoyer ses appels, par exemple.
+_COMMANDS = re.compile(r"[*#＊＃]")
 # « (+33) 6 » commence par son « + », pas par la parenthèse.
 _BEFORE_NUMBER = re.compile(r"^[^0-9+]+")
 _WIDE_PLUS = "\uff0b"
@@ -34,6 +38,19 @@ def is_international(phone: str) -> bool:
     # Il manque souvent deux chiffres à un numéro français mal recopié.
     pattern = _FRENCH if phone.startswith("+33") else _INTERNATIONAL
     return pattern.fullmatch(phone) is not None
+
+
+def to_dial(text: str) -> str:
+    """Le numéro à composer, tel qu'il part à l'appli d'appels.
+
+    Args:
+        text: Numéro tel qu'il est écrit.
+
+    Returns:
+        Des chiffres, et leur « + » s'il y est. Vide si ce n'est pas un numéro, ou s'il y en a deux.
+    """
+    number = "" if _COMMANDS.search(text) else tidy_phone(text, "")
+    return number if _DIALED.fullmatch(number) else ""
 
 
 def with_plain_digits(text: str) -> str:

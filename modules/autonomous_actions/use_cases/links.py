@@ -1,4 +1,4 @@
-"""Adresses qu'Iris ouvre : carte, recherche, WhatsApp, e-mail.
+"""Adresses qu'Iris ouvre : carte, recherche, WhatsApp, e-mail, appel.
 
 Tout ce qui vient de la personne ou de l'IA y est encodé : un texte ne peut ni ajouter un
 destinataire, ni changer de site.
@@ -13,7 +13,7 @@ from shared.action_texts import DETAIL, day_text
 from shared.actions import Booking, BookingKind
 from shared.email_address import is_email
 from shared.i18n import tr
-from shared.phone_number import is_international
+from shared.phone_number import is_international, to_dial
 
 # Limite de Google Maps.
 MAX_SEARCH_CHARS = 2_048
@@ -24,6 +24,7 @@ _MAPS = "https://www.google.com/maps/search/?api=1&query="
 _SEARCH = "https://www.google.com/search?q="
 _WHATSAPP = "https://wa.me/"
 _MAIL = "mailto:"
+_CALL = "tel:"
 _TO_REPLACE = "…"
 
 _RESTAURANT = "restaurant"
@@ -85,6 +86,12 @@ def mail_link(email: str, subject: str, body: str) -> Link:
         start = _shortened(f"{start}?subject=", title, MAX_MESSAGE_CHARS)
     mark = "&" if title else "?"
     return _with_text(start, f"{mark}body={_encoded(_lines(body, _MAIL_LINE_END))}")
+
+
+def call_link(phone: str) -> Link | None:
+    """Numéro passé à l'appli d'appels du PC. `None` s'il ne se compose pas (voir `to_dial`)."""
+    number = to_dial(phone)
+    return Link(_CALL + number) if number else None
 
 
 def _search_link(start: str, *words: str) -> Link:

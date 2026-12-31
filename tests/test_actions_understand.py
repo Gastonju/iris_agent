@@ -795,7 +795,9 @@ def test_an_event_lasts_a_day_at_most(minutes: object, kept: int) -> None:
 @pytest.mark.parametrize(
     ("way", "booking", "message"),
     [
-        ("phone", Way.PHONE, None),
+        ("phone", Way.PHONE, Way.PHONE),
+        ("Téléphone", Way.PHONE, Way.PHONE),
+        ("call", Way.PHONE, Way.PHONE),
         ("Email", Way.EMAIL, Way.EMAIL),
         ("whatsapp", Way.ONLINE, Way.WHATSAPP),
         ("copy", Way.ONLINE, Way.COPY),
@@ -807,6 +809,21 @@ def test_a_way_must_suit_the_card(way: object, booking: Way, message: Way | None
     """Une table ne se réserve pas par WhatsApp."""
     assert _only(_card("table", way=way)).way is booking
     assert _only(_card("message", way=way)).way is message
+
+
+@pytest.mark.parametrize("kind", ["message", "call", "appel", "Téléphone", "phone"])
+def test_a_call_is_understood_whatever_the_ai_names_it(kind: str) -> None:
+    """« Appelle Thomas » : un message par téléphone, que l'IA nomme parfois « call »."""
+    way = "phone" if kind == "message" else ""
+    call = _only(_card(kind, recipient="Thomas", way=way), "appelle Thomas")
+    assert call == Message("Thomas", way=Way.PHONE)
+    typed = _only(_card(kind, phone=TYPED_PHONE, way=way), f"appelle le {TYPED_PHONE}")
+    assert typed == Message(phone=PHONE, way=Way.PHONE)
+
+
+def test_a_message_becomes_a_call() -> None:
+    """« Appelle-le plutôt » : la même personne, et le même numéro."""
+    assert _corrected(_card("message", way="phone"), TO_THOMAS) == replace(TO_THOMAS, way=Way.PHONE)
 
 
 @pytest.mark.parametrize(

@@ -28,6 +28,7 @@ from shared.actions import (
     NewTask,
     Step,
     StepStatus,
+    Way,
     is_correctable,
 )
 from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
@@ -83,6 +84,7 @@ BLANKS: tuple[tuple[str, Action], ...] = (
     ("Cinéma", Booking(BookingKind.CINEMA)),
     ("Autre réservation", Booking(BookingKind.OTHER)),
     ("Message", Message()),
+    ("Appel", Message(way=Way.PHONE)),
     ("Évènement", NewEvent()),
     ("Tâche", NewTask()),
 )

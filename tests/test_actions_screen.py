@@ -119,6 +119,7 @@ from tests._portfolio import shown_button, shown_text
 
 _LEFT = Qt.MouseButton.LeftButton
 _CALL = replace(TABLE, way=Way.PHONE, phone="04 76 00 00 00")
+_TO_CALL = Message("Thomas", way=Way.PHONE, phone="+33612345678")
 _BOOK_BY_EMAIL = replace(TABLE, way=Way.EMAIL, email="table@example.com")
 _FILM = Booking(BookingKind.CINEMA, "Dune", day=FRIDAY, time=time(20), people=2)
 _EMAIL = replace(MESSAGE, way=Way.EMAIL, email="thomas@example.com")
@@ -1117,6 +1118,12 @@ def test_a_missing_field_stops_being_shown_once_filled(show: Show) -> None:
             "Prépare le message dans ton appli de mail. Tu choisis à qui l'envoyer, puis tu "
             "appuies sur Envoyer.",
         ),
+        (
+            _TO_CALL,
+            "Confirmer et appeler",
+            "Passe ce numéro à l'appli d'appels de ton PC, comme « Mobile connecté » sous Windows. "
+            "C'est toi qui parles.",
+        ),
         (_COPY, "Confirmer et copier le texte", "Copie le message. Tu le colles où tu veux."),
     ],
 )
@@ -1328,6 +1335,7 @@ def test_the_second_press_of_a_double_click_is_ignored(show: Show) -> None:
         (_BOOK_BY_EMAIL, "La demande est prête dans ton appli de mail.", "C'est réservé"),
         (MESSAGE, "Le message est prêt dans WhatsApp.", "C'est envoyé"),
         (_EMAIL, "Le message est prêt dans ton appli de mail.", "C'est envoyé"),
+        (_TO_CALL, "Ton appli d'appels s'ouvre avec ce numéro.", "C'est fait"),
     ],
 )
 def test_an_opened_action_waits_for_the_person(
@@ -1337,12 +1345,10 @@ def test_an_opened_action_waits_for_the_person(
     actions.put(1, status=StepStatus.OPENED)
     screen = show(actions)
     assert said in shown_text(screen)
-    # Un appel ne s'ouvre pas : il n'y a rien à rouvrir.
-    is_call = action == _CALL
-    assert _has_button(screen, "Ouvrir à nouveau") is not is_call
-    if not is_call:
-        _click(screen, "Ouvrir à nouveau")
-        assert actions.calls.pop() == ("open_again", 1)
+    # Au restaurant, l'appel n'est pas encore parti : le bouton dit quel numéro il compose.
+    again = {_CALL: "Appeler le 0476000000", _TO_CALL: "Appeler à nouveau"}
+    _click(screen, again.get(action, "Ouvrir à nouveau"))
+    assert actions.calls.pop() == ("open_again", 1)
     _click(screen, finish)
     assert actions.calls == [("finish", 1)] and actions.steps[0].status is StepStatus.DONE
 
@@ -1355,6 +1361,25 @@ def test_a_call_shows_the_number_and_what_to_say(show: Show) -> None:
     assert "04 76 00 00 00" in said.splitlines()
     assert "Je voudrais réserver une table pour 2 personnes" in said
     assert "La réservation est au nom de Martin." in said
+
+
+def test_a_number_that_cannot_be_dialed_has_no_button(show: Show) -> None:
+    """Deux numéros dans la case : la personne compose elle-même celui qu'elle veut."""
+    actions = FakeActions(replace(_CALL, phone="04 76 00 00 00 / 06 12 34 56 78"))
+    actions.put(1, status=StepStatus.OPENED)
+    screen = show(actions)
+    assert _has_button(screen, "C'est réservé")
+    assert not [text for text in _button_texts(screen) if text.startswith("Appeler")]
+
+
+@pytest.mark.parametrize("action", [_CALL, _TO_CALL])
+def test_without_an_app_to_call_the_number_stays_on_screen(show: Show, action: Action) -> None:
+    actions = FakeActions(action)
+    actions.put(1, status=StepStatus.OPENED, problem=StepProblem.NOT_OPENED)
+    said = shown_text(show(actions))
+    assert "ce PC n'a pas trouvé d'appli pour appeler. Compose le numéro sur ton téléphone." in said
+    assert "s'ouvre avec ce numéro" not in said
+    assert isinstance(action, Booking | Message) and action.phone in said.splitlines()
 
 
 def test_nothing_opened_is_said_first(show: Show) -> None:
@@ -1547,6 +1572,7 @@ def test_an_event_on_its_way_offers_no_button(show: Show) -> None:
         (DENTIST, True, "C'est dans l'agenda d'Iris, mais pas dans ton compte en ligne"),
         (_HOMEWORK, False, "C'est dans « À faire »."),
         (MESSAGE, False, "C'est envoyé."),
+        (_TO_CALL, False, "C'est fait."),
         (_COPY, False, "Le message est copié. Colle-le où tu veux."),
     ],
 )
@@ -3155,6 +3181,36 @@ def test_a_call_typed_with_spaces_is_confirmed(show: Show, tmp_path: Path) -> No
     assert bench.desktop.opened == []
     _click(screen, "Historique")
     assert "Table : La Table d'Ada" in shown_text(screen)
+
+
+def test_a_contact_is_called_in_two_clicks(show: Show, tmp_path: Path) -> None:
+    """Son nom suffit : le numéro vient du carnet, et rien ne part avant le clic."""
+    bench = ActionsBench(tmp_path, contacts=(Contact("Thomas", "+33612345678"),))
+    screen = show(bench.actions)
+    _click(screen, "Appel")
+    card = _cards(screen)[0]
+    assert "Il me manque le numéro de téléphone." in shown_text(card)
+    # Ni texte à écrire, ni « Facultatif » : un appel a besoin d'un numéro.
+    assert _cell_names(card) == ["À qui", "Par quel moyen", "Numéro de téléphone"]
+    _write(_named(card, "À qui"), "Thomas")
+    assert "Appel à Thomas" in shown_text(card) and bench.desktop.opened == []
+    _click(card, "Confirmer et appeler")
+    assert bench.desktop.opened == ["tel:+33612345678"]
+    assert "+33612345678" in shown_text(card).splitlines()
+    _click(card, "C'est fait")
+    assert "C'est fait." in shown_text(card) and "Tout est prêt" in shown_text(screen)
+
+
+def test_a_message_keeps_its_text_while_a_call_is_chosen(show: Show) -> None:
+    """« Par téléphone », puis « WhatsApp » : ce qui était écrit est toujours là."""
+    actions = FakeActions(MESSAGE)
+    screen = show(actions)
+    _click(screen, "Par téléphone")
+    assert "Message" not in _cell_names(_cards(screen)[0])
+    assert shown_button(screen, "Confirmer et appeler").isEnabled()
+    _click(screen, "WhatsApp")
+    assert "Message" in _cell_names(_cards(screen)[0])
+    assert actions.steps[0].action == MESSAGE
 
 
 def test_a_number_without_its_country_is_not_written_to(show: Show, tmp_path: Path) -> None:

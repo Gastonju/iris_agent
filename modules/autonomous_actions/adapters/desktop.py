@@ -7,6 +7,8 @@ import logging
 from PySide6.QtCore import QUrl, qInstallMessageHandler
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
+from shared.phone_number import to_dial
+
 logger = logging.getLogger(__name__)
 
 # Les seuls sites que fabrique `use_cases/links.py`.
@@ -21,7 +23,7 @@ class QtDesktop:
         """Ouvre une adresse fabriquée par `links.py`. Rend faux si rien ne s'ouvre."""
         url = QUrl(address, QUrl.ParsingMode.StrictMode)
         if not _is_expected(url):
-            logger.error("Lien refusé : ni e-mail, ni site attendu.")
+            logger.error("Lien refusé : ni e-mail, ni numéro, ni site attendu.")
             return False
         # Quand rien ne s'ouvre, Qt écrit le lien entier : destinataire, numéro et texte.
         messages = qInstallMessageHandler(lambda *_: None)
@@ -40,5 +42,9 @@ def _is_expected(url: QUrl) -> bool:
         return False
     if url.scheme() == "mailto":
         return True
+    if url.scheme() == "tel":
+        # Un numéro seul : « * » ou « # » commanderaient le téléphone.
+        number = to_dial(url.path())
+        return bool(number) and url.toString() == f"tel:{number}"
     is_plain = not url.userInfo() and url.port() == _NO_PORT
     return url.scheme() == "https" and url.host() in _SITES and is_plain

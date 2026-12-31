@@ -33,7 +33,7 @@ from shared.actions import (
 )
 from shared.i18n import translator
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.phone_number import is_international, tidy_phone
+from shared.phone_number import is_international, tidy_phone, to_dial
 
 NOW = datetime(2026, 12, 29, 18, 0)
 FRIDAY = date(2027, 1, 1)
@@ -86,6 +86,10 @@ def _back_to_french() -> Iterator[None]:
         (Message(text="Salut", way=Way.EMAIL, email="thomas@exemple"), (Field.EMAIL,)),
         # L'adresse ne sert pas : elle n'empêche rien.
         (Message(text="Salut", way=Way.WHATSAPP, email="thomas@exemple"), ()),
+        # On ne dit rien à Iris de ce qu'on va dire : il ne faut qu'un numéro, même sans indicatif.
+        (Message("Thomas", way=Way.PHONE), (Field.PHONE,)),
+        (Message(way=Way.PHONE, phone="0470123456"), ()),
+        (Message(way=Way.PHONE, phone="06 12 34 5O"), (Field.PHONE,)),
         (NewEvent(), (Field.WHAT, Field.DAY)),
         (NewEvent("Dentiste", day=FRIDAY), ()),
         (NewTask(), (Field.WHAT,)),
@@ -215,6 +219,8 @@ def test_titles_and_summaries() -> None:
         assert title_of(action) == "Maths, salle B12, 14:00"
     assert title_of(Message(recipient="Thomas", text="secret")) == "Message à Thomas"
     assert summary_of(Message(text="secret")) == ""
+    assert title_of(Message("Thomas", way=Way.PHONE)) == "Appel à Thomas"
+    assert title_of(Message(way=Way.PHONE, phone="0470123456")) == "Appel"
 
 
 def test_the_past_does_not_invent_an_hour() -> None:
@@ -261,11 +267,14 @@ def test_every_text_exists_in_english() -> None:
         ("Confirmer et voir quoi dire", "say"),
         ("Confirmer et ouvrir l'e-mail", "email"),
         ("Confirmer et ouvrir WhatsApp", "WhatsApp"),
+        ("Confirmer et appeler", "call"),
+        ("Appeler le {number}", "Call {number}"),
         ("Confirmer et copier le texte", "copy"),
         ("Confirmer et ajouter à l'agenda", "calendar"),
         ("Confirmer et noter la tâche", "task"),
         ("C'est réservé", "booked"),
         ("C'est envoyé", "sent"),
+        ("C'est fait", "done"),
     ],
 )
 def test_a_button_announces_the_same_thing_in_english(button: str, word: str) -> None:
@@ -313,6 +322,30 @@ def test_private_words_stay_out_of_repr() -> None:
 def test_a_phone_number_is_never_guessed(text: str, country: str, tidy: str) -> None:
     """L'indicatif n'est ajouté que sur un PC français, à un numéro français."""
     assert tidy_phone(text, country) == tidy
+
+
+@pytest.mark.parametrize(
+    ("text", "dialed"),
+    [
+        ("+33612345678", "+33612345678"),
+        ("04 76 00 00 00", "0476000000"),
+        ("0470/12.34.56", "0470123456"),
+        ("3631", "3631"),
+        # Deux numéros, un poste, une lettre : lequel appeler ?
+        ("04 76 00 00 00 / 06 12 34 56 78", ""),
+        ("04 76 00 00 00 poste 12", ""),
+        ("06 12 34 56 7O", ""),
+        ("", ""),
+        ("5", ""),
+        # Des commandes du téléphone : renvoyer ses appels, cacher son numéro.
+        ("*21*0612345678#", ""),
+        ("#31#0612345678", ""),
+        ("\uff0a21\uff0a0612345678\uff03", ""),
+    ],
+)
+def test_only_a_number_is_dialed(text: str, dialed: str) -> None:
+    """Un signe en trop, et le téléphone obéirait au lieu d'appeler."""
+    assert to_dial(text) == dialed
 
 
 def test_a_number_from_overseas_does_not_get_the_code_of_france() -> None:

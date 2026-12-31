@@ -17,6 +17,7 @@ from modules.autonomous_actions.use_cases.links import (
     MAX_MESSAGE_CHARS,
     MAX_SEARCH_CHARS,
     booking_link,
+    call_link,
     mail_link,
     whatsapp_link,
 )
@@ -217,7 +218,9 @@ def test_qt_opens_exactly_the_address(opened: list[QUrl]) -> None:
         whatsapp_link("", TRICKY),
         mail_link("a+b@c.fr", TRICKY, TRICKY),
         mail_link("", "", TRICKY),
+        *filter(None, map(call_link, (PHONE, "04 76 00 00 00", "3631"))),
     ]
+    assert len(links) == 9
     assert all(QtDesktop().open(link.address) for link in links)
     seen = [url.toString(QUrl.ComponentFormattingOption.FullyEncoded) for url in opened]
     assert seen == [link.address for link in links]
@@ -242,7 +245,19 @@ def test_qt_opens_exactly_the_address(opened: list[QUrl]) -> None:
         "calc.exe",
         "javascript:alert(1)",
         "ms-settings:privacy",
-        "tel:+33612345678",
+        # Un numéro seul s'appelle. Le reste commanderait le téléphone, ou en cacherait un autre.
+        "tel:",
+        "tel:*21*0612345678#",
+        "tel:%2A21%2A0612345678%23",
+        "tel:0612345678#31",
+        "tel:0612345678?call=0700000000",
+        "tel:0612345678;ext=12",
+        "tel:0612345678,0700000000",
+        "tel:06 12 34 56 78",
+        "tel://0612345678",
+        "tel:abc",
+        "sms:+33612345678",
+        "ms-phone:calling",
     ],
 )
 def test_nothing_else_opens(

@@ -949,6 +949,12 @@ NEW = Message("Thomas", "Salut")
             (THOMAS,),
             replace(NEW, phone=THOMAS.phone, email=THOMAS.email, way=Way.COPY),
         ),
+        # « Appelle Thomas » : c'est son numéro qu'il faut.
+        (
+            Message("Thomas", way=Way.PHONE),
+            (THOMAS,),
+            Message("Thomas", way=Way.PHONE, phone=THOMAS.phone, email=THOMAS.email),
+        ),
         # Un numéro sans indicatif ne marche pas dans WhatsApp.
         (
             NEW,
@@ -1140,6 +1146,7 @@ def test_the_country_is_the_one_of_the_system(
             "mailto:t@example.com?subject=Ce soir&body=On se voit à 20 h ?",
             "opened",
         ),
+        (Message("Thomas", way=Way.PHONE, phone="+33612345678"), "tel:+33612345678", "opened"),
         (COPY, None, "done"),
         (EVENT, None, "done"),
         (TASK, None, "done"),
@@ -1164,6 +1171,35 @@ def test_what_one_click_does(
     assert bench.diary.tasks == ([(TASK.title, TASK.kind, TASK.due)] if action == TASK else [])
     # Seul ce qui est fini va dans l'historique.
     assert len(bench.actions.history) == (status == "done")
+
+
+def test_a_booking_by_phone_is_called_on_another_click(make_bench: MakeBench) -> None:
+    """Le premier clic montre quoi dire. Appeler tout de suite prendrait la personne de court."""
+    bench = make_bench()
+    step_id = bench.confirm(replace(TABLE, way=Way.PHONE, phone="04 76 00 00 00"))
+    assert bench.desktop.opened == []
+    bench.actions.open_again(step_id)
+    assert bench.desktop.opened == ["tel:0476000000"]
+    assert bench.step(step_id).status is StepStatus.OPENED
+    # Deux numéros : Iris n'en choisit pas un.
+    two = bench.confirm(replace(TABLE, way=Way.PHONE, phone="04 76 00 00 00 / 06 12 34 56 78"))
+    bench.actions.open_again(two)
+    assert len(bench.desktop.opened) == 1
+
+
+def test_a_call_without_any_app_can_still_be_dialed(make_bench: MakeBench) -> None:
+    bench = make_bench()
+    bench.desktop.can_open = False
+    step_id = bench.confirm(Message("Thomas", way=Way.PHONE, phone="+33612345678"))
+    step = bench.step(step_id)
+    assert (step.status, step.problem) == (StepStatus.DRAFT, StepProblem.NOT_OPENED)
+
+
+def test_a_finished_call_is_remembered_without_its_number(make_bench: MakeBench) -> None:
+    bench = make_bench()
+    bench.actions.finish(bench.confirm(Message("Thomas", way=Way.PHONE, phone="+33612345678")))
+    (past,) = bench.actions.history
+    assert past.title == "Appel à Thomas" and past.starts is None
 
 
 def test_what_iris_added_to_a_title_is_said_with_commas_elsewhere(make_bench: MakeBench) -> None:

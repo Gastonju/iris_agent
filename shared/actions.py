@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 
 from shared.email_address import is_email
-from shared.phone_number import is_international
+from shared.phone_number import is_international, to_dial
 from shared.task_kind import TaskKind
 
 MAX_SHORT_CHARS = 120
@@ -38,7 +38,7 @@ class Way(StrEnum):
 
     # Page de recherche ouverte dans le navigateur.
     ONLINE = "online"
-    # Iris montre le numéro et ce qu'il faut dire. Il n'appelle pas.
+    # Iris montre le numéro, et le passe d'un clic à l'appli d'appels. C'est la personne qui parle.
     PHONE = "phone"
     EMAIL = "email"
     WHATSAPP = "whatsapp"
@@ -47,7 +47,7 @@ class Way(StrEnum):
 
 
 BOOKING_WAYS = (Way.ONLINE, Way.PHONE, Way.EMAIL)
-MESSAGE_WAYS = (Way.WHATSAPP, Way.EMAIL, Way.COPY)
+MESSAGE_WAYS = (Way.WHATSAPP, Way.EMAIL, Way.PHONE, Way.COPY)
 
 
 class Field(StrEnum):
@@ -84,7 +84,10 @@ class Booking:
 
 @dataclass(frozen=True)
 class Message:
-    """Un message à préparer. Iris l'écrit, la personne appuie sur « Envoyer »."""
+    """Quelqu'un à joindre. Iris écrit le message, la personne appuie sur « Envoyer ».
+
+    Par téléphone, c'est un appel : son texte ne sert pas.
+    """
 
     recipient: str = field(default="", repr=False)
     text: str = field(default="", repr=False)
@@ -118,6 +121,11 @@ class NewTask:
 Action = Booking | Message | NewEvent | NewTask
 
 
+def is_call(action: Action) -> bool:
+    """La personne veut parler à quelqu'un, et non lui écrire. Réserver par téléphone est à part."""
+    return isinstance(action, Message) and action.way is Way.PHONE
+
+
 def missing_fields(action: Action, now: datetime) -> tuple[Field, ...]:
     """Ce qu'il faut encore remplir, ou corriger, avant de pouvoir confirmer.
 
@@ -130,6 +138,8 @@ def missing_fields(action: Action, now: datetime) -> tuple[Field, ...]:
     if isinstance(action, Booking):
         return _missing_in_booking(action, now)
     if isinstance(action, Message):
+        if action.way is Way.PHONE:
+            return () if to_dial(action.phone) else (Field.PHONE,)
         found = [] if action.text.strip() else [Field.TEXT]
         if action.way is None:
             found.append(Field.WAY)
@@ -277,7 +287,7 @@ def as_agreed(opened: Booking, agreed: Booking) -> Booking:
 
 @dataclass(frozen=True)
 class Contact:
-    """Quelqu'un à qui la personne écrit. Jamais envoyé à l'IA."""
+    """Quelqu'un que la personne joint. Jamais envoyé à l'IA."""
 
     name: str = field(repr=False)
     phone: str = field(default="", repr=False)

@@ -608,6 +608,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Cinéma": "Cinema",
     "Réservation": "Booking",
     "Message à {name}": "Message to {name}",
+    "Appel à {name}": "Call to {name}",
+    "Appel": "Call",
     "Message": "Message",
     "Évènement": "Event",
     "{day} à {time}": "{day} at {time}",
@@ -675,11 +677,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Iris prépare tes fiches…": "Iris is preparing your cards…",
     (
-        "Iris n'a pas trouvé d'action à préparer. Il sait préparer une réservation ou un message, "
-        "et noter un évènement ou une tâche."
+        "Iris n'a pas trouvé d'action à préparer. Il sait préparer une réservation, un message ou "
+        "un appel, et noter un évènement ou une tâche."
     ): (
-        "Iris found nothing to prepare. It can prepare a booking or a message, and note an event "
-        "or a task."
+        "Iris found nothing to prepare. It can prepare a booking, a message or a call, and note an "
+        "event or a task."
     ),
     (
         "Iris n'a rien trouvé à préparer ni à changer. Une fiche se confirme avec son bouton, et "
@@ -742,7 +744,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Choisir le jour": "Choose the day",
     "Choisir l'heure": "Choose the time",
     "Comment réserver": "How to book",
-    "Comment l'envoyer": "How to send it",
+    "Par quel moyen": "By what means",
     "En ligne": "Online",
     "Par téléphone": "By phone",
     "Par e-mail": "By email",
@@ -825,6 +827,26 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris l'ajoute à ton agenda…": "Iris is adding it to your calendar…",
     "La page est ouverte dans ton navigateur.": "The page is open in your browser.",
     "Appelle ce numéro.": "Call this number.",
+    "Appeler le {number}": "Call {number}",
+    "Appeler à nouveau": "Call again",
+    "Confirmer et appeler": "Confirm and call",
+    (
+        "Passe ce numéro à l'appli d'appels de ton PC, comme « Mobile connecté » sous Windows. "
+        "C'est toi qui parles."
+    ): (
+        "Gives this number to the calling app of your PC, like Phone Link on Windows. You do the "
+        "talking."
+    ),
+    (
+        "Ton appli d'appels s'ouvre avec ce numéro. Si rien ne vient, compose-le sur ton téléphone."
+    ): "Your calling app opens with this number. If nothing comes, dial it on your phone.",
+    "Ensuite, clique ici sur « C'est fait ».": "Then click “It's done” here.",
+    (
+        "Rien ne s'est ouvert : ce PC n'a pas trouvé d'appli pour appeler. Compose le numéro sur "
+        "ton téléphone."
+    ): "Nothing opened: this PC found no app to make calls. Dial the number on your phone.",
+    "C'est fait": "It's done",
+    "C'est fait.": "It's done.",
     "À dire": "What to say",
     "La demande est prête dans ton appli de mail. Appuie sur Envoyer.": (
         "The request is ready in your email app. Press Send."

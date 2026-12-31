@@ -18,6 +18,7 @@ from shared.actions import (
     NewTask,
     Step,
     StepStatus,
+    is_call,
     is_correctable,
     is_filled,
 )
@@ -47,8 +48,8 @@ WRONG_TEXTS = {
     Field.EMAIL: "Vérifie l'adresse e-mail.",
 }
 NOT_UNDERSTOOD = (
-    "Iris n'a pas trouvé d'action à préparer. Il sait préparer une réservation ou un message, et "
-    "noter un évènement ou une tâche."
+    "Iris n'a pas trouvé d'action à préparer. Il sait préparer une réservation, un message ou un "
+    "appel, et noter un évènement ou une tâche."
 )
 # Une fiche attend : la demande était peut-être de la confirmer, ou de noter ce qui est réservé.
 NOTHING_TO_CHANGE = (
@@ -80,6 +81,10 @@ def title_of(action: Action) -> str:
         if action.kind is BookingKind.CINEMA:
             return tr("Cinéma : {film}").format(film=action.what) if action.what else tr("Cinéma")
         return spoken(action.what) or tr("Réservation")
+    if isinstance(action, Message) and is_call(action):
+        if action.recipient:
+            return tr("Appel à {name}").format(name=action.recipient)
+        return tr("Appel")
     if isinstance(action, Message):
         if action.recipient:
             return tr("Message à {name}").format(name=action.recipient)

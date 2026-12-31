@@ -30,6 +30,7 @@ from shared.actions import (
     StepProblem,
     StepStatus,
     Way,
+    is_call,
     is_correctable,
     is_filled,
     missing_fields,
@@ -48,6 +49,7 @@ from shared.launcher.widgets import (
     style_frame,
     swap_widget,
 )
+from shared.phone_number import to_dial
 from shared.ui_theme.theme import Theme
 
 # Textes sources en français, à traduire avec `tr()` : le bouton, puis ce qui va se passer.
@@ -87,6 +89,11 @@ _IN_EMAIL_TO_SOMEONE = (
     "Prépare le message dans ton appli de mail. Tu choisis à qui l'envoyer, puis tu appuies sur "
     "Envoyer.",
 )
+_TO_CALL = (
+    "Confirmer et appeler",
+    "Passe ce numéro à l'appli d'appels de ton PC, comme « Mobile connecté » sous Windows. C'est "
+    "toi qui parles.",
+)
 _TO_COPY = ("Confirmer et copier le texte", "Copie le message. Tu le colles où tu veux.")
 _TO_AGENDA = (
     "Confirmer et ajouter à l'agenda",
@@ -99,7 +106,8 @@ _TO_TASKS_AND_ACCOUNT = (
 )
 OUTCOMES = (
     *(_IN_MAPS, _IN_SEARCH, _BY_PHONE, _BOOK_BY_EMAIL, _IN_WHATSAPP, _IN_WHATSAPP_TO_SOMEONE),
-    *(_IN_EMAIL, _IN_EMAIL_TO_SOMEONE, _TO_COPY, _TO_AGENDA, _TO_TASKS, _TO_TASKS_AND_ACCOUNT),
+    *(_IN_EMAIL, _IN_EMAIL_TO_SOMEONE, _TO_CALL, _TO_COPY),
+    *(_TO_AGENDA, _TO_TASKS, _TO_TASKS_AND_ACCOUNT),
 )
 OPENED_TEXTS = {
     Way.ONLINE: "La page est ouverte dans ton navigateur.",
@@ -108,6 +116,9 @@ OPENED_TEXTS = {
     Way.EMAIL: "Le message est prêt dans ton appli de mail. Appuie sur Envoyer.",
 }
 _BOOKING_EMAIL_OPENED = "La demande est prête dans ton appli de mail. Appuie sur Envoyer."
+_CALL_OPENED = (
+    "Ton appli d'appels s'ouvre avec ce numéro. Si rien ne vient, compose-le sur ton téléphone."
+)
 _TEXT_COPIED = (
     "C'est ouvert, mais ton texte est trop long pour y être déjà : Iris l'a copié. Colle-le, puis "
     "appuie sur Envoyer."
@@ -121,6 +132,11 @@ _THEN_BOOKED = (
     "le note dans ton agenda."
 )
 _THEN_SENT = "Ensuite, clique ici sur « C'est envoyé »."
+_THEN_CALLED = "Ensuite, clique ici sur « C'est fait »."
+_NO_CALL_APP = (
+    "Rien ne s'est ouvert : ce PC n'a pas trouvé d'appli pour appeler. Compose le numéro sur ton "
+    "téléphone."
+)
 _NOT_OPENED_DRAFT = (
     "Rien ne s'est ouvert : ce PC n'a pas trouvé d'appli pour ça. Choisis un autre moyen, ou "
     "réessaie."
@@ -138,10 +154,12 @@ _IN_AGENDA = "C'est dans ton agenda."
 _IN_TASKS = "C'est dans « À faire »."
 _COPIED = "Le message est copié. Colle-le où tu veux."
 _SENT = "C'est envoyé."
+_CALLED = "C'est fait."
 CARD_TEXTS = (
     *(_CONFIRM, _BOOKING_EMAIL_OPENED, _TEXT_TO_COPY, _TEXT_COPIED, _THEN_BOOKED, _THEN_SENT),
     *(_NOT_OPENED_DRAFT, _NOT_OPENED, _NOT_SAVED, _REFUSED, _CHANGED),
     *(_ONLY_HERE, _IN_AGENDA, _IN_TASKS, _COPIED, _SENT),
+    *(_CALL_OPENED, _THEN_CALLED, _NO_CALL_APP, _CALLED),
 )
 
 
@@ -163,6 +181,8 @@ def outcome_of(action: Action) -> tuple[str, str]:
         return _IN_WHATSAPP if action.phone else _IN_WHATSAPP_TO_SOMEONE
     if action.way is Way.EMAIL:
         return _IN_EMAIL if action.email else _IN_EMAIL_TO_SOMEONE
+    if action.way is Way.PHONE:
+        return _TO_CALL
     return _TO_COPY if action.way is Way.COPY else (_CONFIRM, "")
 
 
@@ -373,28 +393,30 @@ class StepCard(QWidget):
 
     def _build_opened(self, column: QVBoxLayout, step: Step) -> None:
         theme, action = self._theme, step.action
-        is_call = isinstance(action, Booking) and action.way is Way.PHONE
-        if isinstance(action, Booking) and is_call:
+        by_phone = isinstance(action, Booking | Message) and action.way is Way.PHONE
+        if isinstance(action, Booking | Message) and by_phone:
             number = make_paragraph(breakable(action.phone), theme.slate_900, size=26, bold=True)
             number.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             column.addWidget(number)
+        if isinstance(action, Booking) and by_phone:
             column.addWidget(self._build_speech(action))
         trouble = _trouble_of(step)
         if trouble:
             column.addWidget(make_paragraph(tr(trouble), theme.red))
-        is_open = step.problem is not StepProblem.NOT_OPENED
-        if is_open:
+        # Sans appli pour appeler, le numéro reste à composer soi-même : rien n'est à refaire.
+        is_open = step.problem is not StepProblem.NOT_OPENED or by_phone
+        if is_open and not (trouble and is_call(action)):
             column.addWidget(make_paragraph(_opened_text(step), theme.slate_600))
         if isinstance(action, Booking):
             self._fields = ActionFields(theme, action, is_opened=True)
             self._fields.edited.connect(self._on_edited)
             column.addWidget(self._fields)
-        finish_text = tr("C'est réservé") if isinstance(action, Booking) else tr("C'est envoyé")
-        buttons = [self._button(finish_text, self._finish, is_main=is_open)]
-        if not is_call:
-            again = self._button(tr("Ouvrir à nouveau"), self._open_again, is_main=not is_open)
+        buttons = [self._button(tr(_finish_text(action)), self._finish, is_main=is_open)]
+        again = _again_text(action)
+        if again:
             # Rien ne s'est ouvert : c'est la première chose à refaire.
-            buttons.insert(1 if is_open else 0, again)
+            place = 1 if is_open else 0
+            buttons.insert(place, self._button(again, self._open_again, is_main=not is_open))
         buttons.append(self._button(tr("Retirer"), self._drop))
         column.addLayout(_buttons_row(*buttons))
 
@@ -444,13 +466,29 @@ def _buttons_row(*buttons: QPushButton) -> FitRow:
 
 
 def _icon_of(action: Action) -> str:
+    if isinstance(action, Booking | Message) and action.way is Way.PHONE:
+        return "call"
     if isinstance(action, Message):
         return "email"
-    if isinstance(action, NewTask):
-        return "todo"
+    return "todo" if isinstance(action, NewTask) else "meeting"
+
+
+def _finish_text(action: Action) -> str:
+    """Le bouton qui dit que la personne a fini (texte source en français)."""
+    if isinstance(action, Booking):
+        return "C'est réservé"
+    return "C'est fait" if is_call(action) else "C'est envoyé"
+
+
+def _again_text(action: Action) -> str:
+    """Le bouton qui ouvre à nouveau, déjà traduit. Vide si ce numéro ne se compose pas."""
+    if is_call(action):
+        return tr("Appeler à nouveau")
     if isinstance(action, Booking) and action.way is Way.PHONE:
-        return "call"
-    return "meeting"
+        # Le numéro qui part, et non celui qui est écrit : la personne voit ce qu'elle appelle.
+        number = to_dial(action.phone)
+        return tr("Appeler le {number}").format(number=number) if number else ""
+    return tr("Ouvrir à nouveau")
 
 
 def _trouble_of(step: Step) -> str:
@@ -458,6 +496,8 @@ def _trouble_of(step: Step) -> str:
     if step.problem is StepProblem.NOT_SAVED:
         return _NOT_SAVED
     if step.problem is StepProblem.NOT_OPENED:
+        if isinstance(step.action, Booking | Message) and step.action.way is Way.PHONE:
+            return _NO_CALL_APP
         return _NOT_OPENED_DRAFT if step.status is StepStatus.DRAFT else _NOT_OPENED
     return ""
 
@@ -471,6 +511,8 @@ def _opened_text(step: Step) -> str:
     if isinstance(action, Booking):
         then = _THEN_BOOKED
         opened = _BOOKING_EMAIL_OPENED if action.way is Way.EMAIL else opened
+    elif is_call(action):
+        opened, then = _CALL_OPENED, _THEN_CALLED
     if step.is_text_copied:
         opened = _TEXT_COPIED
     return f"{tr(opened)} {tr(then)}"
@@ -482,6 +524,8 @@ def _done_text(step: Step) -> str:
         return _trouble_of(step)
     if isinstance(step.action, NewTask):
         return _IN_TASKS
+    if is_call(step.action):
+        return _CALLED
     if isinstance(step.action, Message):
         return _COPIED if step.action.way is Way.COPY else _SENT
     return _ONLY_HERE if step.is_only_on_this_pc else _IN_AGENDA

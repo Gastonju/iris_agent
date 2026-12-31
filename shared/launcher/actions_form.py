@@ -27,6 +27,7 @@ from shared.actions import (
     NewEvent,
     NewTask,
     Way,
+    is_call,
     is_filled,
 )
 from shared.clean_text import clean_line
@@ -111,8 +112,8 @@ class ActionFields(QWidget):
         # Numéro ou adresse tapés par la personne, et pour qui (vide : avant tout nom). Ils restent
         # sous un nom inconnu, mais un autre contact a les siens.
         self._by_hand: dict[str, tuple[str, str]] = {}
-        # Champs qui ne servent qu'à un moyen : le numéro, l'adresse, l'objet.
-        self._only_for: list[tuple[QWidget, Way]] = []
+        # Champs qui ne servent qu'à certains moyens : le numéro, l'adresse, l'objet, le texte.
+        self._only_for: list[tuple[QWidget, Sequence[Way | None]]] = []
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(_GAP_PX)
@@ -150,8 +151,14 @@ class ActionFields(QWidget):
 
     def _show_for_way(self) -> None:
         way = getattr(self.action, "way", None)
-        for part, needed in self._only_for:
-            part.setVisible(way is needed)
+        for part, ways in self._only_for:
+            part.setVisible(way in ways)
+        if isinstance(self.action, Message):
+            # Un appel a besoin d'un numéro. WhatsApp, lui, demande à qui écrire.
+            hint = (
+                "" if is_call(self.action) else tr("Facultatif : sinon, tu choisis dans WhatsApp")
+            )
+            self._phone.setPlaceholderText(hint)
 
     # ─── Une fiche de chaque sorte ────────────────────────────────────────────
 
@@ -181,7 +188,7 @@ class ActionFields(QWidget):
             self._add_text(tr(WHAT_NAMES[kind]), "what", booking.what, placeholder=wish)
         self._add_ways(tr("Comment réserver"), BOOKING_WAYS, booking.way)
         phone = self._line(booking.phone, lambda text: self._change(phone=_spoken_phone(text)))
-        self._add_for_way(Way.PHONE, Field.PHONE, tr("Numéro de téléphone"), phone)
+        self._add_for_ways((Way.PHONE,), Field.PHONE, tr("Numéro de téléphone"), phone)
         self._add_email(booking.email)
 
     def _build_agreed(self, booking: Booking) -> None:
@@ -214,20 +221,22 @@ class ActionFields(QWidget):
             self._by_hand = {way: (text, "") for way, text in given.items() if text}
         self._recipient.editingFinished.connect(self._end_name)
         self._layout.addWidget(Cell(self._theme, tr("À qui"), self._recipient))
-        self._add_ways(tr("Comment l'envoyer"), MESSAGE_WAYS, message.way)
+        self._add_ways(tr("Par quel moyen"), MESSAGE_WAYS, message.way)
         self._phone = self._line(
             message.phone, lambda text: self._type("phone", message_phone(text))
         )
-        self._phone.setPlaceholderText(tr("Facultatif : sinon, tu choisis dans WhatsApp"))
-        self._add_for_way(Way.WHATSAPP, Field.PHONE, tr("Numéro de téléphone"), self._phone)
+        ways = (Way.WHATSAPP, Way.PHONE)
+        self._add_for_ways(ways, Field.PHONE, tr("Numéro de téléphone"), self._phone)
         self._email = self._add_email(message.email)
         self._email.setPlaceholderText(tr("Facultatif : sinon, tu choisis dans ton appli"))
         subject = Cell(self._theme, tr("Objet"), self._text("subject", message.subject))
-        self._only_for.append((subject, Way.EMAIL))
+        self._only_for.append((subject, (Way.EMAIL,)))
         self._layout.addWidget(subject)
         text = TextBox(self._theme, MAX_TEXT_CHARS, message.text, keeps_lines=True)
         text.edited.connect(lambda written: self._change(text=written))
-        self._layout.addWidget(self._known(Field.TEXT, Cell(self._theme, tr("Message"), text)))
+        # Avant de choisir un moyen aussi : le message peut s'écrire en premier.
+        written_ways = (None, *(way for way in MESSAGE_WAYS if way is not Way.PHONE))
+        self._add_for_ways(written_ways, Field.TEXT, tr("Message"), text)
 
     def _build_event(self, event: NewEvent) -> None:
         self._add_text(tr("Titre"), "title", event.title, field=Field.WHAT)
@@ -355,12 +364,14 @@ class ActionFields(QWidget):
     def _add_email(self, text: str) -> TextBox:
         box = TextBox(self._theme, MAX_SHORT_CHARS, text)
         box.edited.connect(lambda typed: self._type("email", message_email(typed)))
-        self._add_for_way(Way.EMAIL, Field.EMAIL, tr("Adresse e-mail"), box)
+        self._add_for_ways((Way.EMAIL,), Field.EMAIL, tr("Adresse e-mail"), box)
         return box
 
-    def _add_for_way(self, way: Way, field: Field, label: str, widget: QWidget) -> None:
+    def _add_for_ways(
+        self, ways: Sequence[Way | None], field: Field, label: str, widget: QWidget
+    ) -> None:
         cell = self._known(field, Cell(self._theme, label, widget))
-        self._only_for.append((cell, way))
+        self._only_for.append((cell, ways))
         self._layout.addWidget(cell)
 
     def _add_ways(self, label: str, ways: Sequence[Way], chosen: Way | None) -> None:

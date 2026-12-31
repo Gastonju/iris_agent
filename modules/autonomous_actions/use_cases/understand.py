@@ -26,6 +26,7 @@ from shared.actions import (
     Message,
     NewEvent,
     NewTask,
+    Way,
 )
 from shared.ask_ai import LANGUAGE_NAMES, json_object
 from shared.clean_text import clean_line
@@ -96,8 +97,9 @@ que ni la demande ni le brouillon ne disent reste vide, Iris le demandera. Toute
 là : un texte inconnu ou inutile vaut "", un nombre inconnu ou inutile vaut 0.
 - `draft` : le numéro du brouillon que la fiche corrige, 0 si elle est nouvelle.
 - `type` : `table` (au restaurant), `cinema`, `other` (toute autre réservation), `{MESSAGE_TYPE}` \
-(écrire à quelqu'un), `{EVENT_TYPE}` (rendez-vous à noter dans l'agenda, ou chose à faire à une \
-heure précise), `task` (chose à faire, sans heure), `homework` (devoir à rendre), `exam` (examen).
+(écrire à quelqu'un, ou l'appeler tout de suite), `{EVENT_TYPE}` (rendez-vous à noter dans \
+l'agenda, ou chose à faire à une heure précise), `task` (chose à faire, sans heure), `homework` \
+(devoir à rendre), `exam` (examen).
 - `what` : le film, ce qu'on réserve (« coupe de cheveux »), ou le titre court de l'évènement ou \
 de la tâche. Pour une table, seulement un souhait (« en terrasse »). Vide pour un message.
 - `place` : le nom du restaurant, du cinéma ou du lieu, ou son genre si la personne ne dit que \
@@ -113,8 +115,9 @@ sans heure : vide. « ce soir à minuit » : 00:00, et `day` est demain.
 - `minutes` : la durée, si elle est dite : 120 pour « de 14 h à 16 h ».
 - `way` : pour une réservation, {", ".join(f"`{way}`" for way in BOOKING_WAYS)} ; pour un message, \
 {", ".join(f"`{way}`" for way in MESSAGE_WAYS)} (à coller soi-même, pour un SMS par exemple). Vide \
-si la personne ne le dit pas.
-- `recipient` : à qui écrire, comme la personne le nomme, sans rien autour (« Thomas » pour « mon \
+si la personne ne le dit pas. « Appelle Ada » : `{MESSAGE_TYPE}`, `{Way.PHONE}`, et `text` reste \
+vide. « Pense à appeler Ada » : `task`.
+- `recipient` : qui joindre, comme la personne le nomme, sans rien autour (« Thomas » pour « mon \
 pote Thomas »).
 - `phone`, `email` : ceux de la personne ou du lieu à joindre, recopiés de la demande, sinon \
 vides. Jamais ceux de la personne qui demande (« mon numéro, c'est le… »).

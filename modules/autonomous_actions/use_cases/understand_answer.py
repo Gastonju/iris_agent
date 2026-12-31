@@ -64,12 +64,14 @@ _DAY_MIN = 24 * 60
 _BOOKINGS = {kind.value: kind for kind in BookingKind}
 _TASKS = {kind.value: kind for kind in TaskKind}
 _KINDS = frozenset({*_BOOKINGS, *_TASKS, MESSAGE_TYPE, EVENT_TYPE})
+_CALL_WORDS = ("appel", "appeler", "call", "telephone")
 # Mots que l'IA met parfois à la place de ceux de la consigne, sans accents ni majuscules.
 _OTHER_WORDS = {
     **dict.fromkeys(("restaurant", "resto"), BookingKind.TABLE.value),
     **dict.fromkeys(("film", "movie"), BookingKind.CINEMA.value),
     **dict.fromkeys(("reservation", "booking"), BookingKind.OTHER.value),
     **dict.fromkeys(("sms", "mail", "email", "e-mail", "whatsapp"), MESSAGE_TYPE),
+    **dict.fromkeys((*_CALL_WORDS, Way.PHONE.value), MESSAGE_TYPE),
     **dict.fromkeys(("rdv", "rendez-vous", "evenement", "appointment"), EVENT_TYPE),
     "tache": TaskKind.TASK.value,
     "devoir": TaskKind.HOMEWORK.value,
@@ -298,7 +300,7 @@ def _card(
             recipient=clean_line(text(row.get("recipient")), MAX_SHORT_CHARS),
             text=text(row.get("text")),
             subject=clean_line(text(row.get("subject")), MAX_SHORT_CHARS),
-            way=_way(row.get("way"), MESSAGE_WAYS),
+            way=_way(row.get("way"), MESSAGE_WAYS) or _way(row.get("type"), (Way.PHONE,)),
             phone=phone,
             email=email,
         )
@@ -401,5 +403,6 @@ def _usual_way(phone: str, email: str) -> Way:
 
 
 def _way(value: object, allowed: Collection[Way]) -> Way | None:
-    word = _word(value)
+    word = plain(_word(value))
+    word = Way.PHONE.value if word in _CALL_WORDS else word
     return next((way for way in allowed if way.value == word), None)
