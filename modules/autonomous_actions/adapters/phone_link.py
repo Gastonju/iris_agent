@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import platform
+import re
 import time
 from collections.abc import Callable
 from threading import Event, Thread
@@ -16,6 +17,7 @@ from typing import Any, Protocol, TypeVar
 
 from PySide6.QtCore import QObject, Signal
 
+from shared.phone_number import to_dial
 from shared.ui_automation import connect
 
 logger = logging.getLogger(__name__)
@@ -29,8 +31,12 @@ _PROGRAM = "phoneexperiencehost.exe"
 _WINDOW_CLASS = "WinUIDesktopWin32WindowClass"
 # Identifiants relevés dans l'appli : les mêmes dans toutes les langues.
 _CALLS_TAB, _NUMBER_FIELD, _CALL_BUTTON = "CallingNodeAutomationId", "TextBox", "ButtonCall"
-# Le même numéro s'écrit « +33 6 12… » ou « 06 12… » : ses neuf derniers chiffres ne changent pas.
-_LAST_DIGITS = 9
+# L'Amérique du Nord écrit ses numéros sans indicatif et sans zéro : « (212) 555-0100 ».
+_NORTH_AMERICA = "1"
+# L'indicatif de chaque pays, un, deux ou trois chiffres (UIT, E.164).
+_COUNTRY = re.compile(
+    r"[17]|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|[0-9]{3}", re.ASCII
+)
 
 
 class Keypad(Protocol):
@@ -45,12 +51,16 @@ class Keypad(Protocol):
         ...
 
     def press_call(self) -> bool:
-        """Appuie sur « Appeler ». Faux si le bouton est éteint."""
+        """Appuie sur « Appeler », à côté du numéro lu en dernier. Faux si le bouton est éteint."""
         ...
 
 
 class AppNotReady(Exception):
-    """L'appli s'ouvre encore, montre autre chose, ou vient de se fermer."""
+    """L'appli s'ouvre encore, montre autre chose, ou vient de se fermer. Rien n'a été pressé."""
+
+
+class PressUnknown(Exception):
+    """L'appli n'a pas répondu à l'appui : l'appel est peut-être parti. Ne pas appuyer encore."""
 
 
 class PhoneLink(QObject):
@@ -58,6 +68,9 @@ class PhoneLink(QObject):
 
     # Vrai si « Appeler » a été pressé. Faux : c'est à la personne de le faire.
     finished = Signal(bool)
+
+    # Du fil de l'appel au fil Qt : l'annulation de cet appel, et sa réponse.
+    _answered = Signal(object, bool)
 
     def __init__(
         self, parent: QObject | None = None, *, open_keypad: Callable[[], Keypad] | None = None
@@ -71,6 +84,7 @@ class PhoneLink(QObject):
         super().__init__(parent)
         self._open_keypad = open_keypad or _WindowsKeypad
         self._cancelled = Event()
+        self._answered.connect(self._on_answered)
 
     def call(self, number: str) -> None:
         """Appelle ce numéro dès que l'appli, déjà en train de s'ouvrir, est prête.
@@ -95,6 +109,10 @@ class PhoneLink(QObject):
             # Le type seul : jamais le numéro.
             logger.error("Appel par Phone Link en échec : %s.", type(error).__name__)
             is_called = False
+        self._answered.emit(cancelled, is_called)
+
+    def _on_answered(self, cancelled: Event, is_called: bool) -> None:
+        # Relu ici, sur le fil Qt : un « stop » a pu arriver pendant le trajet.
         if not cancelled.is_set():
             logger.info("Phone Link : %s.", "appel lancé" if is_called else "bouton introuvable")
             self.finished.emit(is_called)
@@ -135,10 +153,22 @@ def place_call(
 
 
 def _is_same_number(shown: str, wanted: str) -> bool:
-    one, other = ("".join(filter(str.isdecimal, text)) for text in (shown, wanted))
-    if min(len(one), len(other)) < _LAST_DIGITS:
-        return one == other
-    return one[-_LAST_DIGITS:] == other[-_LAST_DIGITS:]
+    """Le même, chiffre pour chiffre, ou écrit comme dans son pays : « 06 12… » pour « +33 6 12… ».
+
+    Dans le doute, non : Iris réécrit le numéro.
+    """
+    # Vide si « * » ou « # » s'y trouve : ils commanderaient le téléphone.
+    written = to_dial(shown)
+    if not written or written == wanted:
+        return bool(written)
+    if written.startswith("+") or not wanted.startswith("+"):
+        return False
+    digits = wanted[1:]
+    if digits.startswith(_NORTH_AMERICA):
+        return written in (digits, digits[1:])
+    line = _COUNTRY.sub("", digits, count=1)
+    # Le zéro de l'Italie fait partie du numéro, même après l'indicatif.
+    return written == (line if line.startswith("0") else f"0{line}")
 
 
 class _WindowsKeypad:
@@ -146,6 +176,8 @@ class _WindowsKeypad:
 
     def __init__(self) -> None:
         self._automation, self._api = connect(transaction_timeout_ms=_ANSWER_TIMEOUT_MS)
+        # Celui de la page où le numéro a été lu : une autre page a peut-être le sien.
+        self._button: Any | None = None
 
     def number(self) -> str:
         return self._ask(lambda: str(self._value_of_number().CurrentValue or ""))
@@ -157,15 +189,22 @@ class _WindowsKeypad:
         return self._ask(self._press_call)
 
     def _press_call(self) -> bool:
-        button = self._find(self._window(), _CALL_BUTTON)
-        if button is None or not button.CurrentIsEnabled:
+        import comtypes
+
+        if self._button is None or not self._button.CurrentIsEnabled:
             return False
-        self._pattern(button, "Invoke").Invoke()
+        press = self._pattern(self._button, "Invoke")
+        try:
+            press.Invoke()
+        except (comtypes.COMError, OSError):
+            # Trop tard pour savoir : un second appui appellerait deux fois.
+            raise PressUnknown from None
         return True
 
     def _value_of_number(self) -> Any:
         window = self._window()
-        if self._find(window, _CALL_BUTTON) is None:
+        self._button = self._find(window, _CALL_BUTTON)
+        if self._button is None:
             # Une autre page de l'appli est affichée.
             if (tab := self._find(window, _CALLS_TAB)) is not None:
                 self._pattern(tab, "SelectionItem").Select()

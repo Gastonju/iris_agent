@@ -851,12 +851,24 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Appeler en disant « Hi Iris »": "Call by saying “Hi Iris”",
     (
         "Dis « Hi Iris, appelle Martial » : si Martial est dans tes contacts, l'appel part sans un "
-        "clic. Le micro reste ouvert tant que c'est allumé. Ce qu'Iris entend n'est ni enregistré "
-        "ni envoyé. Prend environ 1 Go de mémoire."
+        "clic. Dis « stop » pour l'arrêter."
     ): (
         "Say “Hi Iris, call Martial”: if Martial is in your contacts, the call starts without a "
-        "click. The microphone stays open while this is on. What Iris hears is neither recorded "
-        "nor sent. Uses about 1 GB of memory."
+        "click. Say “stop” to stop it."
+    ),
+    (
+        "Dis « Hi Iris, appelle Martial » : si Martial est dans tes contacts, ton appli d'appels "
+        "s'ouvre avec son numéro, et tu valides."
+    ): (
+        "Say “Hi Iris, call Martial”: if Martial is in your contacts, your calling app opens with "
+        "their number, and you confirm."
+    ),
+    (
+        "Le micro reste ouvert tant que c'est allumé. Ce qu'Iris entend n'est ni enregistré ni "
+        "envoyé. Prend environ 1 Go de mémoire."
+    ): (
+        "The microphone stays open while this is on. What Iris hears is neither recorded nor "
+        "sent. Uses about 1 GB of memory."
     ),
     "Télécharge d'abord l'oreille d'Iris, dans l'onglet « Demander ».": (
         "First download Iris's ear, in the “Ask” tab."
@@ -881,6 +893,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Qui veux-tu appeler ?": "Who do you want to call?",
     "Dis son nom ou clique. Ce sont les plus proches dans tes contacts.": (
         "Say their name or click. These are the closest in your contacts."
+    ),
+    "{topic} contacts portent ce nom, en voici trois. Dis le nom entier, ou clique.": (
+        "{topic} contacts have this name, here are three. Say the whole name, or click."
     ),
     "« {topic} » n'est pas dans tes contacts": "“{topic}” isn't in your contacts",
     "Ajoute son numéro, puis redemande-moi.": "Add their number, then ask me again.",

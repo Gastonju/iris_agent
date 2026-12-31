@@ -3511,6 +3511,17 @@ def test_the_person_turns_hi_iris_on(show: Show) -> None:
         assert text in shown_text(screen)
 
 
+@pytest.mark.parametrize("is_direct", [True, False])
+def test_the_setting_says_who_starts_the_call(show: Show, is_direct: bool) -> None:
+    """Sous macOS et Linux, l'appli d'appels demande de valider."""
+    actions = FakeActions()
+    actions.hands_free = listening = FakeHandsFree()
+    listening.is_direct = is_direct
+    text = shown_text(show(actions, "Réglages"))
+    assert ("l'appel part sans un clic" in text) is is_direct
+    assert ("et tu valides" in text) is not is_direct
+
+
 def test_without_hi_iris_nothing_is_offered(show: Show) -> None:
     screen = show(FakeActions(), "Réglages")
     assert actions_settings_page.HANDS_FREE_TITLE not in shown_text(screen)

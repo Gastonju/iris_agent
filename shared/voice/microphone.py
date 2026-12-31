@@ -55,9 +55,10 @@ class Microphone(QObject):
     def start(self, queue: SoundSink) -> None:
         """Voir `SoundSource.start`. Le système montre lui-même que le micro est ouvert."""
         self._queue = queue
-        self.is_missing = not self._open()
+        was_missing, self.is_missing = self.is_missing, not self._open()
         if self.is_missing:
-            logger.info("Aucun micro utilisable.")
+            if not was_missing:
+                logger.info("Aucun micro utilisable.")
             self._close(failed=True)
 
     def stop(self) -> None:

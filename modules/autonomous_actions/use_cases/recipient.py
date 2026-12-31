@@ -18,6 +18,15 @@ MAX_CHOICES = 3
 _LIKENESS = 0.62
 # Un nom nettement plus proche que les autres est proposé seul : un « oui » suffit.
 _CLOSE_SECOND = 0.15
+# Mot à mot, il faut se ressembler davantage : un mot court ressemble vite à un autre.
+_WORD_LIKENESS = 0.8
+# « Mon ami Martial », « sur son portable » : ce qui se dit autour d'un nom.
+_NOT_A_NAME = frozenset(
+    "le la les l un une de du des d a au aux et mon ma mes ton ta tes son sa ses notre votre leur "
+    "sur chez pour avec lui elle moi toi ami amie copain copine pote collegue telephone portable "
+    "mobile fixe numero bureau maison travail domicile vite encore my his her the on at for with "
+    "friend phone cell number home work office".split()
+)
 # Des lettres différentes pour un même son, en français ou en anglais : « Martial », « Marshall ».
 _SOUNDS = tuple(
     (re.compile(pattern), sound)
@@ -106,14 +115,10 @@ def closest(name: str, contacts: Sequence[Contact]) -> tuple[Contact, ...]:
         `MAX_CHOICES` contacts au plus, tous avec un numéro. Un seul s'il est nettement plus proche,
         aucun si rien ne ressemble.
     """
-    # `SequenceMatcher` prépare une fois son second texte, puis le compare à tous les autres.
-    matcher = SequenceMatcher(None, "", _sound(name), autojunk=False)
-    scored: list[tuple[float, Contact]] = []
-    for contact in contacts:
-        whole = _sound(contact.name)
-        likeness = max(_likeness(matcher, part) for part in {whole, *whole.split()})
-        if likeness >= _LIKENESS:
-            scored.append((likeness, contact))
+    scored = _scored((_sound(name),), contacts, _LIKENESS)
+    if not scored:
+        words = {_sound(word) for word in plain(name).split() if word not in _NOT_A_NAME}
+        scored = _scored(sorted(words - {""}), contacts, _WORD_LIKENESS)
     scored.sort(key=lambda pair: -pair[0])
     least = scored[0][0] - _CLOSE_SECOND if scored else 0.0
     return _one_per_number(one for likeness, one in scored if likeness >= least)[:MAX_CHOICES]
@@ -128,10 +133,28 @@ def _one_per_number(contacts: Iterable[Contact]) -> tuple[Contact, ...]:
     return tuple(kept.values())
 
 
-def _likeness(matcher: SequenceMatcher[str], sound: str) -> float:
+def _scored(
+    heard: Sequence[str], contacts: Sequence[Contact], least: float
+) -> list[tuple[float, Contact]]:
+    """Les contacts dont le nom, ou un mot du nom, ressemble assez à l'un des sons entendus."""
+    # `SequenceMatcher` prépare une fois son second texte, puis le compare à tous les autres.
+    matchers = [SequenceMatcher(None, "", sound, autojunk=False) for sound in heard]
+    scored: list[tuple[float, Contact]] = []
+    for contact in contacts:
+        whole = _sound(contact.name)
+        parts = {whole, *whole.split()}
+        likeness = max(
+            (_likeness(one, part, least) for one in matchers for part in parts), default=0.0
+        )
+        if likeness >= least:
+            scored.append((likeness, contact))
+    return scored
+
+
+def _likeness(matcher: SequenceMatcher[str], sound: str, least: float) -> float:
     matcher.set_seq1(sound)
     # Les deux premiers sont des majorants, bien plus rapides : le carnet a parfois 5 000 noms.
-    if matcher.real_quick_ratio() < _LIKENESS or matcher.quick_ratio() < _LIKENESS:
+    if matcher.real_quick_ratio() < least or matcher.quick_ratio() < least:
         return 0.0
     return matcher.ratio()
 

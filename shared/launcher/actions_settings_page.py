@@ -67,9 +67,17 @@ FOUND = "Trouvés : {n} sur {total}."
 NOT_FOUND = "Personne ne correspond à ta recherche."
 FIRST_ONES = "Les {shown} premiers sont affichés : cherche les autres par leur nom."
 HANDS_FREE_TITLE = "Appeler en disant « Hi Iris »"
-HANDS_FREE_TEXT = (
+HANDS_FREE_CALLS = (
     "Dis « Hi Iris, appelle Martial » : si Martial est dans tes contacts, l'appel part sans un "
-    "clic. Le micro reste ouvert tant que c'est allumé. Ce qu'Iris entend n'est ni enregistré ni "
+    "clic. Dis « stop » pour l'arrêter."
+)
+# macOS et Linux : seule l'appli du système peut lancer l'appel.
+HANDS_FREE_OPENS = (
+    "Dis « Hi Iris, appelle Martial » : si Martial est dans tes contacts, ton appli d'appels "
+    "s'ouvre avec son numéro, et tu valides."
+)
+HANDS_FREE_MICROPHONE = (
+    "Le micro reste ouvert tant que c'est allumé. Ce qu'Iris entend n'est ni enregistré ni "
     "envoyé. Prend environ 1 Go de mémoire."
 )
 # Ce qui s'ajoute au texte, selon l'état de l'écoute.
@@ -212,7 +220,9 @@ class SettingsPage(QWidget):
             rows.append(build_settings_row(theme, title, text, toggle))
             names.append(title)
         if (listening := actions.hands_free) is not None:
-            told = " ".join(filter(None, map(tr, (HANDS_FREE_TEXT, WAKE_TEXTS[listening.state]))))
+            what = HANDS_FREE_CALLS if listening.is_direct else HANDS_FREE_OPENS
+            parts = (what, HANDS_FREE_MICROPHONE, WAKE_TEXTS[listening.state])
+            told = " ".join(tr(part) for part in parts if part)
             toggle = make_toggle(theme, listening.is_on, listening.set_on)
             rows.append(build_settings_row(theme, tr(HANDS_FREE_TITLE), told, toggle))
             names.append(tr(HANDS_FREE_TITLE))

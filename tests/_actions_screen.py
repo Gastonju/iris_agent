@@ -92,6 +92,7 @@ class FakeHandsFree(QObject):
     def __init__(self) -> None:
         super().__init__()
         self.is_on, self.state = False, WakeState.OFF
+        self.is_direct = True
 
     def set_on(self, on: bool) -> None:
         self.is_on = on

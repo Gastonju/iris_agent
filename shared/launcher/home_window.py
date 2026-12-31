@@ -44,13 +44,14 @@ from PySide6.QtWidgets import (
 
 from shared.app_paths import app_data_dir
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
-from shared.launcher.actions_controls import ActionsControls
+from shared.launcher.actions_controls import ActionsControls, HandsFreeControls
 from shared.launcher.actions_screen import (
     ACTIONS_AI_DESCRIPTION,
     ACTIONS_AI_TITLE,
     ActionsScreen,
     UnsentRequest,
 )
+from shared.launcher.actions_settings_page import HANDS_FREE_MICROPHONE, HANDS_FREE_TITLE
 from shared.launcher.article_reader_screen import (
     READING_AI_DESCRIPTION,
     READING_AI_TITLE,
@@ -950,6 +951,10 @@ class HomeWindow(QMainWindow):
 
     def _on_module_ai_consent_toggled(self, module: AiModuleControls, granted: bool) -> None:
         module.set_ai_consent(granted)
+        self._rebuild()
+
+    def _on_hands_free_toggled(self, listening: HandsFreeControls, on: bool) -> None:
+        listening.set_on(on)
         self._rebuild()
 
     def _on_bank_consent_toggled(self, connection: BankControls, granted: bool) -> None:
@@ -2551,6 +2556,19 @@ class HomeWindow(QMainWindow):
                     meta=tr("Actif") if is_on else tr("Désactivé"),
                     checked=is_on,
                     on_toggled=partial(self._on_module_toggled, self._portfolio),
+                )
+            )
+        if self._actions is not None and (listening := self._actions.hands_free) is not None:
+            rows.append(
+                self._build_granted_consent_row(
+                    theme,
+                    icon_key="microphone",
+                    title=tr(HANDS_FREE_TITLE),
+                    module_label="Autonomous Actions",
+                    description=tr(HANDS_FREE_MICROPHONE),
+                    meta=tr("Actif") if listening.is_on else tr("Désactivé"),
+                    checked=listening.is_on,
+                    on_toggled=partial(self._on_hands_free_toggled, listening),
                 )
             )
         if self._finance is not None and self._finance.agreement is not None:

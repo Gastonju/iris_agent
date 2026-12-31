@@ -68,6 +68,7 @@ from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher import home_window, onboarding_wizard
 from shared.launcher.actions_ask_page import ACTIONS_AI_TITLE
 from shared.launcher.actions_screen import ActionsScreen
+from shared.launcher.actions_settings_page import HANDS_FREE_MICROPHONE
 from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.home_window import (
@@ -1002,6 +1003,13 @@ def test_hi_iris_stays_silent_until_it_is_turned_on(
     assert calls == ["start"]
     launch()
     assert calls == ["start", "start"]
+    # « Consentements » montre ce micro, et le ferme.
+    window._navigate(SCREEN_CONSENTS)
+    shown = "\n".join(label.text() for label in window.findChildren(QLabel))
+    assert HANDS_FREE_MICROPHONE in shown
+    window._on_hands_free_toggled(listening, False)
+    assert not listening.is_on
+    listening.set_on(True)
     # Fermer Iris ferme le micro.
     qt_app.aboutToQuit.emit()
     assert calls[-1] == "stop"

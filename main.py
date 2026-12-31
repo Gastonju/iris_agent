@@ -436,10 +436,9 @@ def build_actions(
     voice.heard.connect(actions.ask)
     actions.replied.connect(voice.say)
     wake = WakeWord(ear, actions)
-    hands_free = HandsFree(actions, wake, consents, is_direct=phone is not None, parent=actions)
+    hands_free = HandsFree(actions, wake, consents, phone=phone, parent=actions)
     if phone is not None:
         phone.setParent(actions)
-        phone.finished.connect(hands_free.on_call_finished)
     actions.hands_free = hands_free
     return actions, hands_free
 

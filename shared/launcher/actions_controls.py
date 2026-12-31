@@ -59,6 +59,11 @@ class HandsFreeControls(Protocol):
         """Où en est l'écoute."""
         ...
 
+    @property
+    def is_direct(self) -> bool:
+        """Iris lance l'appel elle-même. Sinon, l'appli d'appels demande de valider."""
+        ...
+
     def set_on(self, on: bool) -> None:
         """Allume ou éteint l'écoute, et s'en souvient."""
         ...

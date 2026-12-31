@@ -469,7 +469,7 @@ class AutonomousActions(QObject):
         return True
 
     def call(self, contact: Contact) -> bool:
-        """Appelle quelqu'un tout de suite, sans fiche. Seulement si la personne vient de le dire.
+        """Demande l'appel tout de suite, sans fiche. Seulement si la personne vient de le dire.
 
         Args:
             contact: Un contact du carnet. Personne d'autre n'est appelé ainsi.
@@ -483,10 +483,13 @@ class AutonomousActions(QObject):
         if not self._desktop.open(link.address):
             return False
         logger.info("Appel demandé à la voix.")
+        return True
+
+    def note_call(self, contact: Contact) -> None:
+        """Garde dans l'historique un appel que `call` a demandé, une fois qu'il est parti."""
         message = Message(contact.name, way=Way.PHONE, phone=contact.phone)
         self._notebook.add_to_history(past_of(message, self._now()))
         self.changed.emit()
-        return True
 
     def open_again(self, step_id: int) -> None:
         """Rouvre la page ou l'appli d'une action déjà confirmée, ou recopie son texte."""

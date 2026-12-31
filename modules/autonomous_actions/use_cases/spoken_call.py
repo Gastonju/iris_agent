@@ -13,11 +13,12 @@ _GREETING = r"(?:h[iaeé][iy]?|haï|he|et|eh|ah?|aï?e?|high|salut|dis|ok|okay|b
 # « Disiris » : la salutation est parfois collée au nom.
 _TO_IRIS = re.compile(rf"\W*(?:{_GREETING}\W*)?{_IRIS}\b\W*", re.IGNORECASE)
 _ASKING = (
-    r"(?:(?:est-ce que )?tu peux|peux[- ]tu|tu pourrais|pourrais[- ]tu|can you|could you|please)"
+    r"(?:(?:est-ce que )?tu peux|peux[- ]tu|tu pourrais|pourrais[- ]tu|can you|could you|please"
+    r"|je (?:veux|voudrais|dois)|j'aimerais|il faut|i want to|i need to)"
 )
 # « Appel », « called » : ce qu'écrit l'oreille quand elle entend « appelle » ou « call ».
 _CALLING = (
-    r"(?:appel(?:les?|l?er|l?ez)?|call(?:ed|s)?|t[ée]l[ée]phone[rz]?|phone"
+    r"(?:r?appel(?:les?|l?er|l?ez)?(?!-| moi)|call(?:ed|s)?|t[ée]l[ée]phone[rz]?|phone"
     r"|passe[rz]? un (?:appel|coup de fil)|fais un appel)"
 )
 _CALL = re.compile(
@@ -27,9 +28,22 @@ _CALL = re.compile(
 _THEN = re.compile(
     r"(?:\W+(?:s'il (?:te|vous) pla[iî]t|stp|please|merci|maintenant|now))*\W*$", re.IGNORECASE
 )
-_YES = frozenset({"oui", "ouais", "yes", "yeah", "ok", "okay"})
-_NO = frozenset({"non", "no", "annule", "annuler", "stop", "arrête", "arrete", "cancel"})
-_WORD = re.compile(r"\w+")
+# « Ok » n'en est pas : on le dit à tout le monde. Un « oui » suivi d'autre chose non plus.
+_YES_WORD = r"(?:oui|ouais|yes|yeah|yep)"
+_YES = re.compile(
+    rf"\W*{_YES_WORD}(?:\W+(?:{_YES_WORD}|vas[- ]y|merci|s'il (?:te|vous) pla[iî]t|stp|please"
+    r"|c'est (?:ça|lui|elle)|bien sûr|appelle(?:[- ](?:le|la))?|call (?:him|her|them)))*\W*",
+    re.IGNORECASE,
+)
+_FIRST_YES = re.compile(rf"\W*(?:{_YES_WORD}\W+)?", re.IGNORECASE)
+# « Стоп » : l'oreille écrit parfois « Stop ! », dit seul, en lettres russes.
+# N'importe où dans la phrase : arrêter pour rien vaut mieux qu'appeler contre l'avis de quelqu'un.
+_NO = re.compile(
+    r"\b(?:non|no|nope|annul\w*|stop(?:p|pe[nrz]?)?|\u0441\u0442\u043e\u043f|arr[eê]t\w*"
+    r"|cancel\w*|wait|don'?t|never mind"
+    r"|atten[ds]\w*|laisse(?:z)? tomber|n'appel\w*|pas (?:lui|elle|ça|maintenant|encore))\b",
+    re.IGNORECASE,
+)
 
 
 def after_wake_word(sentence: str) -> str | None:
@@ -54,20 +68,29 @@ def who_to_call(words: str) -> str:
     Returns:
         Le nom, vide si la phrase ne demande pas d'appeler quelqu'un.
     """
-    found = _CALL.fullmatch(words)
+    found = _CALL.fullmatch(_plain_quote(words))
     return "" if found is None else _THEN.sub("", found["who"])
 
 
 def is_yes(sentence: str) -> bool:
-    """La réponse commence par « oui »."""
-    return _first_word(sentence) in _YES
+    """La phrase dit « oui », et rien d'autre."""
+    return _YES.fullmatch(sentence) is not None
 
 
 def is_no(sentence: str) -> bool:
-    """La réponse commence par « non », « annule » ou « stop »."""
-    return _first_word(sentence) in _NO
+    """Un mot de refus est dans la phrase : « stop », « ah non », « attends », « pas lui »."""
+    return _NO.search(_plain_quote(sentence)) is not None
 
 
-def _first_word(sentence: str) -> str:
-    found = _WORD.search(sentence)
-    return "" if found is None else found[0].lower()
+def name_in_answer(sentence: str) -> str:
+    """Le nom donné en réponse à « Qui veux-tu appeler ? » : « Oui, Thomas Petit. ».
+
+    Args:
+        sentence: La réponse, sans « Hi Iris ».
+    """
+    answer = sentence[found.end() :] if (found := _FIRST_YES.match(sentence)) else sentence
+    return who_to_call(answer) or answer.strip(" .,!?")
+
+
+def _plain_quote(sentence: str) -> str:
+    return sentence.replace("\u2019", "'")
