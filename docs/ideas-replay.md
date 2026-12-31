@@ -1,4 +1,4 @@
-# « Sociétés à étudier » : ce que le passé dit du tri, et de dix autres signaux
+# « Sociétés à étudier » : ce que le passé dit du tri, de dix autres signaux et d'un nouveau tri
 
 Essai fait le 31 décembre 2026, avec `python -m scripts.check_ideas DOSSIER --signals`. Toutes les
 lignes sont ici, y compris celles qui échouent.
@@ -20,8 +20,13 @@ lignes sont ici, y compris celles qui échouent.
   points, et sa marge d'erreur ne comprend pas zéro. Depuis 2021, il est pourtant derrière : −3,0
   points, ou −0,8 à armes égales. Il n'est connu que pour 42 % des sociétés, et sans ses cinq plus
   gros gains sur 3 412 achats, il lui reste moins d'un point.
-- **Rien ici ne prouve donc qu'un autre tri ferait mieux.** Celui de l'application ne suit aucun de
-  ces résultats. Une seule règle y a changé : la croissance achetée (partie 2).
+- **Un nouveau tri a ensuite été écrit, puis essayé une fois (partie 6).** Il demande des comptes
+  sans défaut visible, un secteur mieux orienté que les autres et des résultats bien reçus. Il passe
+  les quatre conditions fixées d'avance : +4,2 points à armes égales (+0,5 à +8,4), sur 798 achats.
+  La même recette avec des ventes en hausse de 25 % échoue. L'avance reste fragile, et rien ne dit
+  qu'elle durera.
+- **Le tri de l'application n'a pas changé.** Il ne suit aucun de ces résultats. Une seule règle y a
+  bougé : la croissance achetée (partie 2).
 
 ## 1. Les règles, écrites avant les résultats
 
@@ -214,7 +219,82 @@ Limites de la mesure :
 chaque signal et l'effet publié sont dans
 [`hypotheses.py`](../scripts/check_ideas/hypotheses.py).
 
-## 6. Refaire l'essai
+## 6. Un nouveau tri, avec le secteur et l'accueil des résultats
+
+Le tri actuel ne regarde que les comptes et la chute de l'action. Celui-ci ajoute deux critères
+publiés et retrouvés par l'étude indépendante, même en gardant l'action un an :
+
+- **la tendance du secteur** (S11) : ce qu'a fait en six mois l'action du milieu, parmi les autres
+  sociétés du même métier ;
+- **la réaction aux derniers résultats** (S8).
+
+Les règles sont dans [`new_search.py`](../scripts/check_ideas/new_search.py), enregistré (`0643cd0`)
+avant le premier essai. Il n'y a eu qu'un essai, et rien n'a été réglé ensuite. La condition est plus
+dure que celle de la partie 1. Face aux seules sociétés jugées sur les mêmes chiffres, il faut :
+
+1. au moins 100 achats ;
+2. une avance dont la marge d'erreur ne comprend pas zéro ;
+3. une avance sur chacune des deux périodes ;
+4. une avance qui reste sans la meilleure année.
+
+| | | Achats | Connu | Avance à armes égales (marge) | 2012-2018 | 2019-2025 | Sans la meilleure année | Face au S&P 500 | Réussi |
+|---|---|---|---|---|---|---|---|---|---|
+| S11 | Tendance du secteur : meilleur cinquième | 7 018 | 90 % | +1,7 (+0,4 à +3,2) | +1,2 | +2,8 | +1,2 | +0,8 | **oui** |
+| R3 | Croissance confirmée | 115 | 38 % | +7,8 (−5,8 à +31,3) | +3,4 | +15,0 | −0,8 | +7,0 | non |
+| R4 | Comptes solides confirmés | 798 | 38 % | +4,2 (+0,5 à +8,4) | +3,2 | +8,0 | +2,9 | +2,2 | **oui** |
+
+- **R4** : aucun des obstacles du tri actuel, et dans la meilleure moitié pour S11 et pour S8. Ni
+  chute de l'action, ni hausse des ventes.
+- **R3** : la même, avec des ventes en hausse d'au moins 25 %. Toute son avance vient de 2025, et
+  surtout de Bloom Energy, multipliée par près de sept en un an.
+
+Ce que chaque tri aurait donné un an après, frais compris et sans les dividendes :
+
+| | Achats | Ont gagné de l'argent | Gain moyen | Gain du milieu | Ont perdu la moitié ou plus |
+|---|---|---|---|---|---|
+| Tri actuel (R0) | 104 | 46 % | −2,7 % | −12,5 % | 22 % |
+| Toutes les sociétés comparées | 16 021 | 55 % | +10,3 % | +4,1 % | 10 % |
+| **R4** | **798** | **63 %** | **+14,0 %** | **+10,0 %** | **3 %** |
+
+Ces trois lignes ne portent pas sur les mêmes jours : seules les avances du tableau précédent se
+comparent vraiment.
+
+Avance en points sur des sociétés prises au hasard, par année d'achat :
+
+| | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| S11 | +1,6 | +1,4 | −0,1 | +1,4 | +2,5 | −2,8 | +5,2 | +17,6 | −8,5 | +8,2 | +0,3 | +1,9 | −5,9 | +17,8 |
+| R3 | −0,6 | +39,0 | −3,1 | +15,5 | +5,7 | +18,1 | −36,6 | +43,9 | −30,2 | −23,1 | +5,5 | +2,8 | −73,2 | +351,6 |
+| R4 | +1,3 | +5,7 | +3,9 | +5,9 | −4,9 | +4,4 | +2,6 | +13,8 | −27,1 | +0,4 | +17,0 | +6,9 | −33,7 | +135,0 |
+| Achats de R4 | 108 | 98 | 175 | 115 | 81 | 26 | 33 | 22 | 27 | 31 | 39 | 24 | 10 | 9 |
+
+### Pourquoi R4 reste fragile
+
+- **L'essai n'était pas tout à fait neuf.** Le résultat de S8 sur ces mêmes années était connu quand
+  R4 a été écrit. Trois choix ont été essayés, et le bas de la marge de R4 est tout près de zéro.
+- **Quatre achats sur cinq datent d'avant 2019.** Il n'en reste que 19 pour 2024 et 2025, où il y a
+  peu de prix. L'avance de +8,0 points depuis 2019 repose donc sur 162 achats.
+- **Quelques gros gains en font une bonne partie.** Sans ses cinq meilleurs achats, l'avance tombe à
+  +2,0 points ; sans les dix meilleurs, à +1,0. L'achat du milieu n'a que 0,7 point d'avance.
+- **Des comptes sans défaut font déjà une partie du travail.** Face aux seules sociétés sans
+  obstacle, l'avance de R4 est de +1,7 point, et sa marge comprend zéro (−0,2 à +4,3).
+- **Face au S&P 500, l'avance n'est que de 2,2 points**, sans les dividendes de part et d'autre.
+
+L'avance sans les plus gros gains et celle face aux sociétés sans obstacle ont été calculées après
+coup. Elles ne décident de rien.
+
+### Ce qui n'est pas dans l'essai
+
+- **Les avis d'analystes.** Aucune source gratuite trouvée le 31 décembre 2026 n'autorise à les
+  redonner, même sous forme de chiffre calculé. La réaction aux résultats en tient lieu en partie.
+- **L'actualité du monde.** Les titres de presse gratuits n'existent que depuis 2020 environ, et la
+  liste des évènements a été écrite en 2026, en connaissant la suite. La tendance du secteur en tient
+  lieu en partie.
+- **Le nombre de sociétés à montrer.** R4 retient environ 3 % des sociétés qu'il peut juger : dans
+  l'application, une trentaine par jour, alors qu'elle en montre dix au plus. Aucune façon d'en
+  choisir dix n'a été essayée.
+
+## 7. Refaire l'essai
 
 Dans un même dossier, avec les fichiers gratuits de la SEC :
 
@@ -228,8 +308,9 @@ Dans un même dossier, avec les fichiers gratuits de la SEC :
 python -m scripts.check_ideas DOSSIER --signals --workers 3
 ```
 
-Une demi-heure environ. La commande affiche tous les tableaux, sauf « Sans 2020 », « Sans le plus gros
-gain », les 44 % et les chiffres « depuis 2021 », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
+Une demi-heure environ. La commande affiche tous les tableaux, sauf « Sans 2020 », « Sans le plus
+gros gain », les 44 %, les chiffres « depuis 2021 », les parts d'achats gagnants et « Pourquoi R4
+reste fragile », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
 refaits. Rien n'est téléchargé, rien n'est publié.
 
 Iris n'est pas un conseiller financier. Ces résultats portent sur le passé et ne disent pas ce que
