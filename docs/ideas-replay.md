@@ -8,14 +8,18 @@ lignes sont ici, y compris celles qui échouent.
 - **Le tri actuel perd.** Un an après, ses 104 achats de 2012 à 2025 (97 sociétés américaines) ont
   fait 16 points de moins qu'un fonds S&P 500, et 14 points de moins que des sociétés prises au
   hasard le même mois. L'application le dit avant la première société.
-- **Huit signaux sur dix ont été mesurés.** Un signal est un chiffre qui devrait aider à choisir.
-  Trois passent le filtre écrit d'avance : une action près de son plus haut d'un an (S1), peu
-  d'actions créées (S7) et le score de Piotroski (S10). Une recette sur trois le passe aussi :
-  « Solide à prix raisonnable » (R1).
-- **Leur avance est bien plus petite qu'elle n'en a l'air.** Les sociétés dont Iris lit tous les
-  comptes ont fait mieux que les autres, sans aucun signal. Comparés à celles-là seulement, les
-  quatre gardent entre 1 et 2 points, et leur marge d'erreur comprend zéro. R1 perd alors sur
+- **Les dix signaux ont été mesurés.** Un signal est un chiffre qui devrait aider à choisir. Quatre
+  passent le filtre écrit d'avance : une action près de son plus haut d'un an (S1), peu d'actions
+  créées (S7), une bonne réaction de l'action aux derniers résultats (S8) et le score de Piotroski
+  (S10). Une recette sur trois le passe aussi : « Solide à prix raisonnable » (R1).
+- **Leur avance est souvent bien plus petite qu'elle n'en a l'air.** Les sociétés dont Iris lit tous
+  les comptes ont fait mieux que les autres, sans aucun signal. Comparés à celles-là seulement, S1,
+  S7, S10 et R1 gardent entre 1 et 2 points, et leur marge d'erreur comprend zéro. R1 perd alors sur
   2012-2018. L'avance de S10 tient à un seul achat, GameStop.
+- **S8 a la plus grande avance à armes égales, mais elle s'est arrêtée en 2020.** Il garde presque 4
+  points, et sa marge d'erreur ne comprend pas zéro. Depuis 2021, il est pourtant derrière : −3,0
+  points, ou −0,8 à armes égales. Il n'est connu que pour 42 % des sociétés, et sans ses cinq plus
+  gros gains sur 3 412 achats, il lui reste moins d'un point.
 - **Rien ici ne prouve donc qu'un autre tri ferait mieux.** Celui de l'application ne suit aucun de
   ces résultats. Une seule règle y a changé : la croissance achetée (partie 2).
 
@@ -50,6 +54,11 @@ obligatoire. Une recette doit aussi avoir au moins 100 achats.
 - Quand elle ne connaît pas un prix, la SEC écrit parfois 0,01 ou 1,00 dollar. Ces prix sont
   maintenant écartés : ils faisaient perdre 100 % à une société, ou gagner 19 000 % à une autre.
 - La comparaison « à armes égales » de la partie 3 a été ajoutée. Elle ne décide de rien.
+- S8 et S9 ont été mesurés après les autres, quand leurs fichiers ont été téléchargés. Leur
+  définition n'a pas bougé, et leur code a été enregistré (`a9b79b4`) avant leur premier résultat.
+- S8 a ensuite été corrigé (`dc7752d`). Les jours autour de l'annonce étaient comptés sur les prix du
+  fonds S&P 500, qui manquent un jour sur seize : la fenêtre glissait parfois. Ils le sont maintenant
+  sur le vrai calendrier de la Bourse. Son avance est passée de 3,3 à 3,9 points.
 
 Aucune ligne n'est passée de « gardé » à « écarté », ni l'inverse. L'avance la plus touchée, celle de
 S3, est passée de 3,0 à 3,6 points.
@@ -92,8 +101,8 @@ marge d'erreur, puis le nombre d'achats de chaque période.
 | S5 | Bénéfice pas encaissé (le moins) | 2 333 | +2,5 (−1,6 à +8,4) | −0,3 (1 263) | +5,8 (1 070) | 43 % | +2,3 | non |
 | S6 | Hausse de l'actif (la plus faible) | 4 477 | +1,5 (−2,3 à +6,2) | −0,0 (2 915) | +4,3 (1 562) | 44 % | +0,7 | non |
 | S7 | Actions créées sur un an (le moins) | 3 657 | +1,9 (+0,3 à +3,4) | +1,5 (2 310) | +2,6 (1 347) | 51 % | −0,1 | **oui** |
-| S8 | Réaction à trois jours aux derniers résultats | pas mesuré |  |  |  |  |  |  |
-| S9 | Achat d'un dirigeant, hors habitude | pas mesuré |  |  |  |  |  |  |
+| S8 | Réaction à trois jours aux derniers résultats | 3 412 | +3,9 (+1,0 à +7,7) | +3,7 (2 448) | +4,2 (964) | 46 % | +2,8 | **oui** |
+| S9 | Achat d'un dirigeant, hors habitude | 4 198 | −0,6 (−2,5 à +1,5) | −0,1 (2 856) | −1,7 (1 342) | 44 % | −2,0 | non |
 | S10 | Score de Piotroski, en neuf points | 2 005 | +5,2 (+3,4 à +7,2) | +3,3 (1 174) | +7,9 (831) | 50 % | +3,4 | **oui** |
 | R0 | Le tri actuel | 104 | −14,3 (−22,9 à −6,2) | −21,0 (51) | −8,0 (53) | 36 % | −15,6 | non |
 | R1 | Solide à prix raisonnable | 1 159 | +5,8 (+0,2 à +12,6) | +1,8 (645) | +10,8 (514) | 48 % | +4,0 | **oui** |
@@ -103,9 +112,15 @@ marge d'erreur, puis le nombre d'achats de chaque période.
   société quelconque n'y arrive que 44 % du temps, car quelques gros gains tirent cette moyenne.
 - **R1** : meilleur cinquième pour la moyenne des rangs de S3, S4 et S7. **R2** : le tri actuel, et
   dans la meilleure moitié de S3 et de S4.
-- **S8** demande la date de chaque annonce de résultats (`submissions.zip` de la SEC, 1,6 Go).
-  **S9** demande les achats de dirigeants trimestre par trimestre (68 fichiers de la SEC, 0,75 Go
-  environ). Même s'il réussit, S9 ne pourra qu'être affiché : l'étude indépendante ne l'a pas repris.
+- **S8** : l'annonce de résultats est lue le jour de son dépôt à la SEC. Il faut le prix de l'action et
+  celui du fonds S&P 500 deux jours de bourse avant, et le lendemain. S'il en manque un, S8 est
+  inconnu : aucun prix voisin ne le remplace. Il l'est aussi quand l'action a sauté de plus de 40 %
+  sans qu'on sache si c'est une division d'actions. Quand le lendemain n'est pas encore passé, c'est
+  l'annonce d'avant qui compte.
+- **S9** : dirigeants et administrateurs, d'après leurs déclarations à la SEC des 31 derniers jours,
+  quand elles montrent au moins 10 000 dollars achetés le même jour. Un achat est une habitude quand
+  la même personne a acheté ce mois-là chacune des trois années d'avant, comme dans l'étude citée. Il
+  ne donne rien ici, et l'étude indépendante ne l'avait pas repris.
 
 ### À armes égales
 
@@ -122,6 +137,8 @@ le même jour. Les deux dernières colonnes montrent à quoi tient ce qui reste.
 | S5 | 49 % | +1,5 (−2,9 à +7,7) | −0,4 | +3,8 | −1,7 | +0,6 |
 | S6 | 96 % | +1,5 (−2,2 à +6,3) | +0,0 | +4,2 | −0,7 | +0,5 |
 | S7 | 92 % | +1,4 (−0,2 à +3,1) | +0,9 | +2,3 | +1,8 | +1,3 |
+| S8 | 42 % | +3,8 (+1,7 à +6,1) | +4,2 | +2,7 | +3,0 | +2,4 |
+| S9 | 100 % | −0,6 (−2,5 à +1,5) | −0,1 | −1,7 | −0,4 | −0,9 |
 | S10 | 32 % | +2,0 (−0,2 à +4,0) | +1,0 | +3,4 | +2,0 | −0,8 |
 | R0 | 100 % | −14,3 (−22,9 à −6,2) | −21,0 | −8,0 | −13,6 | −18,0 |
 | R1 | 24 % | +1,5 (−4,4 à +7,3) | −1,2 | +5,0 | −1,1 | −0,2 |
@@ -145,6 +162,8 @@ Avance en points sur des sociétés prises au hasard, par année d'achat.
 | S5 | −0,5 | +2,1 | −3,6 | −1,5 | +9,1 | −3,9 | −4,5 | −0,5 | +39,4 | +3,7 | −5,0 | −2,4 | −1,2 | +6,3 |
 | S6 | +2,4 | +2,2 | −3,3 | −2,9 | +7,6 | −2,4 | −4,6 | −15,2 | +37,5 | +14,0 | −3,3 | −3,4 | −7,4 | −2,0 |
 | S7 | +2,1 | +1,5 | +3,2 | +2,2 | −1,4 | −1,1 | +1,8 | +0,9 | −5,8 | +12,4 | +4,9 | +1,9 | −2,0 | −2,5 |
+| S8 | +4,1 | +5,5 | +2,0 | −1,0 | +8,0 | +5,1 | +9,4 | +1,7 | +37,8 | −5,7 | −3,3 | +3,1 | −12,8 | −4,8 |
+| S9 | +8,7 | −1,0 | −4,1 | −2,5 | +0,1 | +1,2 | −1,7 | −8,6 | −5,9 | −2,9 | +1,2 | +3,3 | −2,2 | −0,0 |
 | S10 | +0,8 | +5,6 | +2,1 | +6,3 | +2,4 | −2,3 | +6,5 | +10,3 | +12,6 | +3,0 | +9,6 | +8,0 | −10,7 | +15,5 |
 | R0 | −36,9 | +13,8 | −7,8 | −19,9 | −1,0 | −11,2 | −33,7 | −77,6 | −20,8 | +0,4 | +6,9 | −6,5 | −44,7 | −22,9 |
 | R1 | +6,2 | −3,9 | +3,5 | +6,0 | −5,8 | +2,1 | +0,3 | +1,9 | +51,4 | −2,0 | +5,2 | +14,4 | −11,0 | −18,3 |
@@ -158,12 +177,17 @@ R0 et R2 reposent sur très peu d'achats : un seul en 2019 pour R0, par exemple.
 - **Rien ici ne soutient les deux règles de base du tri actuel.** Il demande une chute de 30 %, alors
   que les actions près de leur plus haut ont fait un peu mieux (S1). Il demande des ventes en forte
   hausse, qui n'ont rien rapporté de plus (S2). Les études publiées le disaient déjà.
-- **S1 et S7 sont petits, mais tiennent mieux.** Il leur reste entre 0,9 et 2,6 points quand on
+- **S8 sépare bien les deux bouts, mais plus depuis 2021.** À armes égales, les sociétés qui ont le
+  mieux réagi gagnent 3,8 points et celles qui ont le plus mal réagi en perdent 2,1. Mais une seule
+  des cinq dernières années est positive, et toute l'avance de 2019 à 2025 vient de 2020 : sans elle,
+  il reste −2,2 points, ou −0,6 à armes égales. Et comme souvent en bourse, quelques gros gains font
+  l'avance : l'achat du milieu fait 2 points de moins que la moyenne.
+- **S1 et S7 sont petits, mais tiennent.** Il leur reste entre 0,9 et 2,6 points quand on
   retire 2020 ou leur plus gros gain. Leur marge d'erreur comprend quand même zéro.
 - **R1 et S10 tiennent à très peu de choses.** R1 perd sans 2020, et S10 sans GameStop.
-- **Le hasard aurait pu en garder autant.** Sept des signaux mesurés étaient déjà retrouvés ailleurs,
-  et trois sont gardés. Si aucun n'avait d'effet, on en garderait trois ou plus une fois sur quatre
-  environ. Ce qui les soutient, ce sont surtout les études.
+- **Le hasard aurait pu en garder presque autant.** Huit des signaux mesurés étaient déjà retrouvés
+  ailleurs, et quatre sont gardés. Si aucun n'avait d'effet, on en garderait quatre ou plus une fois
+  sur neuf environ. Ce qui les soutient, ce sont surtout les études.
 
 Limites de la mesure :
 
@@ -196,14 +220,16 @@ Dans un même dossier, avec les fichiers gratuits de la SEC :
 
 - `companyfacts.zip` : les comptes de toutes les sociétés ;
 - `ftd/` : ses fichiers de livraisons en retard, depuis 2011 ;
-- `sub/` : le `sub.txt` de chaque trimestre depuis 2010, renommé.
+- `sub/` : le `sub.txt` de chaque trimestre depuis 2010, renommé ;
+- `submissions.zip` : la liste des dépôts de chaque société (1,6 Go) ;
+- `form345/` : les déclarations des dirigeants, un fichier par trimestre depuis 2009.
 
 ```bash
 python -m scripts.check_ideas DOSSIER --signals --workers 3
 ```
 
 Une demi-heure environ. La commande affiche tous les tableaux, sauf « Sans 2020 », « Sans le plus gros
-gain » et les 44 %, calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
+gain », les 44 % et les chiffres « depuis 2021 », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
 refaits. Rien n'est téléchargé, rien n'est publié.
 
 Iris n'est pas un conseiller financier. Ces résultats portent sur le passé et ne disent pas ce que
