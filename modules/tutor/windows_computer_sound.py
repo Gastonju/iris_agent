@@ -12,7 +12,7 @@ from typing import Any
 import comtypes
 from comtypes import CLSCTX_ALL, COMMETHOD, GUID, HRESULT, IUnknown
 
-from modules.tutor.ear import SAMPLE_BYTES, SAMPLE_RATE
+from shared.voice.ear import SAMPLE_BYTES, SAMPLE_RATE
 
 _CLSID_DEVICES = GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
 # Haut-parleurs choisis dans Windows, pour l'usage courant.

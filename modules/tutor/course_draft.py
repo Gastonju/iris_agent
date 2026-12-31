@@ -19,13 +19,13 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from modules.tutor.computer_sound import ComputerSound
 from modules.tutor.course import pdf_pages
 from modules.tutor.course_documents import MAX_PHOTOS, CourseDocuments
-from modules.tutor.ear import Ear
-from modules.tutor.ear_download import EarDownload
-from modules.tutor.note_taker import NotesState, NoteTaker
 from modules.tutor.recording import Recording
-from modules.tutor.sound_queue import SoundSource
 from shared.i18n.translator import tr
 from shared.pdf_text.pdf_file import PdfError
+from shared.voice.ear import Ear
+from shared.voice.ear_download import EarDownload
+from shared.voice.note_taker import NotesState, NoteTaker
+from shared.voice.sound_queue import SoundSource
 
 logger = logging.getLogger(__name__)
 

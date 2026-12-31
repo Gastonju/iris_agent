@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from shared.launcher.widgets import (
     FramelessWindowBody,
     HourlyBars,
     build_settings_row,
     make_label,
+    scroll_to,
 )
 from shared.ui_theme.theme import LIGHT
 
@@ -99,3 +100,30 @@ def test_the_resize_cursor_stays_on_the_window_edge(qt_app: QApplication) -> Non
     assert cursor_at(on_scroll_bar) == Qt.CursorShape.ArrowCursor
     assert cursor_at(QPoint(200, 150)) == Qt.CursorShape.ArrowCursor
     body.close()
+
+
+def test_a_page_scrolls_at_once_to_what_was_just_pushed_down(qt_app: QApplication) -> None:
+    """Rangé à plusieurs étages : Qt ne remonte que d'un étage par tour de boucle."""
+    floors = [QWidget()]
+    for _ in range(6):
+        floors.append(QWidget())
+        QVBoxLayout(floors[-2]).addWidget(floors[-1])
+    above, wanted = QWidget(), QWidget()
+    column = QVBoxLayout(floors[-1])
+    for part in (above, wanted):
+        part.setFixedHeight(20)
+        column.addWidget(part)
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setWidget(floors[0])
+    area.resize(300, 300)
+    area.show()
+    qt_app.processEvents()
+    above.setFixedHeight(900)
+    scroll_to(wanted)
+    # Sinon il n'est poussé hors de l'écran qu'après tous les étages.
+    for _ in range(2 * len(floors)):
+        qt_app.processEvents()
+    top = wanted.mapTo(area.viewport(), QPoint()).y()
+    area.close()
+    assert 0 <= top <= area.viewport().height() - wanted.height()

@@ -9,7 +9,7 @@ import logging
 import platform
 from threading import Event, Thread
 
-from modules.tutor.sound_queue import SoundQueue
+from shared.voice.sound_queue import SoundQueue
 
 logger = logging.getLogger(__name__)
 

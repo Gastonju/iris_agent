@@ -17,15 +17,16 @@ import pytest
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
-from modules.tutor import computer_sound, course_draft, ear_download, sound_queue
+from modules.tutor import computer_sound, course_draft
 from modules.tutor.computer_sound import ComputerSound
 from modules.tutor.course_draft import CourseDraft, DocumentKind, DocumentState
-from modules.tutor.ear import BYTES_PER_S, EAR_FILES, PIECE_S, Ear, EarError, pieces_at_once
-from modules.tutor.ear_download import EarDownload
-from modules.tutor.note_taker import NotesState, NoteTaker, _continued
 from modules.tutor.recording import Recording
-from modules.tutor.sound_queue import SoundQueue
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
+from shared.voice import ear_download, sound_queue
+from shared.voice.ear import BYTES_PER_S, EAR_FILES, PIECE_S, Ear, EarError, pieces_at_once
+from shared.voice.ear_download import EarDownload
+from shared.voice.note_taker import NotesState, NoteTaker, _continued
+from shared.voice.sound_queue import SoundQueue
 from tests._tutor_sound import FakeEar, FakeSound, sound_of, wait_for_threads
 
 _WAIT_MS = 5000
@@ -101,7 +102,7 @@ def test_a_live_video_is_written_as_it_comes_and_a_file_several_pieces_at_a_time
 def test_a_small_computer_is_not_overwhelmed(
     monkeypatch: pytest.MonkeyPatch, cores: int | None, expected: int
 ) -> None:
-    monkeypatch.setattr("modules.tutor.ear.os.cpu_count", lambda: cores)
+    monkeypatch.setattr("shared.voice.ear.os.cpu_count", lambda: cores)
     assert pieces_at_once() == expected
 
 
@@ -117,7 +118,7 @@ def test_the_queue_asks_the_source_to_wait() -> None:
 
 
 def test_a_cut_model_is_not_installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("modules.tutor.ear.EAR_FILES", {"a.txt": 3})
+    monkeypatch.setattr("shared.voice.ear.EAR_FILES", {"a.txt": 3})
     ear = Ear(tmp_path)
     assert not ear.is_installed
     (tmp_path / "a.txt").write_bytes(b"ab")
@@ -141,7 +142,7 @@ def test_an_error_from_the_model_never_leaves_the_writing_stuck(
     def load(directory: Path) -> None:
         raise NoSuchFile(directory)
 
-    monkeypatch.setattr("modules.tutor.ear._load", load)
+    monkeypatch.setattr("shared.voice.ear._load", load)
     with pytest.raises(EarError, match="^NoSuchFile$"):
         Ear(tmp_path).write_down([sound_of(1)])
 
@@ -157,7 +158,7 @@ def test_pieces_are_written_at_the_same_time_and_kept_in_order(
             together.wait()
             return f" {len(wave)} "
 
-    monkeypatch.setattr("modules.tutor.ear._load", lambda directory: Model())
+    monkeypatch.setattr("shared.voice.ear._load", lambda directory: Model())
     ear = Ear(tmp_path)
     assert ear.write_down([]) == [] and ear.is_awake
     assert ear.write_down([bytes(8), bytes(4)]) == ["2", "1"]
@@ -206,6 +207,35 @@ def test_a_failure_keeps_what_is_written(
     _wait(lambda: notes.state is not NotesState.WRITING)
     assert notes.state is NotesState.FAILED
     assert notes.text.startswith("Le début.")
+
+
+def test_the_ear_is_not_woken_for_a_source_that_gives_nothing(qt_app: QApplication) -> None:
+    """Sans micro, charger un gigaoctet ne servirait à rien."""
+    del qt_app
+
+    class NoSound(FakeSound):
+        def start(self, queue: SoundQueue) -> None:
+            queue.end(failed=True)
+
+        def stop(self) -> None: ...
+
+    ear = FakeEar()
+    notes = NoteTaker(NoSound(0), ear)  # type: ignore[arg-type]
+    notes.start()
+    _wait(lambda: notes.state is not NotesState.WRITING)
+    assert notes.state is NotesState.FAILED and notes.text == ""
+    assert not ear.is_awake
+
+
+def test_the_ear_gets_ready_while_the_first_words_come(qt_app: QApplication) -> None:
+    del qt_app
+    ear, sound = FakeEar(), FakeSound(0)
+    notes = NoteTaker(sound, ear)  # type: ignore[arg-type]
+    notes.start()
+    _wait(lambda: ear.is_awake)
+    assert ear.asked == []
+    notes.cancel()
+    wait_for_threads("note-taker")
 
 
 def test_cancelled_notes_stop_changing(qt_app: QApplication) -> None:
@@ -320,8 +350,12 @@ class _Site:
         self.files = dict(_MODEL)
         self.cut_after: int | None = None
         self.ranges: list[str] = []
+        # Fermé : le site fait attendre ses réponses.
+        self.is_open = Event()
+        self.is_open.set()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        assert self.is_open.wait(5)
         content = self.files[request.url.path.rpartition("/")[2]]
         asked = request.headers.get("Range", "")
         self.ranges.append(asked)
@@ -338,7 +372,7 @@ def site(monkeypatch: pytest.MonkeyPatch) -> _Site:
     sizes = {name: len(content) for name, content in _MODEL.items()}
     prints = {name: hashlib.sha256(content).hexdigest() for name, content in _MODEL.items()}
     monkeypatch.setattr(ear_download, "EAR_FILES", sizes)
-    monkeypatch.setattr("modules.tutor.ear.EAR_FILES", sizes)
+    monkeypatch.setattr("shared.voice.ear.EAR_FILES", sizes)
     monkeypatch.setattr(ear_download, "_TOTAL_BYTES", sum(sizes.values()))
     monkeypatch.setattr(ear_download, "_FINGERPRINTS", prints)
     monkeypatch.setattr(
@@ -390,6 +424,46 @@ def test_a_download_that_ends_as_it_is_stopped_says_nothing(
     download.stop()
     QApplication.processEvents()
     assert told == [] and not download.has_failed
+
+
+def test_two_downloads_never_write_the_same_file(
+    qt_app: QApplication, tmp_path: Path, site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le Tutor et Autonomous Actions le demandent ensemble : un seul télécharge, l'autre suit."""
+    del qt_app
+    monkeypatch.setattr(ear_download, "_LOOK_EVERY_S", 0.01)
+    ear = Ear(tmp_path / "ear")
+    first, second = EarDownload(ear), EarDownload(Ear(ear.directory))
+    site.is_open.clear()
+    first.start()
+    _wait(lambda: ear.directory.is_dir())
+    (ear.directory / "model.bin.part").write_bytes(_MODEL["model.bin"][:251])
+    second.start()
+    _wait(lambda: second.share == 0.5)
+    site.is_open.set()
+    _wait(lambda: first.share is None and second.share is None)
+    assert not first.has_failed and not second.has_failed and ear.is_installed
+    assert site.ranges == ["", "bytes=251-"]
+
+
+def test_a_waiting_download_takes_over_from_a_stopped_one(
+    qt_app: QApplication, tmp_path: Path, site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Éteindre un module ne coupe pas ce que l'autre attend."""
+    del qt_app
+    monkeypatch.setattr(ear_download, "_LOOK_EVERY_S", 0.01)
+    ear = Ear(tmp_path / "ear")
+    first, second, third = (EarDownload(ear) for _ in range(3))
+    site.is_open.clear()
+    first.start()
+    _wait(lambda: ear.directory.is_dir())
+    second.start()
+    third.start()
+    third.stop()
+    first.stop()
+    site.is_open.set()
+    _wait(lambda: second.share is None)
+    assert not second.has_failed and ear.is_installed and third.share is None
 
 
 def test_an_altered_model_is_refused(qt_app: QApplication, tmp_path: Path, site: _Site) -> None:

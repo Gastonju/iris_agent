@@ -80,6 +80,11 @@ SENSITIVE_PATH_PREFIXES = (
     "modules/tutor/ai_desk.py",
     "modules/writing_coach/writing_coach.py",
     "modules/planner/agenda_sync.py",
+    # À qui part un message, ce que l'IA n'en voit pas, et le micro.
+    "shared/actions.py",
+    "shared/phone_number.py",
+    "shared/email_address.py",
+    "shared/voice/microphone.py",
     "iris_mcp.py",  # ce que Claude peut lire dans Iris
     "modules/planner/adapters/",  # l'accès aux comptes Google et Outlook
     # L'argent de la personne : ce qu'Iris lit dans ses relevés, la forme

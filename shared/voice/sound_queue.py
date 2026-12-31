@@ -7,7 +7,7 @@ from collections.abc import Callable
 from threading import Condition, Event
 from typing import Protocol
 
-from modules.tutor.ear import BYTES_PER_S, PIECE_S, SAMPLE_BYTES, pieces_at_once
+from shared.voice.ear import BYTES_PER_S, PIECE_S, SAMPLE_BYTES, pieces_at_once
 
 # Rien n'arrive plus : la vidéo est en pause, la fin de la phrase n'attend pas la suite.
 _PAUSE_S = 2.0

@@ -148,11 +148,3 @@ def identifier(answer: Mapping[str, Any]) -> str:
     if not isinstance(created, str) or not created:
         raise UnavailableError("réponse sans identifiant")
     return created
-
-
-def text(value: object, max_chars: int) -> str:
-    """Texte sur une ligne, sans caractère invisible, vide s'il manque."""
-    if not isinstance(value, str):
-        return ""
-    line = " ".join(value.split())
-    return "".join(char for char in line if char.isprintable())[:max_chars].strip()

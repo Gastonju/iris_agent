@@ -20,6 +20,7 @@ class ConsentFeature(StrEnum):
     CLOUD_READING = "cloud_reading"
     CLOUD_WRITING = "cloud_writing"
     CLOUD_TUTORING = "cloud_tutoring"
+    CLOUD_ACTIONS = "cloud_actions"
     # Une app reliée à Iris (Claude Desktop) lit la fiche publique des sociétés.
     LINKED_APP_COMPANIES = "linked_app_companies"
     # Elle lit aussi la répartition du portefeuille : des pourcentages, jamais un montant.
