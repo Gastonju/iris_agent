@@ -91,8 +91,8 @@ _IN_EMAIL_TO_SOMEONE = (
 )
 _TO_CALL = (
     "Confirmer et appeler",
-    "Passe ce numéro à l'appli d'appels de ton PC, comme « Mobile connecté » sous Windows. C'est "
-    "toi qui parles.",
+    "Appelle avec ton téléphone, par l'appli d'appels de ton PC, comme « Mobile connecté » sous "
+    "Windows. C'est toi qui parles.",
 )
 _TO_COPY = ("Confirmer et copier le texte", "Copie le message. Tu le colles où tu veux.")
 _TO_AGENDA = (
@@ -117,7 +117,8 @@ OPENED_TEXTS = {
 }
 _BOOKING_EMAIL_OPENED = "La demande est prête dans ton appli de mail. Appuie sur Envoyer."
 _CALL_OPENED = (
-    "Ton appli d'appels s'ouvre avec ce numéro. Si rien ne vient, compose-le sur ton téléphone."
+    "Ton appli d'appels s'ouvre et l'appel part. Si rien ne vient, appuie sur « Appeler », ou "
+    "compose le numéro sur ton téléphone."
 )
 _TEXT_COPIED = (
     "C'est ouvert, mais ton texte est trop long pour y être déjà : Iris l'a copié. Colle-le, puis "
