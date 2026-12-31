@@ -11,7 +11,8 @@ from urllib.parse import parse_qs
 
 import httpx
 
-from modules.planner.use_cases.sync_agenda import AgendaError, NotFoundError, OnlineCalendar
+from modules.planner.use_cases.sync_agenda import OnlineCalendar
+from shared.accounts.errors import AccountError, NotFoundError
 from shared.agenda import MAX_TITLE_CHARS, Event, EventKey
 from shared.clean_text import clean_line
 
@@ -66,7 +67,7 @@ class FakeOnline:
         self.new_id = ""
         self.gone: set[str] = set()
         self.created: list[str] = []
-        self.problem: AgendaError | None = None
+        self.problem: AccountError | None = None
         self.saves_before_problem = 1_000
 
     def calendars(self) -> Sequence[OnlineCalendar]:

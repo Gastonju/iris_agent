@@ -65,11 +65,15 @@ class Notebook(Protocol):
 
     @property
     def contacts(self) -> tuple[Contact, ...]:
-        """Contacts, par ordre alphabétique."""
+        """Contacts écrits par la personne et venus de ses comptes, par ordre alphabétique.
+
+        Écrit par elle, un contact gagne sur ceux du même nom. Dans les comptes, deux personnes
+        peuvent avoir le même nom, avec des numéros différents.
+        """
         ...
 
     def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
-        """Ajoute un contact, ou remplace celui du même nom, sans regarder les majuscules.
+        """Ajoute un contact écrit par la personne, ou remplace celui du même nom.
 
         Args:
             contact: Le contact.
@@ -78,7 +82,20 @@ class Notebook(Protocol):
         ...
 
     def forget_contact(self, name: str) -> bool:
-        """Retire un contact."""
+        """Retire un contact écrit par la personne."""
+        ...
+
+    def keep_account_contacts(self, source: str, contacts: Sequence[Contact]) -> bool:
+        """Remplace d'un coup tous les contacts venus de ce compte. Faux si rien n'a été gardé.
+
+        Args:
+            source: Le compte, « google » ou « icloud ».
+            contacts: Tous ses contacts.
+        """
+        ...
+
+    def forget_account_contacts(self, source: str) -> bool:
+        """Retire tous les contacts venus de ce compte."""
         ...
 
     @property
