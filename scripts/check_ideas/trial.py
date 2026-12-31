@@ -37,19 +37,22 @@ class Trial:
     Attributes:
         name: Son code, `S1` ou `R1`.
         known: Part des sociétés comparées pour lesquelles il est connu.
-        known_lead: Avance de toutes celles-ci sur le hasard : ce que l'on gagne, ou perd, rien
-            qu'en ayant des comptes assez complets.
         whole: Résultat face aux sociétés prises au hasard.
         periods: Le même, pour chaque période de `PERIODS`. `None` sans aucun achat.
+        judged: Les mêmes achats, face aux seules sociétés pour lesquelles il est connu, le même
+            jour : ce qu'il apporte vraiment, sans ce que l'on gagne à avoir des comptes complets.
+            Ne décide de rien, pour ne pas changer la règle écrite d'avance.
+        judged_periods: Le même, pour chaque période.
         fund: Le même, face au fonds.
         is_kept: Vrai si les trois conditions sont réunies.
     """
 
     name: str
     known: float
-    known_lead: float | None
     whole: Result
     periods: tuple[Result | None, ...]
+    judged: Result | None
+    judged_periods: tuple[Result | None, ...]
     fund: Result | None
     is_kept: bool
 
@@ -68,33 +71,26 @@ def try_all(moments: Iterable[Moment], fund: Mapping[date, float]) -> list[Trial
     by_day: dict[date, list[Moment]] = defaultdict(list)
     for moment in compared:
         by_day[moment.day].append(moment)
-    usual = {
-        day: statistics.fmean(moment.gain for moment in found) - COSTS
-        for day, found in by_day.items()
-    }
     ranks = {day: _rank_signals(found) for day, found in by_day.items()}
 
-    def by_chance(moment: Moment) -> float:
-        return usual[moment.day]
+    by_chance = _at_random(compared)
 
     def attempt(name: str, chosen: list[Moment], known: list[Moment], replicated: bool) -> None:
         bought = once_a_year(chosen)
         whole = measure(bought, by_chance)
         if whole is None:
             return
-        periods = tuple(
-            measure([m for m in bought if first <= m.day.year <= last], by_chance)
-            for first, last in PERIODS
-        )
+        among_known = _at_random(known)
+        periods = _by_period(bought, by_chance)
         ahead = whole.lead > 0 and all(result and result.lead > 0 for result in periods)
-        everyone = measure(once_a_year(known), by_chance)
         trials.append(
             Trial(
                 name,
                 len(known) / len(compared),
-                everyone.lead if everyone else None,
                 whole,
                 periods,
+                measure(bought, among_known),
+                _by_period(bought, among_known),
                 measure(bought, against_fund(fund)),
                 replicated and ahead,
             )
@@ -111,6 +107,24 @@ def try_all(moments: Iterable[Moment], fund: Mapping[date, float]) -> list[Trial
         enough = len(once_a_year(chosen)) >= FEWEST_PURCHASES
         attempt(recipe, chosen, known, recipe in REPLICATED_RECIPES and enough)
     return trials
+
+
+def _at_random(moments: Iterable[Moment]) -> Callable[[Moment], float]:
+    """Repère : ce qu'ont rapporté en moyenne ces sociétés, achetées le même jour."""
+    gains: dict[date, list[float]] = defaultdict(list)
+    for moment in moments:
+        gains[moment.day].append(moment.gain)
+    usual = {day: statistics.fmean(found) - COSTS for day, found in gains.items()}
+    return lambda moment: usual[moment.day]
+
+
+def _by_period(
+    bought: Sequence[Moment], expected: Callable[[Moment], float]
+) -> tuple[Result | None, ...]:
+    return tuple(
+        measure([m for m in bought if first <= m.day.year <= last], expected)
+        for first, last in PERIODS
+    )
 
 
 def _rank_signals(moments: Sequence[Moment]) -> _Ranks:

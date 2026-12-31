@@ -66,6 +66,15 @@ class TestSignals:
         assert found[Signal.ASSETS_GROWTH] == pytest.approx(0.1)
         assert found[Signal.NEW_SHARES] == pytest.approx(0.05)
 
+    def test_without_an_average_this_quarter_the_one_before_says_the_new_shares(self) -> None:
+        """Le quatrième trimestre n'a pas de moyenne : l'année entière n'en donne pas."""
+        before = quarters({"diluted_shares": None}).quarters
+        more = replace(before[1].amounts[Figure.DILUTED_SHARES], value=Decimal(11 * _M))
+        second = replace(before[1], amounts={**before[1].amounts, Figure.DILUTED_SHARES: more})
+        history = replace(quarters(), quarters=(before[0], second, *before[2:]))
+        found = measure_signals(history, _prices(), (), _DAY)
+        assert found[Signal.NEW_SHARES] == pytest.approx(0.1)
+
     def test_a_reverse_split_does_not_look_like_a_buyback(self) -> None:
         assert Signal.NEW_SHARES not in _signals({"diluted_shares": 1 * _M})
 
@@ -99,6 +108,13 @@ class TestSignals:
         assert found[Signal.GROSS_PROFIT] == pytest.approx(250 / 1_000)
         # 50 M$ gagnés mais 80 M$ encaissés, pour 1 000 M$ d'actif du début à la fin.
         assert found[Signal.ACCRUALS] == pytest.approx((50 - 80) / 1_000)
+        # L'actif moyen, pas celui de la fin : 1 000 M$ aujourd'hui, 500 M$ douze mois plus tôt.
+        assert year.opening is not None
+        smaller = replace(year.opening.amounts[Figure.ASSETS], value=Decimal(500 * _M))
+        opening = replace(year.opening, amounts={**year.opening.amounts, Figure.ASSETS: smaller})
+        grown = replace(known, opening=opening)
+        found = measure_signals(replace(history, trailing_years=(grown,)), _prices(), (), _DAY)
+        assert found[Signal.ACCRUALS] == pytest.approx((50 - 80) / 750)
 
     def test_twelve_months_older_than_the_last_quarter_are_not_mixed_with_it(self) -> None:
         history = quarters()
@@ -199,6 +215,11 @@ def _market(
     ]
 
 
+def _solid_signals(rank: int) -> dict[Signal, float]:
+    known = {Signal.GROSS_PROFIT: rank or 99.0, Signal.NEW_SHARES: -(rank or 99.0)}
+    return known | ({Signal.CASH_YIELD: float(rank)} if rank else {})
+
+
 def _found(moments: Sequence[Moment]) -> dict[str, Trial]:
     return {trial.name: trial for trial in try_all(moments, {})}
 
@@ -219,11 +240,26 @@ class TestTrial:
         assert trial.whole.gain == pytest.approx(0.3 - COSTS)
         assert trial.known == 1.0 and trial.is_kept
 
-    def test_the_low_side_is_bought_when_it_should_be(self) -> None:
+    @pytest.mark.parametrize(
+        ("signal", "is_high"),
+        [
+            (Signal.NEAR_HIGH, True),
+            (Signal.SALES_GROWTH, True),
+            (Signal.CASH_YIELD, True),
+            (Signal.GROSS_PROFIT, True),
+            (Signal.ACCRUALS, False),
+            (Signal.ASSETS_GROWTH, False),
+            (Signal.NEW_SHARES, False),
+            (Signal.RESULTS_REACTION, True),
+            (Signal.PIOTROSKI, True),
+        ],
+    )
+    def test_the_side_written_in_advance_is_bought(self, signal: Signal, is_high: bool) -> None:
         moments = _market(
-            lambda rank, _: 0.3 if rank < 2 else 0.0, lambda rank: {Signal.NEW_SHARES: rank}
+            lambda rank, _: 0.3 if (rank >= 8 if is_high else rank < 2) else 0.0,
+            lambda rank: {signal: rank},
         )
-        assert _found(moments)["S7"].whole.lead == pytest.approx(0.24)
+        assert _found(moments)[signal].whole.lead == pytest.approx(0.24)
 
     def test_a_signal_everyone_shares_is_no_choice(self) -> None:
         """Toutes au rang du milieu : personne n'est dans le meilleur cinquième."""
@@ -264,8 +300,11 @@ class TestTrial:
         )
         trial = _found(moments)["S3"]
         assert trial.known == 0.5
-        assert trial.known_lead == pytest.approx(0.05)
         assert trial.whole.count == len(_MONTHS)
+        # Cinq points d'avance, rien qu'en ayant des comptes complets : entre elles, zéro.
+        assert trial.whole.lead == pytest.approx(0.05)
+        assert trial.judged is not None and trial.judged.lead == pytest.approx(0)
+        assert [part and pytest.approx(part.lead) for part in trial.judged_periods] == [0, 0]
 
     def test_banks_are_not_compared(self) -> None:
         moments = _market(lambda rank, _: 0.1, lambda rank: {Signal.CASH_YIELD: rank})
@@ -295,16 +334,22 @@ class TestRecipes:
 
     def test_solid_takes_the_best_average_of_three_ranks(self) -> None:
         """La société 9 est première partout. La 0 l'est aussi, mais son cash est inconnu."""
-
-        def signals(rank: int) -> dict[Signal, float]:
-            known = {Signal.GROSS_PROFIT: rank or 99.0, Signal.NEW_SHARES: -(rank or 99.0)}
-            return known | ({Signal.CASH_YIELD: rank} if rank else {})
-
-        trial = _found(_market(lambda rank, _: 0.1 * (rank == 9), signals))["R1"]
+        trial = _found(_market(lambda rank, _: 0.1 * (rank == 9), _solid_signals))["R1"]
         # Neuf sociétés jugées : seules la 8 et la 9 dépassent les quatre cinquièmes.
         assert trial.whole.count == 2 * len(_MONTHS)
         assert trial.known == pytest.approx(0.9)
         assert trial.whole.lead == pytest.approx(0.05 - 0.01)
+
+    @pytest.mark.parametrize("worst", [Signal.CASH_YIELD, Signal.GROSS_PROFIT, Signal.NEW_SHARES])
+    def test_each_of_the_three_ranks_counts(self, worst: Signal) -> None:
+        """Dernière sur un seul des trois, la société 9 sort du meilleur cinquième."""
+        last = 99.0 if worst is Signal.NEW_SHARES else -99.0
+
+        def signals(rank: int) -> dict[Signal, float]:
+            return _solid_signals(rank) | ({worst: last} if rank == 9 else {})
+
+        trial = _found(_market(lambda rank, _: 0.1 * (rank == 9), signals))["R1"]
+        assert trial.whole.lead < 0
 
     def test_guarded_is_an_idea_in_both_better_halves(self) -> None:
         moments = [

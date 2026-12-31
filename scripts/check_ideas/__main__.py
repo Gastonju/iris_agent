@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date, timedelta
@@ -81,7 +82,7 @@ def main() -> None:
     if ideas := judge(moments, world, groups["idées"]):
         logger.info("\nPar année : %s", json.dumps(ideas.by_year))
     if options.signals:
-        _show_trials(try_all(moments, america))
+        _show_trials(try_all(moments, america), moments)
 
 
 def _month_ends(first: date, last: date) -> Iterator[date]:
@@ -91,16 +92,17 @@ def _month_ends(first: date, last: date) -> Iterator[date]:
         day = (day + timedelta(days=32)).replace(day=1) - timedelta(days=1)
 
 
-def _show_trials(trials: Iterable[Trial]) -> None:
+def _show_trials(trials: Iterable[Trial], moments: Iterable[Moment]) -> None:
     """Journalise les tableaux de `docs/ideas-replay.md`, sans oublier ce qui a échoué."""
     titles = {hypothesis.signal.value: hypothesis.title for hypothesis in HYPOTHESES}
     titles |= {recipe.value: title.split(" :")[0] for recipe, title in RECIPES.items()}
     found = {trial.name: trial for trial in trials}
     logger.info("\nAvance en points, un an après, sur des sociétés prises au hasard le même mois")
     logger.info(
-        "| | | Achats | Avance (marge) | 2012-2018 | 2019-2025 | Devant | S&P 500 | Connu |"
+        "| | | Achats | Avance (marge) | 2012-2018 | 2019-2025 | Devant | S&P 500 | Connu "
+        "| Entre sociétés jugées (marge) | 2012-2018 | 2019-2025 |"
     )
-    logger.info("|---|---|---|---|---|---|---|---|---|")
+    logger.info("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for name, title in titles.items():
         cells = _cells(found[name]) if name in found else ["pas mesuré"]
         logger.info("| %s |", " | ".join([name, title, *cells]))
@@ -112,24 +114,33 @@ def _show_trials(trials: Iterable[Trial]) -> None:
         by_year = trial.whole.by_year
         leads = [_points(by_year[year][0]) if year in by_year else "aucun" for year in years]
         logger.info("| %s | %s |", name, " | ".join(leads))
+    # Peu de sociétés comparées, c'est aussi peu de certitude.
+    compared = {(moment.day.year, moment.cik) for moment in moments if moment.signals is not None}
+    counts = Counter(year for year, _ in compared)
+    logger.info("| Sociétés comparées | %s |", " | ".join(str(counts[year]) for year in years))
     kept = [trial.name for trial in found.values() if trial.is_kept]
     logger.info("Gardés : %s", ", ".join(kept) or "aucun")
 
 
 def _cells(trial: Trial) -> list[str]:
-    whole = trial.whole
     return [
-        str(whole.count),
-        f"{_points(whole.lead)} ({_points(whole.low)} à {_points(whole.high)})",
+        str(trial.whole.count),
+        _with_margin(trial.whole),
         *(f"{_points(part.lead)} ({part.count})" if part else "aucun" for part in trial.periods),
-        f"{whole.ahead:.0%}",
+        f"{trial.whole.ahead:.0%}",
         _points(trial.fund.lead) if trial.fund else "inconnu",
-        f"{trial.known:.0%}, {_points(trial.known_lead)}",
+        f"{trial.known:.0%}",
+        _with_margin(trial.judged) if trial.judged else "inconnu",
+        *(_points(part.lead) if part else "aucun" for part in trial.judged_periods),
     ]
 
 
-def _points(share: float | None) -> str:
-    return "inconnu" if share is None else f"{share * 100:+.1f}"
+def _with_margin(result: Result) -> str:
+    return f"{_points(result.lead)} ({_points(result.low)} à {_points(result.high)})"
+
+
+def _points(share: float) -> str:
+    return f"{share * 100:+.1f}"
 
 
 def _summary(result: Result) -> str:
