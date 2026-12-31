@@ -27,8 +27,8 @@ groq            # LLM + vision via API Groq (gratuit, llama-3.3-70b + llama-3.2-
 icalendar==7.3.3
 python-dateutil==4.0.0
 
-# Google Agenda et Outlook (`modules/planner/adapters/`) : leurs adresses sont appelées directement,
-# sans leurs bibliothèques. Déjà amené par `groq`. BSD.
+# Comptes Google, Outlook et iCloud (`shared/accounts/`, `adapters/` du Planner et des Actions) :
+# leurs adresses sont appelées directement, sans leurs bibliothèques. Déjà amené par `groq`. BSD.
 httpx
 
 # ─── Windows ──────────────────────────────────────────────────────────────────

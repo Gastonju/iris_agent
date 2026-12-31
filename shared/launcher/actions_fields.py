@@ -74,6 +74,15 @@ def breakable(text: str) -> str:
     return _LONG_WORD.sub(rf"\1{_ZERO_WIDTH_SPACE}", text)
 
 
+def number_text(number: int) -> str:
+    """Un grand nombre comme on l'écrit dans la langue choisie : « 5 000 » ou « 5,000 ».
+
+    Args:
+        number: Le nombre.
+    """
+    return QLocale(translator.language).toString(number)
+
+
 def message_phone(text: str) -> str:
     """Numéro tapé, avec l'indicatif du pays quand il ne fait aucun doute.
 

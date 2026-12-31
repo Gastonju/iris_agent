@@ -65,12 +65,13 @@ _QML_DIR = Path(onboarding_wizard.__file__).parent / "qml"
 _TRANSLATED = re.compile(r'Tr\.translate(?:Format)?\(\s*"([^"]+)"')
 # Une longue phrase est écrite en morceaux : "début " + "fin".
 _CUT_TEXT = re.compile(r'"\s*\+\s*"')
-# Ce qu'une autre app reliée à Iris peut lire : demandé là où elle se relie, dans « Plug-ins ».
-_ASKED_WHEN_LINKING = frozenset(
+# Demandés là où ils servent : « Plug-ins », la connexion à la banque, le réglage « Hi Iris ».
+_ASKED_ELSEWHERE = frozenset(
     {
         ConsentFeature.LINKED_APP_COMPANIES,
         ConsentFeature.LINKED_APP_PORTFOLIO_SHARES,
         ConsentFeature.BANK_CONNECTION,
+        ConsentFeature.HANDS_FREE_MICROPHONE,
     }
 )
 _EVERY_MODULE = frozenset(
@@ -696,9 +697,9 @@ class TestAiScreen:
     def test_every_consent_has_its_line(self) -> None:
         """Un module qui envoie des données sans le dire ici serait un oubli grave."""
         shown = {use.feature for use in AI_USES}
-        assert shown == set(ConsentFeature) - _ASKED_WHEN_LINKING
+        assert shown == set(ConsentFeature) - _ASKED_ELSEWHERE
         # Personne n'y a répondu : elles restent refusées.
-        assert _ASKED_WHEN_LINKING.isdisjoint(ENABLED_BY_DEFAULT)
+        assert _ASKED_ELSEWHERE.isdisjoint(ENABLED_BY_DEFAULT)
 
     def test_only_what_is_on_by_default_has_an_answer(self, root: QQuickItem) -> None:
         focus = _find_use(root, ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)

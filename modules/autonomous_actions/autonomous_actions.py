@@ -1,7 +1,8 @@
 """Module Autonomous Actions : une demande devient des fiches, et chacune attend un clic.
 
-Iris prépare, la personne finit : il ne paie, n'appelle et n'envoie jamais lui-même. L'IA ne fait
-que remplir des fiches. Seul `confirm`, avec la fiche exacte que la personne a vue, agit.
+Iris prépare, la personne finit : il ne paie et n'envoie jamais lui-même. L'IA ne fait que remplir
+des fiches. Seul `confirm`, avec la fiche exacte que la personne a vue, agit. Une exception, voulue
+par Gaston (2026-12-31) : `call`, quand la personne dit « Hi Iris, appelle… » (`hands_free.py`).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from modules.autonomous_actions.use_cases.carry_out import (
     past_of,
     show,
 )
+from modules.autonomous_actions.use_cases.links import call_link
 from modules.autonomous_actions.use_cases.ports import (
     Desktop,
     Diary,
@@ -32,7 +34,7 @@ from modules.autonomous_actions.use_cases.ports import (
     Notebook,
     Reading,
 )
-from modules.autonomous_actions.use_cases.recipient import with_contact
+from modules.autonomous_actions.use_cases.recipient import named, with_contact
 from modules.autonomous_actions.use_cases.reply import reply_about
 from modules.autonomous_actions.use_cases.same_text import is_same_text
 from shared.action_texts import DETAIL, PARTLY_READ, not_understood_text
@@ -57,10 +59,11 @@ from shared.agenda import Saved
 from shared.app_settings import SettingsStore
 from shared.ask_ai import PROBLEM_MESSAGES, AiError, AiProblem
 from shared.clean_text import clean_line, several_lines
+from shared.contact_accounts import ContactAccountControls
 from shared.i18n import tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
-from shared.launcher.actions_controls import VoiceControls, VoiceState
+from shared.launcher.actions_controls import HandsFreeControls, VoiceControls, VoiceState
 from shared.module_status import ModuleStatus
 from shared.phone_number import tidy_phone
 
@@ -96,6 +99,7 @@ class AutonomousActions(QObject):
         *,
         settings: SettingsStore | None = None,
         voice: VoiceControls | None = None,
+        accounts: ContactAccountControls | None = None,
         country: str | None = None,
         now: Callable[[], datetime] = datetime.now,
         parent: QObject | None = None,
@@ -111,6 +115,7 @@ class AutonomousActions(QObject):
             settings: Réglages conservés d'un lancement à l'autre. Sans eux, le module est allumé
                 à chaque départ.
             voice: Demande à la voix, `None` si elle n'existe pas ici.
+            accounts: Comptes d'où viennent les contacts, `None` sans eux.
             country: Pays des numéros écrits sans indicatif, en deux lettres (celui du système par
                 défaut).
             now: Moment présent.
@@ -120,7 +125,9 @@ class AutonomousActions(QObject):
         self._consents, self._notebook = consents, notebook
         self._desktop, self._diary = desktop, diary
         self._create_interpreter = create_interpreter
-        self._settings, self._voice = settings, voice
+        self._settings, self._voice, self._accounts = settings, voice, accounts
+        # Liée après coup par `attach_hands_free` : l'écoute a besoin du module, déjà construit.
+        self._hands_free: HandsFreeControls | None = None
         self._country = country if country is not None else _system_country()
         self._now = now
         self._enabled = settings is None or settings.get(_ENABLED_SETTING) is not False
@@ -182,6 +189,24 @@ class AutonomousActions(QObject):
     def voice(self) -> VoiceControls | None:
         """Demande à la voix, `None` si elle n'existe pas ici."""
         return self._voice
+
+    @property
+    def accounts(self) -> ContactAccountControls | None:
+        """Comptes d'où viennent les contacts, `None` sans eux."""
+        return self._accounts
+
+    @property
+    def hands_free(self) -> HandsFreeControls | None:
+        """« Hi Iris, appelle… », `None` si cette écoute n'existe pas ici."""
+        return self._hands_free
+
+    def attach_hands_free(self, hands_free: HandsFreeControls) -> None:
+        """Lie l'écoute « Hi Iris », qui ne peut naître qu'après le module.
+
+        Args:
+            hands_free: L'écoute que l'écran des réglages montrera.
+        """
+        self._hands_free = hands_free
 
     # ─── Demander ─────────────────────────────────────────────────────────────
 
@@ -464,6 +489,29 @@ class AutonomousActions(QObject):
         self.changed.emit()
         return True
 
+    def call(self, contact: Contact) -> bool:
+        """Demande l'appel tout de suite, sans fiche. Seulement si la personne vient de le dire.
+
+        Args:
+            contact: Un contact du carnet. Personne d'autre n'est appelé ainsi.
+
+        Returns:
+            Faux si rien n'est parti.
+        """
+        link = call_link(contact.phone)
+        if link is None or not self._enabled or contact not in self._notebook.contacts:
+            return False
+        if not self._desktop.open(link.address):
+            return False
+        logger.info("Appel demandé à la voix.")
+        return True
+
+    def note_call(self, contact: Contact) -> None:
+        """Garde dans l'historique un appel que `call` a demandé, une fois qu'il est parti."""
+        message = Message(contact.name, way=Way.PHONE, phone=contact.phone)
+        self._notebook.add_to_history(past_of(message, self._now()))
+        self.changed.emit()
+
     def open_again(self, step_id: int) -> None:
         """Rouvre la page ou l'appli d'une action déjà confirmée, ou recopie son texte."""
         step = self._steps.get(step_id)
@@ -588,6 +636,10 @@ class AutonomousActions(QObject):
         is_gone = self._notebook.forget_contact(name)
         self.changed.emit()
         return is_gone
+
+    def contacts_named(self, name: str) -> tuple[Contact, ...]:
+        """Les contacts que ce nom, ou ce prénom seul, peut désigner. Aucun n'est choisi."""
+        return named(name, self._notebook.contacts)
 
     @property
     def history(self) -> tuple[PastAction, ...]:

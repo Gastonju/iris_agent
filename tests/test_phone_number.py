@@ -136,6 +136,22 @@ def test_a_zero_that_is_dialed_stays(written: str, tidy: str) -> None:
     assert tidy_phone(written, "FR") == tidy
 
 
+@pytest.mark.parametrize(
+    "written",
+    [
+        *("#31#06 12 34 56 78", "*21*0612345678#", "＃31＃0612345678"),
+        *("06 12 34 56 78,1234", "01 23 45 67 89;12", "+33 1 23 45 67 89,,4521", "0612345678，٣"),
+    ],
+)
+def test_what_a_phone_dials_besides_a_number_does_not_join_it(written: str) -> None:
+    """Collés au numéro, ces chiffres feraient celui de quelqu'un d'autre."""
+    assert tidy_phone(written, "FR") == tidy_phone(written, "") == ""
+
+
+def test_a_comma_after_a_number_is_not_part_of_it() -> None:
+    assert tidy_phone("06 12 34 56 78, ", "FR") == "+33612345678"
+
+
 @settings(deadline=None)
 @given(_AWKWARD, st.sampled_from(["FR", "BE", ""]))
 def test_tidying_twice_changes_nothing(text: str, country: str) -> None:

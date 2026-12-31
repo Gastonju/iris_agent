@@ -1,27 +1,35 @@
-"""Appels aux services d'agenda : délai, erreurs traduites, et aucun contenu dans les messages."""
+"""Appels aux comptes en ligne : délai, erreurs traduites, et aucun contenu dans les messages."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from functools import cache
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 
 import httpx
 
-from modules.planner.use_cases.sync_agenda import NotFoundError, SignedOutError, UnavailableError
+from shared.accounts.errors import (
+    NotAllowedError,
+    NotFoundError,
+    SignedOutError,
+    UnavailableError,
+)
 
 TIMEOUT_S = 20
-# Un agenda ne remplit jamais autant de pages : la suite annoncée tourne en rond.
+# Un compte ne remplit jamais autant de pages : la suite annoncée tourne en rond.
 _MAX_PAGES = 100
 
 
 @cache
 def network() -> httpx.Client:
-    """Client réseau des agendas, créé à la première demande : il coûte 0,3 s.
+    """Client réseau des comptes, créé à la première demande : il coûte 0,3 s.
 
-    Il ne suit aucune redirection : l'accès partirait ailleurs.
+    Il ne suit aucune redirection : l'accès partirait ailleurs. Il refuse tout cookie : un compte
+    déconnecté resterait reconnu jusqu'à la fermeture d'Iris.
     """
-    return httpx.Client(timeout=TIMEOUT_S, follow_redirects=False)
+    no_cookie = CookieJar(DefaultCookiePolicy(allowed_domains=[]))
+    return httpx.Client(timeout=TIMEOUT_S, follow_redirects=False, cookies=no_cookie)
 
 
 class WebApi:
@@ -36,7 +44,7 @@ class WebApi:
             base_url: Début de toutes les adresses. L'accès n'est jamais envoyé ailleurs.
             client: Donne le client réseau.
             access_token: Donne un accès valide, autre que celui qui vient d'être refusé, ou lève
-                `AgendaError`.
+                `AccountError`.
         """
         self._base_url, self._client, self._access_token = base_url, client, access_token
 
@@ -64,6 +72,7 @@ class WebApi:
         Raises:
             SignedOutError: L'accès est refusé.
             NotFoundError: L'objet n'existe plus.
+            NotAllowedError: Le service refuse cette demande à Iris.
             UnavailableError: Toute autre panne.
         """
         url = path if path.startswith("https://") else self._base_url + path
@@ -77,6 +86,8 @@ class WebApi:
             raise SignedOutError("accès refusé")
         if answer.status_code in (httpx.codes.NOT_FOUND, httpx.codes.GONE):
             raise NotFoundError("objet absent")
+        if answer.status_code == httpx.codes.FORBIDDEN:
+            raise NotAllowedError(f"réponse {answer.status_code}")
         if not answer.is_success:
             raise UnavailableError(f"réponse {answer.status_code}")
         return read_json(answer) if answer.content else {}
@@ -113,6 +124,21 @@ class WebApi:
             yield page
             step = next_page(page)
         raise UnavailableError("liste sans fin")
+
+
+def next_google_page(path: str, params: Mapping[str, str | int]) -> Callable[[Any], Any]:
+    """Comment passer à la page suivante d'une liste, chez Google (voir `WebApi.pages`).
+
+    Args:
+        path: Suite de l'adresse.
+        params: Paramètres de la première page. Google demande les mêmes à chaque page.
+    """
+
+    def _page_after(page: Mapping[str, Any]) -> tuple[str, dict[str, str | int]] | None:
+        token = page.get("nextPageToken")
+        return (path, {**params, "pageToken": token}) if isinstance(token, str) else None
+
+    return _page_after
 
 
 def read_json(answer: httpx.Response) -> dict[str, Any]:

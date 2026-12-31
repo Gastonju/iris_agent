@@ -16,6 +16,7 @@ _LEAD_S = 0.3
 _TIMES_NOISE, _FLOOR = 3.0, 0.004
 # Le bruit de la ligne se suit lentement quand il monte, tout de suite quand il baisse.
 _NOISE_RISE = 0.02
+_LOUDEST = 1.0
 
 
 class SpeechEnd:
@@ -27,11 +28,17 @@ class SpeechEnd:
         self._heard = bytearray()
         self._noise = _FLOOR
         self._speech_s = self._silence_s = 0.0
+        self._quietest = _LOUDEST
 
     @property
     def is_speaking(self) -> bool:
         """Quelqu'un parle, ou vient de se taire."""
         return self._speech_s >= _MIN_SPEECH_S
+
+    @property
+    def is_silent(self) -> bool:
+        """Personne n'a parlé depuis la dernière phrase, assez longtemps pour qu'elle soit finie."""
+        return not self.is_speaking and self._silence_s >= END_SILENCE_S
 
     def add(self, sound: bytes) -> list[bytes]:
         """Ajoute la suite. Rend les phrases finies, coupées à `PIECE_S` au plus."""
@@ -55,6 +62,7 @@ class SpeechEnd:
         points = numpy.frombuffer(frame, numpy.float32)
         loudness = float(numpy.sqrt(numpy.square(points).mean()))
         self._heard += frame
+        self._quietest = min(self._quietest, loudness)
         if loudness > max(_FLOOR, self._noise * _TIMES_NOISE):
             self._speech_s += _FRAME_S
             self._silence_s = 0.0
@@ -64,12 +72,16 @@ class SpeechEnd:
             self._silence_s += _FRAME_S
         if not self.is_speaking:
             if self._silence_s >= _LEAD_S:
-                self._speech_s = 0.0
+                self._speech_s, self._quietest = 0.0, _LOUDEST
                 del self._heard[: -int(_LEAD_S * BYTES_PER_S)]
             return None
         is_long = len(self._heard) >= PIECE_S * BYTES_PER_S
         if self._silence_s < END_SILENCE_S and not is_long:
             return None
+        if is_long:
+            # Une voix reprend son souffle, un ventilateur jamais : ce qui n'a pas baissé une fois
+            # en `PIECE_S` est le bruit de la pièce. Sans cela, Iris n'entendrait plus que lui.
+            self._noise = max(self._noise, self._quietest)
         sentence = bytes(self._heard)
         self._start_again()
         return sentence
@@ -77,3 +89,4 @@ class SpeechEnd:
     def _start_again(self) -> None:
         self._heard.clear()
         self._speech_s = self._silence_s = 0.0
+        self._quietest = _LOUDEST

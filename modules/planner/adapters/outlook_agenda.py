@@ -9,12 +9,9 @@ from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
 
-from modules.planner.adapters.web_api import WebApi, identifier, items
-from modules.planner.use_cases.sync_agenda import (
-    IRIS_CALENDAR,
-    NotFoundError,
-    OnlineCalendar,
-)
+from modules.planner.use_cases.sync_agenda import IRIS_CALENDAR, OnlineCalendar
+from shared.accounts.errors import NotFoundError
+from shared.accounts.web_api import WebApi, identifier, items
 from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Event, EventKey
 from shared.clean_text import clean_line
 

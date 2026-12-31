@@ -14,6 +14,7 @@ from typing import Protocol
 from modules.planner.sync_memory import SentTask, SyncMemory
 from modules.planner.task_list import Task
 from modules.planner.task_title import title_elsewhere
+from shared.accounts.errors import AccountError, NotFoundError, UnavailableError
 from shared.agenda import Agenda, Event, EventKey
 
 IRIS_CALENDAR = "Iris"
@@ -24,28 +25,8 @@ _MAX_EVENTS = 20_000
 _DONE_MARK = "✓ "
 
 
-class AgendaError(Exception):
-    """Le compte en ligne n'a pas répondu comme prévu. Le message ne cite jamais l'agenda."""
-
-
-class SignedOutError(AgendaError):
-    """L'accès a été retiré ou a expiré : l'utilisateur doit se reconnecter."""
-
-
-class MissingAccessError(AgendaError):
-    """L'utilisateur n'a pas donné tous les accès dont Iris a besoin."""
-
-
-class AlreadyConnectedError(AgendaError):
+class AlreadyConnectedError(AccountError):
     """Ce compte est déjà connecté à une autre place."""
-
-
-class UnavailableError(AgendaError):
-    """Pas de réseau, service en panne ou limite atteinte : réessayer plus tard."""
-
-
-class NotFoundError(AgendaError):
-    """L'évènement ou l'agenda n'existe plus."""
 
 
 @dataclass(frozen=True)
@@ -65,7 +46,7 @@ class OnlineCalendar:
 
 
 class OnlineAgenda(Protocol):
-    """Ce que chaque service (Google, Outlook) sait faire. Tout peut lever `AgendaError`."""
+    """Ce que chaque service (Google, Outlook) sait faire. Tout peut lever `AccountError`."""
 
     def calendars(self) -> Sequence[OnlineCalendar]:
         """Tous les agendas du compte, même ceux que l'utilisateur a masqués."""
@@ -159,7 +140,7 @@ def sync(
 
     Raises:
         AlreadyConnectedError: Ce compte est un des `others`. Rien n'y a été changé.
-        AgendaError: Le compte ne répond pas. Ce qui est déjà envoyé est retenu.
+        AccountError: Le compte ne répond pas. Ce qui est déjà envoyé est retenu.
         sqlite3.Error: Disque plein ou fichier abîmé.
     """
     calendars = online.calendars()
@@ -212,7 +193,7 @@ def add_event(online: OnlineAgenda, memory_of: Callable[[str], SyncMemory], even
         L'évènement, avec sa place dans le compte.
 
     Raises:
-        AgendaError: Le compte ne répond pas.
+        AccountError: Le compte ne répond pas.
         sqlite3.Error: Disque plein ou fichier abîmé.
     """
     calendars = online.calendars()

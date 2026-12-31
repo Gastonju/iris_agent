@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import json
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -45,6 +47,8 @@ def _writes(notebook: SealedNotebook) -> list[bool]:
         notebook.set_booking_name("Martin"),
         notebook.keep_contact(THOMAS),
         notebook.forget_contact("Thomas"),
+        notebook.keep_account_contacts("google", [THOMAS]),
+        notebook.forget_account_contacts("google"),
         notebook.add_to_history(TABLE),
         notebook.clear_history(),
     ]
@@ -147,6 +151,137 @@ def test_a_strange_contact_is_cleaned_or_refused(file: Path) -> None:
     assert SealedNotebook(file).contacts == notebook.contacts
 
 
+# ─── Contacts d'un compte ─────────────────────────────────────────────────────
+
+ZOE = Contact("Zoé", "+33611111111")
+OTHER_ZOE = Contact("Zoé", "+33622222222", "zoe@example.com")
+
+
+def _from(source: str, *contacts: Contact) -> tuple[Contact, ...]:
+    return tuple(replace(contact, source=source) for contact in contacts)
+
+
+def test_an_account_is_replaced_in_one_go(file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Une seule écriture. Ni ceux de la personne ni ceux de l'autre compte ne bougent."""
+    notebook = SealedNotebook(file)
+    notebook.set_booking_name("Martin")
+    notebook.keep_contact(THOMAS)
+    assert notebook.keep_account_contacts("icloud", [Contact("Ada", "+33633333333")])
+    assert notebook.keep_account_contacts("google", [ZOE, Contact("Léa", "+33644444444")])
+    written: list[str] = []
+    write = Path.write_text
+
+    def count(path: Path, *args: Any, **options: Any) -> int:
+        written.append(path.name)
+        return write(path, *args, **options)
+
+    monkeypatch.setattr(Path, "write_text", count)
+    # Léa n'est plus dans le compte.
+    assert notebook.keep_account_contacts("google", [OTHER_ZOE])
+    assert written == ["carnet.tmp"]
+    ada, zoe = *_from("icloud", Contact("Ada", "+33633333333")), *_from("google", OTHER_ZOE)
+    for known in (notebook, SealedNotebook(file)):
+        assert known.contacts == (ada, THOMAS, zoe) and known.booking_name == "Martin"
+    assert notebook.forget_account_contacts("google")
+    assert SealedNotebook(file).contacts == (ada, THOMAS)
+
+
+def test_two_people_of_the_same_name_stay_two(file: Path) -> None:
+    """Dans un compte, le nom n'est la clé de rien."""
+    notebook = SealedNotebook(file)
+    without_number = Contact("Zoé", email="z@example.com")
+    assert notebook.keep_account_contacts("google", [ZOE, OTHER_ZOE, without_number])
+    assert SealedNotebook(file).contacts == _from("google", ZOE, OTHER_ZOE, without_number)
+
+
+def test_the_same_person_in_two_accounts_is_shown_once(file: Path) -> None:
+    """Le même nom et le même numéro : sinon son prénom désignerait deux personnes."""
+    notebook = SealedNotebook(file)
+    completed = replace(ZOE, name="ZOÉ", email="zoe@example.com")
+    notebook.keep_account_contacts("google", [ZOE, ZOE])
+    notebook.keep_account_contacts("icloud", [completed])
+    (zoe,) = notebook.contacts
+    assert (zoe.phone, zoe.email) == (ZOE.phone, completed.email)
+    # Un compte s'en va, l'autre la garde.
+    notebook.forget_account_contacts("icloud")
+    assert notebook.contacts == _from("google", ZOE)
+
+
+def test_what_the_person_wrote_wins(file: Path) -> None:
+    """Dans les deux sens, et ceux du compte reviennent si elle retire le sien."""
+    notebook = SealedNotebook(file)
+    mine = Contact("ZOÉ", "+33699999999")
+    notebook.keep_account_contacts("google", [ZOE, OTHER_ZOE])
+    assert notebook.keep_contact(mine) and notebook.contacts == (mine,)
+    assert notebook.keep_account_contacts("google", [OTHER_ZOE])
+    assert SealedNotebook(file).contacts == (mine,)
+    # Renommer le sien ne touche pas à ceux du compte.
+    assert notebook.keep_contact(replace(mine, name="Ada"), "ZOÉ")
+    assert notebook.contacts == (replace(mine, name="Ada"), *_from("google", OTHER_ZOE))
+    # « Retirer » ne retire que les siens.
+    assert notebook.forget_contact("Ada") and notebook.forget_contact("Zoé")
+    assert SealedNotebook(file).contacts == _from("google", OTHER_ZOE)
+
+
+def test_a_contact_written_without_a_number_does_not_hide_the_one_that_has_it(file: Path) -> None:
+    """Sinon, « appelle Zoé » ne trouverait personne alors que son compte connaît son numéro."""
+    notebook = SealedNotebook(file)
+    mine = Contact("ZOÉ", email="zoe@example.com")
+    without_number = Contact("Zoé", email="vieux@example.com")
+    assert notebook.keep_contact(mine)
+    notebook.keep_account_contacts("google", [ZOE, without_number])
+    assert notebook.contacts == (mine, *_from("google", ZOE))
+
+
+def test_a_contact_kept_by_hand_is_hers(file: Path) -> None:
+    """Même copié d'un compte : sinon la lecture suivante l'effacerait."""
+    notebook = SealedNotebook(file)
+    assert notebook.keep_contact(replace(ZOE, source="google"))
+    assert notebook.contacts == (ZOE,)
+    assert notebook.forget_account_contacts("google") and notebook.contacts == (ZOE,)
+
+
+@pytest.mark.parametrize("source", ["", " ", "\u200b"])
+def test_an_account_without_a_name_changes_nothing(file: Path, source: str) -> None:
+    """Sans lui, un contact est à la personne : elle les perdrait tous."""
+    notebook = SealedNotebook(file)
+    notebook.keep_contact(THOMAS)
+    assert not notebook.keep_account_contacts(source, [ZOE])
+    assert not notebook.forget_account_contacts(source)
+    assert notebook.contacts == (THOMAS,) and SealedNotebook(file).contacts == (THOMAS,)
+
+
+def test_what_an_account_gives_is_cleaned(file: Path) -> None:
+    notebook = SealedNotebook(file)
+    strange = [Contact(" \n"), Contact(" Zoé\u200b ", "0" * 500, "z@example.com", "autre")]
+    assert notebook.keep_account_contacts("google", strange)
+    assert notebook.contacts == _from("google", Contact("Zoé", "", "z@example.com"))
+
+
+def test_a_full_account_forgets_nobody_else(file: Path) -> None:
+    """Chaque compte a sa limite : la personne peut encore écrire un contact."""
+    notebook = SealedNotebook(file)
+    notebook.keep_contact(THOMAS)
+    many = [Contact(f"n{number:05}", ZOE.phone) for number in range(MAX_CONTACTS + 3)]
+    assert notebook.keep_account_contacts("google", many)
+    assert notebook.keep_account_contacts("icloud", [Contact("Ada", ZOE.phone)])
+    assert notebook.keep_contact(ZOE)
+    for known in (notebook, SealedNotebook(file)):
+        names = [one.name for one in known.contacts]
+        assert len(names) == MAX_CONTACTS + 3
+        assert {"Ada", "Thomas", "Zoé", "n00000"} <= set(names)
+        assert f"n{MAX_CONTACTS:05}" not in names
+
+
+def test_a_notebook_from_before_the_accounts_still_opens(file: Path) -> None:
+    """Sans « source », la personne a écrit ses contacts elle-même."""
+    _save(file, {"contacts": [{"name": "Thomas", "phone": THOMAS.phone, "email": THOMAS.email}]})
+    notebook = SealedNotebook(file)
+    assert notebook.contacts == (THOMAS,) and notebook.contacts[0].source == ""
+    assert notebook.keep_account_contacts("google", [ZOE])
+    assert SealedNotebook(file).contacts == (THOMAS, *_from("google", ZOE))
+
+
 # ─── Actions terminées ────────────────────────────────────────────────────────
 
 
@@ -186,7 +321,7 @@ def test_a_damaged_file_is_never_replaced(file: Path, damaged: bytes) -> None:
     file.write_bytes(damaged)
     notebook = SealedNotebook(file)
     assert notebook.is_broken and _is_empty(notebook)
-    assert _writes(notebook) == [False] * 5
+    assert _writes(notebook) == [False] * 7
     assert notebook.is_broken and _is_empty(notebook)
     assert file.read_bytes() == damaged and list(file.parent.iterdir()) == [file]
 
@@ -204,7 +339,7 @@ def test_a_file_the_system_holds_is_never_replaced(
     with monkeypatch.context() as held:
         held.setattr(Path, "read_text", refuse)
         notebook = SealedNotebook(file)
-    assert notebook.is_broken and _writes(notebook) == [False] * 5
+    assert notebook.is_broken and _writes(notebook) == [False] * 7
     assert file.read_bytes() == saved
     # Il est de nouveau libre : rien n'est mis de côté.
     assert not notebook.start_over() and notebook.contacts == (THOMAS,)
@@ -219,7 +354,7 @@ def test_a_mute_vault_loses_nothing(file: Path, sealing_vault: FakeVault) -> Non
     assert notebook.is_broken and _is_empty(notebook)
     sealing_vault.is_answering = True
     # Il répond de nouveau, mais ce carnet-ci n'a rien lu : il effacerait tout.
-    assert _writes(notebook) == [False] * 5
+    assert _writes(notebook) == [False] * 7
     assert (file.read_bytes(), sealing_vault.secrets) == (saved, secrets)
     assert SealedNotebook(file).contacts == (THOMAS,)
 
@@ -230,7 +365,7 @@ def test_a_lost_key_is_not_replaced(file: Path, sealing_vault: FakeVault) -> Non
     saved = file.read_bytes()
     sealing_vault.secrets.clear()
     notebook = SealedNotebook(file)
-    assert notebook.is_broken and _writes(notebook) == [False] * 5
+    assert notebook.is_broken and _writes(notebook) == [False] * 7
     assert file.read_bytes() == saved and sealing_vault.secrets == {}
 
 
@@ -239,7 +374,7 @@ def test_nothing_is_written_when_the_vault_goes_mute(file: Path, sealing_vault: 
     sealing_vault.is_answering = False
     notebook = SealedNotebook(file)
     assert not notebook.is_broken
-    assert _writes(notebook) == [False] * 5
+    assert _writes(notebook) == [False] * 7
     assert notebook.is_broken and _is_empty(notebook) and not file.exists()
     sealing_vault.is_answering = True
     assert notebook.keep_contact(THOMAS) and not notebook.is_broken
@@ -265,7 +400,7 @@ def test_a_full_disk_leaves_the_old_notebook(
 
     with monkeypatch.context() as disk:
         disk.setattr(Path, step, refuse)
-        assert _writes(notebook) == [False] * 5
+        assert _writes(notebook) == [False] * 7
     assert notebook.contacts == (THOMAS,) and not notebook.is_broken
     assert SealedNotebook(file).contacts == (THOMAS,)
 
@@ -292,7 +427,7 @@ def test_a_damaged_notebook_is_set_aside_not_deleted(
     assert notebook.start_over()
     assert not notebook.is_broken and _is_empty(notebook)
     assert not file.exists() and _set_aside(file).read_bytes() == damaged
-    assert _writes(notebook) == [True] * 5
+    assert _writes(notebook) == [True] * 7
     assert notebook.keep_contact(THOMAS)
     again = SealedNotebook(file)
     assert again.contacts == (THOMAS,) and not again.is_broken
@@ -385,7 +520,7 @@ def test_a_disk_that_refuses_sets_nothing_aside(
     with monkeypatch.context() as patch:
         patch.setattr(Path, "rename", refuse)
         assert not notebook.start_over()
-    assert notebook.is_broken and _writes(notebook) == [False] * 5
+    assert notebook.is_broken and _writes(notebook) == [False] * 7
     assert file.read_bytes() == b"abc" and list(file.parent.iterdir()) == [file]
     assert "PermissionError" in caplog.text and str(file.parent) not in caplog.text
     assert notebook.start_over() and not notebook.is_broken
@@ -399,7 +534,7 @@ def test_another_kind_of_content_is_a_damaged_file(file: Path, content: object) 
     """Bien chiffré, mais ce n'est pas un carnet."""
     _save(file, content)
     notebook = SealedNotebook(file)
-    assert notebook.is_broken and _writes(notebook) == [False] * 5
+    assert notebook.is_broken and _writes(notebook) == [False] * 7
 
 
 def test_only_what_is_readable_is_kept(file: Path) -> None:
@@ -447,6 +582,7 @@ def test_private_words_stay_out_of_the_log(
     notebook = SealedNotebook(file)
     _writes(notebook)
     notebook.keep_contact(THOMAS)
+    notebook.keep_account_contacts("google", [THOMAS] * (MAX_CONTACTS + 1))
     file.write_bytes(b"\xff")
     assert SealedNotebook(file).start_over()
     sealing_vault.is_answering = False
@@ -454,5 +590,6 @@ def test_private_words_stay_out_of_the_log(
     assert "Carnet des actions illisible" in caplog.text
     assert "mis de côté" in caplog.text
     assert "trousseau indisponible" in caplog.text
+    assert "Contacts d'un compte laissés : 1." in caplog.text
     for private in ("Martin", "Thomas", "612345678", "example", "Ada", str(file.parent)):
         assert private not in caplog.text + repr(notebook._content)

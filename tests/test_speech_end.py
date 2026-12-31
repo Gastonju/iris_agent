@@ -19,6 +19,11 @@ def _voice(seconds: float) -> bytes:
     return _sound(seconds, 0.1)
 
 
+def _talk(seconds: float) -> bytes:
+    """Une voix, avec ses creux d'un dixième de seconde entre les mots."""
+    return b"".join(_voice(0.4) + _quiet(0.1) for _ in range(round(seconds * 2)))
+
+
 def _quiet(seconds: float) -> bytes:
     return _sound(seconds, 0.002)
 
@@ -48,7 +53,7 @@ def test_silence_and_clicks_are_not_speech() -> None:
 
 
 def test_a_long_speech_comes_in_pieces_the_ear_can_read() -> None:
-    pieces = SpeechEnd().add(_voice(PIECE_S * 2.5) + _quiet(1))
+    pieces = SpeechEnd().add(_talk(PIECE_S * 2.5) + _quiet(1))
     assert len(pieces) == 3
     assert all(len(piece) <= PIECE_S * BYTES_PER_S for piece in pieces)
 

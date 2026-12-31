@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +31,26 @@ _KEY_NAME = "autonomous_actions_notebook_key"
 @dataclass(frozen=True)
 class _Content:
     booking_name: str = field(default="", repr=False)
+    # Même ceux d'un compte que la personne a réécrits : ils reviennent si elle retire le sien.
     contacts: tuple[Contact, ...] = ()
     history: tuple[PastAction, ...] = ()
+
+    @cached_property
+    def people(self) -> tuple[Contact, ...]:
+        """Chaque personne une fois, dans le même ordre."""
+        written = {one.name.casefold(): one for one in self.contacts if not one.source}
+        found: dict[tuple[str, str], Contact] = {}
+        for one in self.contacts:
+            name = one.name.casefold()
+            mine = written.get(name) if one.source else None
+            # Sans numéro, celui que la personne a écrit ne cache pas celui qui en a un.
+            if mine is not None and (mine.phone or not one.phone):
+                continue
+            # Le même nom et le même numéro, dans deux comptes : une seule personne.
+            key = (name, (one.phone or one.email).casefold() if one.source else "")
+            same = found.get(key, one)
+            found[key] = replace(same, phone=same.phone or one.phone, email=same.email or one.email)
+        return tuple(found.values())
 
 
 class SealedNotebook:
@@ -64,11 +84,17 @@ class SealedNotebook:
 
     @property
     def contacts(self) -> tuple[Contact, ...]:
-        """Contacts, par ordre alphabétique, sans regarder les accents ni les majuscules."""
-        return self._content.contacts
+        """Contacts, par ordre alphabétique, sans regarder les accents ni les majuscules.
+
+        Écrit par la personne, un contact gagne sur ceux du même nom venus d'un compte, sauf s'il
+        n'a pas de numéro et qu'eux en ont un.
+        """
+        return self._content.people
 
     def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
-        """Ajoute un contact, ou remplace celui du même nom, sans regarder les majuscules.
+        """Ajoute un contact écrit par la personne, ou remplace celui du même nom.
+
+        Les majuscules ne comptent pas. Ceux des comptes ne bougent pas.
 
         Args:
             contact: Le contact.
@@ -77,19 +103,44 @@ class SealedNotebook:
         Returns:
             Faux si rien n'a été gardé : carnet en panne, plein, ou contact sans nom.
         """
-        kept = _contact(vars(contact))
+        kept = _contact(vars(replace(contact, source="")))
         if kept is None:
             return False
         contacts = (*self._without(kept.name, clean_line(old_name, MAX_SHORT_CHARS)), kept)
-        if len(contacts) > MAX_CONTACTS:
+        if sum(not one.source for one in contacts) > MAX_CONTACTS:
             return False
         return self._keep(replace(self._content, contacts=_sorted(contacts)))
 
     def forget_contact(self, name: str) -> bool:
-        """Retire un contact."""
+        """Retire un contact écrit par la personne."""
         return self._keep(
             replace(self._content, contacts=self._without(clean_line(name, MAX_SHORT_CHARS)))
         )
+
+    def keep_account_contacts(self, source: str, contacts: Sequence[Contact]) -> bool:
+        """Remplace tous les contacts venus de ce compte, en une seule écriture.
+
+        Args:
+            source: Le compte, « google » ou « icloud ».
+            contacts: Tous ses contacts. Au-delà de `MAX_CONTACTS`, les derniers sont laissés.
+
+        Returns:
+            Faux si rien n'a changé : carnet en panne, ou compte sans nom.
+        """
+        source = clean_line(source, MAX_SHORT_CHARS)
+        if not source:
+            # Sans nom de compte, ce serait effacer ceux que la personne a écrits.
+            return False
+        others = (one for one in self._content.contacts if one.source != source)
+        rows = (vars(replace(contact, source=source)) for contact in contacts[:MAX_CONTACTS])
+        kept = (one for row in rows if (one := _contact(row)) is not None)
+        if len(contacts) > MAX_CONTACTS:
+            logger.info("Contacts d'un compte laissés : %d.", len(contacts) - MAX_CONTACTS)
+        return self._keep(replace(self._content, contacts=_sorted((*others, *kept))))
+
+    def forget_account_contacts(self, source: str) -> bool:
+        """Retire tous les contacts venus de ce compte."""
+        return self.keep_account_contacts(source, ())
 
     @property
     def history(self) -> tuple[PastAction, ...]:
@@ -140,8 +191,11 @@ class SealedNotebook:
         return True
 
     def _without(self, *names: str) -> tuple[Contact, ...]:
+        """Tous les contacts, sauf ceux que la personne a écrits sous ces noms."""
         gone = {name.casefold() for name in names}
-        return tuple(one for one in self._content.contacts if one.name.casefold() not in gone)
+        return tuple(
+            one for one in self._content.contacts if one.source or one.name.casefold() not in gone
+        )
 
     def _keep(self, content: _Content) -> bool:
         """Remplace le carnet. L'ancien reste intact tant que le nouveau n'est pas complet."""
@@ -185,7 +239,7 @@ def _read(file: Path) -> _Content | None:
     history = [past for row in _rows(saved, "history") if (past := _past(row)) is not None]
     return _Content(
         clean_line(saved.get("booking_name"), MAX_SHORT_CHARS),
-        _sorted(contacts[:MAX_CONTACTS]),
+        _sorted(_bounded(contacts)),
         tuple(history[:MAX_HISTORY]),
     )
 
@@ -196,7 +250,7 @@ def _written(content: _Content) -> str:
         {
             "booking_name": content.booking_name,
             "contacts": [
-                {"name": one.name, "phone": one.phone, "email": one.email}
+                {"name": one.name, "phone": one.phone, "email": one.email, "source": one.source}
                 for one in content.contacts
             ],
             "history": [
@@ -220,7 +274,18 @@ def _rows(saved: dict[str, Any], name: str) -> list[dict[str, Any]]:
 def _contact(row: dict[str, Any]) -> Contact | None:
     name = clean_line(row.get("name"), MAX_SHORT_CHARS)
     phone, email = (_whole(row.get(key)) for key in ("phone", "email"))
-    return Contact(name, phone, email) if name else None
+    # Sans « source », il date d'avant les comptes : la personne l'a écrit.
+    source = clean_line(row.get("source"), MAX_SHORT_CHARS)
+    return Contact(name, phone, email, source) if name else None
+
+
+def _bounded(contacts: Iterable[Contact]) -> Iterable[Contact]:
+    """Les premiers de chaque compte : un compte plein ne fait oublier personne d'un autre."""
+    counts: Counter[str] = Counter()
+    for one in contacts:
+        counts[one.source] += 1
+        if counts[one.source] <= MAX_CONTACTS:
+            yield one
 
 
 def _whole(value: object) -> str:

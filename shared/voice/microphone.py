@@ -8,17 +8,33 @@ système, et Iris doit démarrer sans elles.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from PySide6.QtCore import QIODevice, QObject
 
 from shared.voice.ear import SAMPLE_BYTES, SAMPLE_RATE
-from shared.voice.sound_queue import SoundQueue
 
 if TYPE_CHECKING:
     from PySide6.QtMultimedia import QAudioDevice, QAudioSource
 
 logger = logging.getLogger(__name__)
+
+
+class SoundSink(Protocol):
+    """Ce qui reçoit le son. Une `SoundQueue` en est un."""
+
+    @property
+    def received_s(self) -> float:
+        """Durée du son déjà reçu."""
+        ...
+
+    def add(self, sound: bytes) -> None:
+        """Apporte la suite."""
+        ...
+
+    def end(self, *, failed: bool = False) -> None:
+        """Plus rien n'arrivera."""
+        ...
 
 
 class Microphone(QObject):
@@ -31,17 +47,18 @@ class Microphone(QObject):
         super().__init__(parent)
         self._source: QAudioSource | None = None
         self._sound: QIODevice | None = None
-        self._queue: SoundQueue | None = None
+        self._queue: SoundSink | None = None
         self._channels = 1
         # Aucun micro utilisable, ou le système en refuse l'accès.
         self.is_missing = False
 
-    def start(self, queue: SoundQueue) -> None:
+    def start(self, queue: SoundSink) -> None:
         """Voir `SoundSource.start`. Le système montre lui-même que le micro est ouvert."""
         self._queue = queue
-        self.is_missing = not self._open()
+        was_missing, self.is_missing = self.is_missing, not self._open()
         if self.is_missing:
-            logger.info("Aucun micro utilisable.")
+            if not was_missing:
+                logger.info("Aucun micro utilisable.")
             self._close(failed=True)
 
     def stop(self) -> None:

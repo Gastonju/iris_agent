@@ -272,7 +272,7 @@ class TestRoute:
             "shared/billing/__init__.py",
             "shared/ai_client.py",
             "scripts/export_shared_key.py",
-            "modules/planner/adapters/sign_in.py",
+            "shared/accounts/sign_in.py",
             "Shared/Security/keys.py",
             "scripts/market_data/release.py",
             "packaging/iris_agent.spec",
