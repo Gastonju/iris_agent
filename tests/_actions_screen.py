@@ -277,6 +277,12 @@ class FakeActions(QObject):
         self.changed.emit()
         return is_kept
 
+    def contacts_named(self, name: str) -> tuple[Contact, ...]:
+        """Nom entier, ou prénom seul. Le vrai module pardonne aussi un accent oublié."""
+        wanted = name.casefold()
+        names = ((one, one.name.casefold()) for one in self.contacts)
+        return tuple(one for one, whole in names if wanted in (whole, whole.split()[0]))
+
     def forget_contact(self, name: str) -> bool:
         if self._can_keep:
             self.contacts = tuple(one for one in self.contacts if one.name != name)

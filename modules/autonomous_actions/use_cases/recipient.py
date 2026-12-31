@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 from modules.autonomous_actions.use_cases.same_text import is_same_text
 from shared.actions import Contact, Message, Way
 from shared.phone_number import is_international
+from shared.plain_text import plain
 
 
 def with_contact(message: Message, contacts: tuple[Contact, ...]) -> Message:
@@ -20,7 +22,7 @@ def with_contact(message: Message, contacts: tuple[Contact, ...]) -> Message:
     """
     if message.phone or message.email:
         return message
-    found = [contact for contact in contacts if _is_named(contact, message.recipient)]
+    found = named(message.recipient, contacts)
     if len(found) != 1:
         return message
     contact, way = found[0], message.way
@@ -29,6 +31,20 @@ def with_contact(message: Message, contacts: tuple[Contact, ...]) -> Message:
     elif way is None and contact.email:
         way = Way.EMAIL
     return replace(message, phone=contact.phone, email=contact.email, way=way)
+
+
+def named(name: str, contacts: Sequence[Contact]) -> tuple[Contact, ...]:
+    """Les contacts que ce nom peut désigner, dans leur ordre.
+
+    Args:
+        name: Nom entier, ou prénom seul.
+        contacts: Le carnet.
+    """
+    first, *_ = (*name.split(), "")
+    # Lu à chaque lettre tapée : comparer tout à fait des milliers de noms ralentirait la frappe.
+    start = plain(first)
+    near = (contact for contact in contacts if plain(contact.name).startswith(start))
+    return tuple(contact for contact in near if _is_named(contact, name))
 
 
 def _is_named(contact: Contact, name: str) -> bool:

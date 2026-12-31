@@ -32,7 +32,7 @@ from modules.autonomous_actions.use_cases.ports import (
     Notebook,
     Reading,
 )
-from modules.autonomous_actions.use_cases.recipient import with_contact
+from modules.autonomous_actions.use_cases.recipient import named, with_contact
 from modules.autonomous_actions.use_cases.reply import reply_about
 from modules.autonomous_actions.use_cases.same_text import is_same_text
 from shared.action_texts import DETAIL, PARTLY_READ, not_understood_text
@@ -588,6 +588,10 @@ class AutonomousActions(QObject):
         is_gone = self._notebook.forget_contact(name)
         self.changed.emit()
         return is_gone
+
+    def contacts_named(self, name: str) -> tuple[Contact, ...]:
+        """Les contacts que ce nom, ou ce prénom seul, peut désigner. Aucun n'est choisi."""
+        return named(name, self._notebook.contacts)
 
     @property
     def history(self) -> tuple[PastAction, ...]:

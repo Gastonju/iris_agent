@@ -322,7 +322,8 @@ class StepCard(QWidget):
 
     def _build_draft(self, column: QVBoxLayout, step: Step) -> None:
         theme = self._theme
-        self._fields = ActionFields(theme, step.action, self._actions.contacts)
+        actions = self._actions
+        self._fields = ActionFields(theme, step.action, actions.contacts, actions.contacts_named)
         self._fields.edited.connect(self._on_edited)
         column.addWidget(self._fields)
         self._question = make_paragraph("", theme.amber_dark, bold=True)

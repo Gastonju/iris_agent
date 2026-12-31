@@ -18,7 +18,8 @@ MAX_SHORT_CHARS = 120
 MAX_TEXT_CHARS = 2_000
 MAX_REQUEST_CHARS = 600
 MAX_PEOPLE = 50
-MAX_CONTACTS = 200
+# Un carnet de téléphone entier, par compte. À 5 000, l'écrire prend 30 ms et le lire 0,2 s.
+MAX_CONTACTS = 5_000
 DEFAULT_EVENT_MIN = 60
 # Iris relit deux ans d'un compte en ligne : un évènement plus lointain disparaîtrait de son
 # calendrier à la lecture suivante.

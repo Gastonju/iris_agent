@@ -2279,6 +2279,118 @@ def test_a_contact_chosen_in_the_list_replaces_the_former(show: Show) -> None:
         assert actions.steps[0].action == known
 
 
+# ─── Plusieurs contacts pour un prénom ───
+
+_DURAND = Contact("Martial Durand", "+33611111111")
+_PETIT = Contact("Martial Petit", "", "petit@example.com", "icloud")
+_CALL_MARTIAL = Message("Martial", way=Way.PHONE)
+
+
+def _proposed(screen: ActionsScreen) -> list[str]:
+    """Les contacts proposés sous « À qui », de haut en bas."""
+    return [text for text in _button_texts(screen) if " · " in text]
+
+
+def test_a_first_name_shared_by_several_contacts_proposes_them(show: Show) -> None:
+    """« Appelle Martial » : Iris n'en choisissait aucun, et ne le disait pas."""
+    actions = FakeActions(_CALL_MARTIAL)
+    actions.contacts = (JULIE, _DURAND, _PETIT)
+    screen = show(actions)
+    assert actions_form.WHICH_ONE in shown_text(screen)
+    assert _proposed(screen) == [
+        "Martial Durand · +33611111111",
+        "Martial Petit · petit@example.com",
+    ]
+    # Aucun n'est choisi tout seul.
+    assert actions.changes == [] and actions.steps[0].action == _CALL_MARTIAL
+    assert not shown_button(screen, "Confirmer et appeler").isEnabled()
+    _click(screen, "Martial Durand · +33611111111")
+    chosen = replace(_CALL_MARTIAL, recipient=_DURAND.name, phone=_DURAND.phone)
+    assert actions.steps[0].action == chosen
+    assert _named(screen, "À qui").text() == "Martial Durand"
+    assert _proposed(screen) == [] and actions_form.WHICH_ONE not in shown_text(screen)
+    # Le clavier reste sur « À qui », et rien n'est appelé.
+    assert screen.window().focusWidget() is _named(screen, "À qui") and actions.confirmed == []
+    assert shown_button(screen, "Confirmer et appeler").isEnabled()
+
+
+def test_two_people_of_the_same_name_are_told_apart_by_their_number(show: Show) -> None:
+    """Un compte en a souvent deux. Le nom seul en choisissait un au hasard."""
+    one, two = (Contact("Zoe", f"+3360000000{n}", source="google") for n in (1, 2))
+    actions = FakeActions(Message(way=Way.PHONE))
+    actions.contacts = (one, two)
+    screen = show(actions)
+    assert _proposed(screen) == []
+    _write(_named(screen, "À qui"), "Zoe")
+    assert actions.steps[0].action == Message("Zoe", way=Way.PHONE)
+    _click(screen, "Zoe · +33600000002")
+    chosen = Message("Zoe", way=Way.PHONE, phone=two.phone)
+    assert actions.steps[0].action == chosen
+    # Une lettre effacée, puis remise : toujours elle.
+    for name in ("Zo", "Zoe"):
+        _write(_named(screen, "À qui"), name)
+    assert actions.steps[0].action == chosen
+    # Choisie dans la liste du champ, qui ne connaît que les noms : à préciser.
+    _named(screen, "À qui").completer().activated[str].emit("Zoe")
+    assert actions.steps[0].action == Message("Zoe", way=Way.PHONE)
+    assert len(_proposed(screen)) == 2
+
+
+def test_only_five_people_are_proposed(show: Show) -> None:
+    actions = FakeActions(_CALL_MARTIAL)
+    actions.contacts = tuple(Contact(f"Martial {n}", f"+3360000000{n}") for n in range(8))
+    screen = show(actions)
+    assert _proposed(screen) == [f"Martial {n} · +3360000000{n}" for n in range(5)]
+    assert "Il y en a 3 de plus" in shown_text(screen)
+    _write(_named(screen, "À qui"), "Martial 7")
+    assert _proposed(screen) == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # Un numéro est déjà là, ou ne sert pas.
+        replace(_CALL_MARTIAL, phone="+33699999999"),
+        replace(_CALL_MARTIAL, email="martial@example.com"),
+        replace(_CALL_MARTIAL, way=Way.COPY),
+        replace(_CALL_MARTIAL, recipient=""),
+        replace(_CALL_MARTIAL, recipient="Inconnu"),
+    ],
+)
+def test_nobody_is_proposed_without_a_reason(show: Show, message: Message) -> None:
+    actions = FakeActions(message)
+    actions.contacts = (_DURAND, _PETIT)
+    screen = show(actions)
+    assert _proposed(screen) == [] and actions_form.WHICH_ONE not in shown_text(screen)
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_the_people_proposed_fit_in_the_smallest_window(show: Show, language: str) -> None:
+    if "Segoe UI" not in QFontDatabase.families():
+        pytest.skip("largeurs vérifiables seulement avec la vraie police de l'app")
+    translator.set_language(language)
+    actions = FakeActions(replace(_CALL_MARTIAL, recipient="W" * 40))
+    wide = "W" * 40 + " " + "W" * 70
+    actions.contacts = (
+        *(Contact(f"{wide}{n}", email="w" * 90 + "@example.com") for n in range(6)),
+        Contact("W" * 40 + " & Fils", "+33611111111"),
+    )
+    screen = show(actions, width=_NARROWEST_PX)
+    assert len(_proposed(screen)) == 5 and _cut(screen) == []
+
+
+def test_a_sign_of_a_name_is_shown_as_it_is(show: Show) -> None:
+    """Qt prend un « & » seul pour un raccourci, et ne le montre pas."""
+    actions = FakeActions(_CALL_MARTIAL)
+    actions.contacts = (Contact("Martial & Fils", _DURAND.phone), _DURAND)
+    screen = show(actions)
+    assert _proposed(screen)[0] == "Martial && Fils · +33611111111"
+    _named(screen, "Martial & Fils · +33611111111").click()
+    assert actions.steps[0].action == replace(
+        _CALL_MARTIAL, recipient="Martial & Fils", phone=_DURAND.phone
+    )
+
+
 # ─── À la voix ───
 
 _VOICE_SAYS = {
@@ -2877,9 +2989,122 @@ def test_a_full_list_of_contacts_says_so(show: Show) -> None:
     screen = show(actions, "Réglages")
     _click(screen, "Ajouter un contact")
     _fill_contact(screen, "Thomas", THOMAS.phone)
-    assert "Iris garde 200 contacts au plus." in shown_text(screen)
+    assert "Iris garde 5 000 contacts au plus." in shown_text(screen)
     assert _named(screen, "Nom").text() == "Thomas"
     assert len(actions.contacts) == MAX_CONTACTS
+
+
+# ─── Une longue liste ───
+
+
+def _names(screen: ActionsScreen) -> list[str]:
+    """Les personnes affichées, de haut en bas."""
+    rows = screen.findChildren(actions_settings_page._ContactRow)
+    return [row._name.text() for row in rows if row.isVisibleTo(screen)]
+
+
+def test_a_long_list_shows_the_first_ones_and_says_how_many(show: Show) -> None:
+    """Deux mille lignes figeaient la fenêtre une demi-minute."""
+    actions = FakeActions()
+    people = tuple(Contact(f"Ami {n:04}", f"+336{n:08}") for n in range(2_000))
+    actions.contacts = people
+    screen = show(actions, "Réglages")
+    first = [one.name for one in people[: actions_settings_page.MAX_ROWS]]
+    assert _names(screen) == first
+    assert "Contacts : 2 000. Les 20 premiers sont affichés" in shown_text(screen)
+    _write(_named(screen, "Chercher un contact"), "ami 19")
+    assert _names(screen)[0] == "Ami 0019" and len(_names(screen)) == len(first)
+    assert "Trouvés : 139 sur 2 000. Les 20 premiers" in shown_text(screen)
+    _write(_named(screen, "Chercher un contact"), "")
+    assert _names(screen) == first
+    # Les mêmes lignes ont resservi.
+    assert len(screen.findChildren(actions_settings_page._ContactRow)) == len(first)
+
+
+@pytest.mark.parametrize(
+    ("typed", "found"),
+    [
+        ("helene", ["Hélène Durand"]),
+        ("DURAND", ["Hélène Durand", "Martial Durand"]),
+        # Dans n'importe quel ordre, et par un bout de mot, de numéro ou d'adresse.
+        ("durand mar", ["Martial Durand"]),
+        ("3344", ["Zoé"]),
+        ("zoe@", ["Zoé"]),
+        ("  ", ["Hélène Durand", "Martial Durand", "Zoé"]),
+        ("inconnu", []),
+    ],
+)
+def test_someone_is_found_in_the_list(show: Show, typed: str, found: list[str]) -> None:
+    actions = FakeActions()
+    actions.contacts = (
+        Contact("Hélène Durand", "+33611111111"),
+        Contact("Martial Durand", "+33622222222"),
+        Contact("Zoé", "+33633334444", "zoe@example.com"),
+    )
+    screen = show(actions, "Réglages")
+    assert "Contacts : 3." in shown_text(screen).splitlines()
+    _write(_named(screen, "Chercher un contact"), typed)
+    assert _names(screen) == found
+    assert ("Personne ne correspond à ta recherche." in shown_text(screen)) is (not found)
+
+
+def test_the_button_of_a_line_is_about_the_person_it_shows(
+    show: Show, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La même ligne montre quelqu'un d'autre après une recherche."""
+    actions = FakeActions()
+    actions.contacts = (JULIE, THOMAS)
+    screen = show(actions, "Réglages")
+    _write(_named(screen, "Chercher un contact"), "thomas")
+    asked = _agree(monkeypatch, actions_settings_page, True)
+    QTest.mouseClick(_named(screen, "Retirer : Thomas"), _LEFT)
+    _settle()
+    assert "Thomas" in asked[0] and actions.contacts == (JULIE,)
+    # La recherche reste, et dit que personne d'autre n'y répond.
+    assert _names(screen) == [] and "Personne ne correspond" in shown_text(screen)
+    _write(_named(screen, "Chercher un contact"), "")
+    _click(screen, "Modifier")
+    assert _named(screen, "Nom").text() == "Julie"
+
+
+# ─── Contacts d'un compte ───
+
+_FROM_GOOGLE = replace(THOMAS, source="google")
+
+
+def test_a_contact_of_an_account_says_where_it_comes_from(show: Show) -> None:
+    """Modifié ou retiré ici, il reviendrait à la lecture suivante."""
+    actions = FakeActions()
+    actions.contacts = (JULIE, _FROM_GOOGLE, Contact("Zoé", "+33633333333", source="icloud"))
+    screen = show(actions, "Réglages")
+    assert _names(screen) == ["Julie", "Thomas", "Zoé"]
+    told = shown_text(screen).splitlines()
+    assert told.count("Google") == told.count("iCloud") == 1
+    changes = {"Modifier", "Retirer"}
+    named = {part.accessibleName() for part in screen.findChildren(QPushButton) if part.isVisible()}
+    assert {name for name in named if name.partition(" : ")[0] in changes} == {
+        "Modifier : Julie",
+        "Retirer : Julie",
+    }
+    # La même ligne montre ensuite quelqu'un d'autre.
+    _write(_named(screen, "Chercher un contact"), "thomas")
+    assert not _has_button(screen, "Modifier") and "Google" in shown_text(screen)
+    _write(_named(screen, "Chercher un contact"), "julie")
+    assert _has_button(screen, "Modifier") and "Google" not in shown_text(screen)
+
+
+def test_a_name_of_an_account_can_be_written_by_hand(show: Show) -> None:
+    """C'est la façon de corriger un numéro du compte. Un compte plein n'empêche rien non plus."""
+    actions = FakeActions()
+    many = (Contact(f"Ami {n:04}", THOMAS.phone, source="google") for n in range(MAX_CONTACTS))
+    actions.contacts = (_FROM_GOOGLE, *many)
+    actions.keep_contact = lambda contact, old="": kept.append(contact) or True  # type: ignore
+    kept: list[Contact] = []
+    screen = show(actions, "Réglages")
+    _click(screen, "Ajouter un contact")
+    _fill_contact(screen, "Thomas", "+33611111111")
+    assert kept == [Contact("Thomas", "+33611111111")]
+    assert actions_settings_page.KNOWN_NAME not in shown_text(screen)
 
 
 def test_a_broken_memory_can_start_over(show: Show, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3115,7 +3340,8 @@ def test_every_text_exists_in_english() -> None:
         actions_voice_zone.VOICE_TEXTS,
     ):
         texts |= set(names.values())
-    texts |= {actions_form.TO_FILL, *actions_step_card.CARD_TEXTS}
+    texts |= {actions_form.TO_FILL, actions_form.WHICH_ONE, actions_form.MORE_PEOPLE}
+    texts |= set(actions_step_card.CARD_TEXTS)
     texts |= {actions_fields.TOO_LONG, actions_ask_page.CORRECTION, actions_ask_page.TO_READ_AGAIN}
     texts |= {text for outcome in actions_step_card.OUTCOMES for text in outcome}
     texts |= {

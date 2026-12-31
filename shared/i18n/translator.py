@@ -756,6 +756,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "{h} h": "{h} h",
     "{h} h {m:02d}": "{h} h {m:02d}",
     "à remplir": "to fill in",
+    "Dans tes contacts, clique sur la bonne personne :": (
+        "In your contacts, click the right person:"
+    ),
+    "Il y en a {n} de plus : écris le nom entier.": "There are {n} more: type the full name.",
     "déjà passé": "already past",
     "déjà passée": "already past",
     "de 1 à {n}": "from 1 to {n}",
@@ -950,6 +954,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Aucun contact. Ajoute les personnes à qui tu écris souvent.": (
         "No contacts yet. Add the people you often write to."
+    ),
+    "Chercher un contact": "Search contacts",
+    "Contacts : {n}.": "Contacts: {n}.",
+    "Trouvés : {n} sur {total}.": "Found: {n} of {total}.",
+    "Personne ne correspond à ta recherche.": "Nobody matches your search.",
+    "Les {shown} premiers sont affichés : cherche les autres par leur nom.": (
+        "The first {shown} are shown: search for the others by name."
     ),
     "Ajouter un contact": "Add a contact",
     "Retirer un contact": "Remove a contact",

@@ -235,11 +235,18 @@ class ActionsControls(AiModuleControls, Protocol):
 
     @property
     def contacts(self) -> tuple[Contact, ...]:
-        """Personnes à qui écrire, par ordre alphabétique."""
+        """Personnes à qui écrire, par ordre alphabétique.
+
+        Celles d'un compte ont une `source`. Deux d'entre elles peuvent avoir le même nom.
+        """
+        ...
+
+    def contacts_named(self, name: str) -> tuple[Contact, ...]:
+        """Les contacts que ce nom, ou ce prénom seul, peut désigner. Aucun n'est choisi."""
         ...
 
     def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
-        """Ajoute un contact, ou remplace celui du même nom.
+        """Ajoute un contact écrit par la personne, ou remplace celui du même nom.
 
         Args:
             contact: Le contact.
@@ -252,7 +259,7 @@ class ActionsControls(AiModuleControls, Protocol):
         ...
 
     def forget_contact(self, name: str) -> bool:
-        """Retire un contact. Rend faux s'il est toujours là."""
+        """Retire un contact écrit par la personne. Rend faux s'il est toujours là."""
         ...
 
     @property
