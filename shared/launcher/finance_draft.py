@@ -17,6 +17,7 @@ from shared.launcher.finance_controls import (
 from shared.launcher.finance_page import LONGEST_NAME, UNANSWERED
 from shared.launcher.finance_words import (
     CURRENCIES,
+    GONE,
     MAYBE_BALANCE,
     NEW,
     NO_SIGN,
@@ -103,7 +104,8 @@ class PartDraft:
 
     Une ligne sûre est gardée, sauf si la personne la désactive. Une ligne à vérifier, ou déjà
     écartée la fois d'avant, ne l'est que si elle l'active, ou dit son montant ou son sens. Une
-    ligne déjà enregistrée ne l'est jamais.
+    ligne déjà enregistrée ne l'est jamais, sauf une que la banque ne donne plus : elle reste dans
+    Iris tant que la personne ne la désactive pas.
     """
 
     def __init__(
@@ -132,11 +134,13 @@ class PartDraft:
             for account in finance.accounts
             if part.currency is None or account.currency == part.currency
         ]
-        linked = [account for account in possible if account.bank_id in part.bank_ids]
+        # Sa première empreinte est sûrement la sienne. Une autre désigne parfois un voisin.
+        linked = [account for account in possible if account.bank_id in part.bank_ids[:1]]
         self.is_linked = bool(linked)
         if self.is_from_bank:
             # Un compte d'Iris suit un seul compte de la banque.
-            possible = linked or [account for account in possible if not account.bank_id]
+            marks = ("", *part.bank_ids)
+            possible = linked or [account for account in possible if account.bank_id in marks]
         self.offered: Sequence[AccountItem] = possible
         self.name = self._first_name()
         # Lignes activées ou non par la personne, celles dont elle a dit que l'argent entre, et
@@ -193,7 +197,9 @@ class PartDraft:
                 self.sure.append(index)
             else:
                 self.to_check.append(index)
-        self._sure = frozenset(self.sure)
+        self._gone = frozenset(index for index in self.to_check if known[index] == GONE)
+        # Gardées tant que la personne n'en dit rien.
+        self._usually_kept = self._gone.union(self.sure)
         self.saved = sum(answer == SAVED for answer in known)
 
     def _keep_choices(
@@ -296,10 +302,16 @@ class PartDraft:
         """Vrai si les totaux comptent cette ligne.
 
         Le solde du compte les fausserait : il attend que la personne le dise une opération, ou
-        qu'elle l'ait déjà dit la fois d'avant.
+        qu'elle l'ait déjà dit la fois d'avant. Une opération que la banque ne donne plus aussi.
         """
-        may_be_balance = MAYBE_BALANCE in self.part.operations[index].doubts
+        if index in self._gone:
+            return False
+        may_be_balance = self.may_be_balance(index)
         return not may_be_balance or self.known[index] == SAVED or self.is_kept(index)
+
+    def may_be_balance(self, index: int) -> bool:
+        """Vrai si cette ligne est peut-être un solde ou un total, et pas une opération."""
+        return MAYBE_BALANCE in self.part.operations[index].doubts
 
     def choose_side(self, index: int, *, comes_in: bool) -> None:
         """Dit si l'argent entre ou sort. La ligne est alors gardée, si elle peut l'être.
@@ -340,8 +352,8 @@ class PartDraft:
         return self.part.operations[index].is_complete and not self.is_unknown(index)
 
     def is_kept(self, index: int) -> bool:
-        """Vrai si cette ligne, pas encore enregistrée, le sera."""
-        return self.can_keep(index) and self._choices.get(index, index in self._sure)
+        """Vrai si cette ligne sera dans Iris."""
+        return self.can_keep(index) and self._choices.get(index, index in self._usually_kept)
 
     def keep(self, index: int, is_kept: bool) -> None:
         """Active ou désactive une ligne."""
@@ -415,7 +427,17 @@ class PartDraft:
     @property
     def leaves_lines_out(self) -> bool:
         """Vrai si une de ses lignes nouvelles ne sera pas gardée : le module la retiendra."""
-        return not self.kept().keys() >= {*self.sure, *self.to_check}
+        return not self.kept().keys() >= {*self.sure, *self.to_check} - self._gone
+
+    @property
+    def added(self) -> int:
+        """Combien de ses lignes s'ajouteront dans Iris."""
+        return len(self.kept().keys() - self._gone)
+
+    @property
+    def erased(self) -> int:
+        """Combien d'opérations seront effacées d'Iris : la banque ne les donne plus."""
+        return len(self._gone - self.kept().keys())
 
     @property
     def is_only_a_balance(self) -> bool:

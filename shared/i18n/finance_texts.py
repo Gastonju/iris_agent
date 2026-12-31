@@ -565,6 +565,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "Solde du compte": "Account balance",
     "Nom ou numéro du compte": "Account name or number",
     "Référence de la banque": "Bank reference",
+    "Autre date : achat ou débit": "Other date: purchase or posting",
     "Ne sert pas": "Not used",
     "Choisis au moins la colonne de la date, et celle du montant.": (
         "Choose at least the date column and the amount column."
@@ -713,6 +714,16 @@ FINANCE_TEXTS: dict[str, str] = {
         "in the account's currency."
     ),
     "Sa date n'est pas encore arrivée : vérifie-la.": "Its date hasn't come yet: check it.",
+    "Ta banque donne cette opération deux fois. Active celle-ci seulement s'il y en a vraiment eu "
+    "deux.": (
+        "Your bank gives this transaction twice. Turn this one on only if there really were two."
+    ),
+    "Ta banque ne donne plus cette opération : elle l'a sans doute annulée ou corrigée.": (
+        "Your bank no longer gives this transaction: it probably cancelled or corrected it."
+    ),
+    "Désactive-la pour l'effacer d'Iris. Sinon elle reste, et Iris ne t'en reparlera plus.": (
+        "Turn it off to erase it from Iris. Otherwise it stays, and Iris won't mention it again."
+    ),
     "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
     "seulement si c'en est une autre.": (
         "A transaction of the same amount, on a nearby date, is already saved. Turn this one on "
@@ -728,6 +739,11 @@ FINANCE_TEXTS: dict[str, str] = {
     "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.": (
         "You already left this transaction out. Turn it on if you want to keep it this time."
     ),
+    "Tu as déjà écarté une opération pareille. Active celle-ci si elle manque dans tes "
+    "opérations.": (
+        "You already left out a transaction just like this one. Turn this one on if it is missing "
+        "from your transactions."
+    ),
     "{n} ligne bien lue": "{n} line read correctly",
     "{n} lignes bien lues": "{n} lines read correctly",
     "Elle sera enregistrée. Désactive-la si tu n'en veux pas.": (
@@ -742,6 +758,8 @@ FINANCE_TEXTS: dict[str, str] = {
     "{n} lignes à vérifier sont sans réponse : elles ne seront pas enregistrées.": (
         "{n} lines to check have no answer: they won't be saved."
     ),
+    "{n} opération sera effacée d'Iris.": "{n} transaction will be erased from Iris.",
+    "{n} opérations seront effacées d'Iris.": "{n} transactions will be erased from Iris.",
     "{n} ligne illisible ne sera pas enregistrée.": "{n} unreadable line won't be saved.",
     "{n} lignes illisibles ne seront pas enregistrées.": "{n} unreadable lines won't be saved.",
     "Réponds d'abord à la question sur les dates.": "Answer the question about dates first.",

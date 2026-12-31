@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -30,6 +30,8 @@ from modules.finance_tracker.use_cases.read_surroundings import has_a_number
 from shared.bookkeeping import PartChoice
 from shared.clean_text import one_line
 from shared.typed_json import LONGEST_TEXT, require
+
+_IN_LEDGER = (Known.SAVED, Known.GONE)
 
 
 def add_statement(
@@ -97,7 +99,10 @@ def add_part(
     matches = compare(before or ledger, part, choice.account)
     ledger, account = _open_account(ledger, part, choice)
     ledger = _add_lines(ledger, part, account, choice.kept, matches)
-    return _refuse_others(ledger, part, account, choice.kept, matches) if is_answer else ledger
+    if not is_answer:
+        return ledger
+    ledger = _refuse_others(ledger, part, account, choice.kept, matches)
+    return _settle(ledger, choice.kept, matches) if part.bank_ids else ledger
 
 
 def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledger:
@@ -137,6 +142,10 @@ def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledge
 def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, ...]:
     """Dit, ligne par ligne, ce que ce compte contient déjà.
 
+    Une ligne écartée ne répond que pour sa source. Un relevé et la banque ne datent pas toujours
+    pareil : le repas de lundi, écarté du relevé où il porte la date de mardi, ne doit pas cacher
+    celui de mardi.
+
     Args:
         ledger: Le livre.
         part: Un compte du relevé.
@@ -144,24 +153,55 @@ def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, .
     """
     saved = [line for line in ledger.operations if line.account == account]
     refused = [line for line in ledger.refused if line.account == account]
-    return match_operations(saved, part.operations, refused)
+    elsewhere = {line.key for line in refused if line.is_from_bank is not bool(part.bank_ids)}
+    # Celles de sa source d'abord : une fois la question répondue, elle ne se pose plus.
+    refused.sort(key=lambda line: line.key in elsewhere)
+    expected = {line.key for line in saved if line.is_from_bank}
+    matches = []
+    for line, match in zip(
+        part.operations, match_operations(saved, part.operations, refused), strict=True
+    ):
+        known = match.known
+        if LineDoubt.GONE in line.doubts:
+            # Effacée depuis, ou gardée quand même : il n'y a plus rien à demander.
+            is_asked = known is Known.SAVED and match.operation in expected
+            known = Known.GONE if is_asked else Known.SAVED
+        elif known is Known.REFUSED and match.operation in elsewhere:
+            known = Known.LEFT_OUT
+        matches.append(replace(match, known=known))
+    return tuple(matches)
+
+
+def linked_accounts(accounts: Iterable[Account], bank_id: str) -> dict[str, Account]:
+    """Comptes reliés à cette empreinte : un par devise.
+
+    Args:
+        accounts: Ceux du livre.
+        bank_id: La première d'un compte de la banque : la seule qui soit sûrement la sienne.
+    """
+    return {account.currency: account for account in accounts if account.bank_id == bank_id}
 
 
 def linked_account(ledger: Ledger, part: StatementPart) -> Account | None:
     """Compte déjà relié à celui que la banque a donné, `None` sans lui.
 
+    Le service change parfois d'empreinte, et donne alors l'ancienne derrière la nouvelle. Mais une
+    carte porte aussi celle du compte qu'elle débite : il faut donc une autre preuve, le même solde
+    ou les mêmes opérations.
+
     Args:
         ledger: Le livre.
         part: Un compte lu chez la banque.
     """
-    return next(
-        (
-            account
-            for account in ledger.accounts
-            if account.bank_id in part.bank_ids and account.currency == part.currency
-        ),
-        None,
-    )
+    for rank, mark in enumerate(part.bank_ids):
+        account = linked_accounts(ledger.accounts, mark).get(part.currency or "")
+        if account is None:
+            continue
+        # Un solde nul ne prouverait rien.
+        has_not_moved = bool(part.closing) and part.closing == account.balance
+        if rank == 0 or has_not_moved or _knows_most_of(ledger, part, account.key):
+            return account
+    return None
 
 
 def find_account(ledger: Ledger, part: StatementPart) -> str:
@@ -180,7 +220,7 @@ def find_account(ledger: Ledger, part: StatementPart) -> str:
     possible = [account for account in ledger.accounts if part.currency in (None, account.currency)]
     if part.bank_ids:
         # Son nom vient de la banque, pas d'un relevé : seuls les comptes déjà reliés s'excluent.
-        possible = [account for account in possible if not account.bank_id]
+        possible = [account for account in possible if account.bank_id in ("", *part.bank_ids)]
     elif part.name:
         named = [account.key for account in possible if account.statement_name == part.name]
         # Deux banques ont chacune un « Livret A » : sans numéro, un nom ne prouve rien.
@@ -218,7 +258,7 @@ def _knows_most_of(ledger: Ledger, part: StatementPart, account: str) -> bool:
     first, last = min(days), max(days)
     matches = compare(ledger, part, account)
     common = [
-        match.known in (Known.SAVED, Known.REFUSED)
+        match.known in (Known.SAVED, Known.REFUSED, Known.LEFT_OUT)
         for match, line in zip(matches, part.operations, strict=True)
         if line.day is not None and first <= line.day <= last
     ]
@@ -272,8 +312,6 @@ def _open_account(
         linked = linked_account(ledger, part)
         require(linked is None or linked.key == account.key, "compte déjà relié ailleurs")
         require(account.bank_id in ("", *part.bank_ids), "compte relié à un autre")
-        if account.bank_id and part.first_day and part.last_day:
-            account = forget_unsure_days(account, Period(part.first_day, part.last_day))
         account = replace(account, bank_id=part.bank_ids[0])
     elif part.name and (has_a_number(part.name) or not has_a_number(account.statement_name)):
         # Un nom prouve moins qu'un numéro : il ne prend jamais sa place.
@@ -282,9 +320,11 @@ def _open_account(
     # Un vieux relevé lu après coup ne remplace pas un solde plus récent.
     if part.closing is not None and day and _is_before(account.balance_day or day, day):
         account = replace(account, balance=part.closing, balance_day=day)
-    if part.first_day and part.last_day:
+    if part.first_day and part.last_day and not part.is_partial:
         period = Period(part.first_day, part.last_day)
-        if not part.bank_ids:
+        if part.bank_ids:
+            account = replace(forget_unsure_days(account, period), bank_day=part.last_day)
+        else:
             # Rien ne dit quelles opérations compte le solde d'une banque : il ne prouverait rien.
             opening, _day = _opening(_as_said(part, choice.kept)) or (None, None)
             # S'il en reste à compter, ce n'est pas le solde du dernier jour.
@@ -308,11 +348,11 @@ def _add_lines(
     added = []
     for rank, amount in sorted(kept.items()):
         found = part.operations[rank]
-        line = _operation(found, account)
+        line = _operation(part, found, account)
         # La personne peut corriger le sens, ou choisir l'autre lecture : jamais une autre somme.
         is_read = abs(amount) in map(abs, found.amounts)
         require(is_possible(amount) and is_read, "montant différent")
-        if matches[rank].known is not Known.SAVED:
+        if matches[rank].known not in _IN_LEDGER:
             added.append(replace(line, amount=amount))
     # Une ligne déjà refusée, puis gardée cette fois, ne l'est plus.
     taken_back = {matches[rank].operation for rank in kept}
@@ -329,21 +369,50 @@ def _refuse_others(
 ) -> Ledger:
     """Retient les lignes dont la personne n'a pas voulu : elles ne reviendront pas cochées."""
     refused = [
-        _operation(found, account)
+        _operation(part, found, account)
         for rank, (found, match) in enumerate(zip(part.operations, matches, strict=True))
         if rank not in kept
-        and match.known not in (Known.SAVED, Known.REFUSED)
+        and match.known not in (*_IN_LEDGER, Known.REFUSED)
         and found.is_complete
         and is_possible(found.amount or Decimal(0))
     ]
     return replace(ledger, refused=(*ledger.refused, *refused))
 
 
-def _operation(found: FoundOperation, account: Account) -> Operation:
+def _settle(ledger: Ledger, kept: Collection[int], matches: Sequence[Match]) -> Ledger:
+    """Efface ce que la banque ne donne plus, si la personne ne l'a pas gardé.
+
+    Une opération qu'elle garde quand même n'est plus attendue de la banque. Celle dont une ligne
+    écartée est la nouvelle forme non plus. Sinon, la même question reviendrait à chaque lecture.
+    """
+    erased: set[str] = set()
+    settled: set[str] = set()
+    for rank, match in enumerate(matches):
+        if match.known is Known.GONE:
+            (settled if rank in kept else erased).add(match.operation)
+        elif match.known in (Known.MAYBE, Known.CHANGED) and rank not in kept:
+            settled.add(match.operation)
+    operations = tuple(
+        replace(line, is_from_bank=False) if line.key in settled else line
+        for line in ledger.operations
+        if line.key not in erased
+    )
+    return replace(ledger, operations=operations)
+
+
+def _operation(part: StatementPart, found: FoundOperation, account: Account) -> Operation:
     if found.day is None or found.amount is None:
         raise ValueError("ligne incomplète")
-    key, reference = uuid.uuid4().hex, found.reference
-    return Operation(key, account.key, found.day, found.label, found.amount, reference=reference)
+    return Operation(
+        uuid.uuid4().hex,
+        account.key,
+        found.day,
+        found.label,
+        found.amount,
+        reference=found.reference,
+        other_day=found.other_day,
+        is_from_bank=bool(part.bank_ids),
+    )
 
 
 def _with_balance_of(old: Account, account: Account) -> Account:
@@ -352,5 +421,6 @@ def _with_balance_of(old: Account, account: Account) -> Account:
         balance=old.balance,
         balance_day=old.balance_day,
         statement_name=old.statement_name,
+        bank_day=old.bank_day,
         known=old.known,
     )

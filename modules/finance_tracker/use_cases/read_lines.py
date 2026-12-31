@@ -291,10 +291,18 @@ class _Reader:
             doubts.append(LineDoubt.TOO_WIDE)
         reference = next(map(read_text, self._cells(row, ColumnRole.REFERENCE)), "")
         account, currency = self._account(row, at)
+        other_day = self._day(row, ColumnRole.OTHER_DAY)
         return Line(
             account,
             currency,
-            FoundOperation(day, label, amount, tuple(doubts), reference),
+            FoundOperation(
+                day,
+                label,
+                amount,
+                tuple(doubts),
+                reference,
+                other_day=None if other_day == day else other_day,
+            ),
             self._fee(at),
             next(iter(self._sums_at(at, ColumnRole.BALANCE)), None),
         )
@@ -350,8 +358,8 @@ class _Reader:
         columns = self._columns[ColumnRole.FEE]
         return -fee if any(self._has_signs[column] for column in columns) else fee
 
-    def _day(self, row: Row) -> date | None:
-        days = (read_day(cell, self._days) for cell in self._cells(row, ColumnRole.DAY))
+    def _day(self, row: Row, role: ColumnRole = ColumnRole.DAY) -> date | None:
+        days = (read_day(cell, self._days) for cell in self._cells(row, role))
         return next((day for day in days if day is not None), None)
 
     def _state(self, at: int) -> str:

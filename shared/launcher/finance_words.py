@@ -58,6 +58,7 @@ DAY, AMOUNT, DEBIT, CREDIT, DETAIL, IGNORED = (
 )
 ROLE_LABELS = {
     DAY: "Date",
+    "other_day": "Autre date : achat ou débit",
     "label": "Description",
     DETAIL: "Suite de la description",
     AMOUNT: "Montant",
@@ -127,11 +128,17 @@ DOUBT_TEXTS = {
         "Cette ligne a plus de cases que les autres : son montant est peut-être mal lu. Compare "
         "avec ton relevé."
     ),
+    "repeated": (
+        "Ta banque donne cette opération deux fois. Active celle-ci seulement s'il y en a vraiment "
+        "eu deux."
+    ),
+    "gone": ("Ta banque ne donne plus cette opération : elle l'a sans doute annulée ou corrigée."),
 }
 
 # Une ligne lue est-elle déjà enregistrée ?
 NEW, SAVED, MAYBE, CHANGED, REFUSED = "new", "saved", "maybe", "changed", "refused"
-# Pourquoi une ligne lisible n'est quand même pas gardée d'office.
+GONE = "gone"
+# Ce que la personne doit en savoir, si elle n'est ni nouvelle ni déjà enregistrée.
 KNOWN_TEXTS = {
     MAYBE: (
         "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
@@ -143,6 +150,11 @@ KNOWN_TEXTS = {
         "montant, efface ensuite l'ancienne dans « Opérations »."
     ),
     REFUSED: "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.",
+    "left_out": (
+        "Tu as déjà écarté une opération pareille. Active celle-ci si elle manque dans tes "
+        "opérations."
+    ),
+    GONE: "Désactive-la pour l'effacer d'Iris. Sinon elle reste, et Iris ne t'en reparlera plus.",
 }
 
 RIGHT, WRONG, IMPOSSIBLE = "right", "wrong", "impossible"
