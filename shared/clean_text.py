@@ -21,6 +21,10 @@ _LOOSE_JOINER = re.compile(
     rf"(?<![^\x00-\x7f{_JOINERS}])[{_JOINERS}]|[{_JOINERS}](?![^\x00-\x7f{_JOINERS}])"
 )
 
+# Signes que l'IA préfère et qu'un clavier ne tape pas : ils trahiraient le message d'une machine,
+# et la voix d'Iris s'y arrête.
+TYPED_SIGNS = str.maketrans({"\u2011": "-", "\u2019": "'"})
+
 
 def without_hidden(text: str) -> str:
     """Le même texte sans ses caractères invisibles, retours à la ligne compris à la façon d'Unix.

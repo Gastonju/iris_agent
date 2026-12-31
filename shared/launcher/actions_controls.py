@@ -42,6 +42,20 @@ class WakeState(StrEnum):
     FAILED = "failed"
 
 
+class TalkNeed(StrEnum):
+    """Ce qui empêche un appel de partir, ou Iris d'y parler."""
+
+    # Iris est déjà au téléphone.
+    BUSY = "busy"
+    # Iris doit dire pour qui elle appelle, et faire passer ce qui se dit par l'IA.
+    NAME = "name"
+    CONSENT = "consent"
+    # Un câble audio virtuel, l'oreille, ou la voix dans cette langue : pas installés.
+    CABLE = "cable"
+    EAR = "ear"
+    VOICE = "voice"
+
+
 class HandsFreeControls(Protocol):
     """« Hi Iris, appelle Martial », sans un clic. Le micro reste ouvert, rien n'est gardé."""
 
@@ -219,6 +233,15 @@ class ActionsControls(AiModuleControls, Protocol):
 
         D'une réservation ouverte, seul ce que garde `as_agreed` change encore.
         """
+        ...
+
+    @property
+    def can_talk(self) -> bool:
+        """Iris sait parler à la place de la personne dans un appel, sur ce système."""
+        ...
+
+    def call_need(self, action: Action) -> TalkNeed | None:
+        """Ce qui empêche cet appel. `None` : rien, ou ce n'est pas un appel."""
         ...
 
     def confirm(self, step_id: int, seen: Action) -> bool:

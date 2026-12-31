@@ -15,6 +15,7 @@ from shared.action_texts import length_text
 from shared.actions import (
     BOOKING_WAYS,
     MAX_PEOPLE,
+    MAX_REQUEST_CHARS,
     MAX_SHORT_CHARS,
     MAX_TEXT_CHARS,
     MESSAGE_WAYS,
@@ -85,6 +86,7 @@ PLACE_NAMES = {
     BookingKind.OTHER: "Lieu",
 }
 TO_FILL = "à remplir"
+TO_SAY_HINT = "Facultatif : Iris le dit à ta place. Vide, c'est toi qui parles."
 WHICH_ONE = "Dans tes contacts, clique sur la bonne personne :"
 MORE_PEOPLE = "Il y en a {n} de plus : écris le nom entier."
 # Rempli, mais inutilisable tel quel.
@@ -110,6 +112,7 @@ class ActionFields(QWidget):
         contacts_named: Callable[[str], Sequence[Contact]] = lambda _name: (),
         *,
         is_opened: bool = False,
+        can_talk: bool = False,
     ) -> None:
         """Construit les champs, remplis avec ce qui est déjà connu.
 
@@ -119,10 +122,12 @@ class ActionFields(QWidget):
             contacts: Proposés pour un message.
             contacts_named: Ceux que peut désigner un nom, ou un prénom seul.
             is_opened: Réservation déjà ouverte : ce qui est convenu se note, le reste est parti.
+            can_talk: Iris sait parler dans un appel, sur ce système.
         """
         super().__init__()
         self._theme, self.action = theme, action
         self._contacts, self._contacts_named = contacts, contacts_named
+        self._can_talk = can_talk
         self._cells: dict[Field, Cell] = {}
         # Numéro ou adresse tapés par la personne, et pour qui (vide : avant tout nom). Ils restent
         # sous un nom inconnu, mais un autre contact a les siens.
@@ -248,6 +253,13 @@ class ActionFields(QWidget):
         )
         ways = (Way.WHATSAPP, Way.PHONE)
         self._add_for_ways(ways, Field.PHONE, tr("Numéro de téléphone"), self._phone)
+        if self._can_talk:
+            to_say = TextBox(self._theme, MAX_REQUEST_CHARS, message.to_say)
+            to_say.setPlaceholderText(tr(TO_SAY_HINT))
+            to_say.edited.connect(lambda written: self._change(to_say=on_one_line(written)))
+            call = Cell(self._theme, tr("Quoi dire"), to_say)
+            self._only_for.append((call, (Way.PHONE,)))
+            self._layout.addWidget(call)
         self._email = self._add_email(message.email)
         self._email.setPlaceholderText(tr("Facultatif : sinon, tu choisis dans ton appli"))
         subject = Cell(self._theme, tr("Objet"), self._text("subject", message.subject))

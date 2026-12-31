@@ -50,7 +50,12 @@ def _card(kind: str, **fields: object) -> dict[str, Any]:
     """Une fiche telle que l'IA la rend : toutes les clés, vides si elles ne sont pas données."""
     numbers = dict.fromkeys(("draft", "people", "minutes"), 0)
     texts = ("what", "place", "city", "day", "time", "way", "recipient", "phone", "email")
-    return {**numbers, **dict.fromkeys((*texts, "subject", "text"), ""), "type": kind, **fields}
+    return {
+        **numbers,
+        **dict.fromkeys((*texts, "subject", "text", "to_say"), ""),
+        "type": kind,
+        **fields,
+    }
 
 
 def _echo(number: int, draft: Action) -> dict[str, Any]:
@@ -243,7 +248,10 @@ def test_the_rules_say_what_the_answer_check_cannot_repair() -> None:
     """Un doublon dans l'agenda, une heure perdue, un jour mal compté."""
     ai = FakeAi()
     _read(ai)
-    for rule in ("va d'elle-même dans l'agenda", "à une heure précise", "minuit", "en huit"):
+    for rule in (
+        *("va d'elle-même dans l'agenda", "à une heure précise", "minuit", "en huit"),
+        "pour un appel seulement",
+    ):
         assert rule in ai.rules[0]
 
 
@@ -300,6 +308,9 @@ def test_drafts_leave_numbered_without_phone_nor_email() -> None:
     [
         (Booking(BookingKind.OTHER, *(f"{word} {TYPED_PHONE}" for word in "abc")), 3),
         (Message(*(f"{word} {TYPED_PHONE}" for word in "abc")), 3),
+        (Message(way=Way.PHONE, to_say=f"Dire de rappeler au {TYPED_PHONE}"), 1),
+        # Écrit pour un appel, puis caché par un autre moyen : il ne part pas.
+        (Message(way=Way.EMAIL, to_say=f"Dire de rappeler au {TYPED_PHONE}"), 0),
         (NewEvent(*(f"{word} {TYPED_PHONE}" for word in "ab")), 2),
         (NewTask(f"a {TYPED_PHONE}"), 1),
     ],
@@ -824,6 +835,23 @@ def test_a_call_is_understood_whatever_the_ai_names_it(kind: str) -> None:
 def test_a_message_becomes_a_call() -> None:
     """« Appelle-le plutôt » : la même personne, et le même numéro."""
     assert _corrected(_card("message", way="phone"), TO_THOMAS) == replace(TO_THOMAS, way=Way.PHONE)
+
+
+def test_what_iris_must_say_in_a_call() -> None:
+    """« Appelle Ada et demande-lui si elle vient. »"""
+    asked = "Demander si elle vient"
+    card = _card("message", recipient="Ada", way="phone", to_say=f"{asked}\n")
+    assert _only(card) == Message("Ada", way=Way.PHONE, to_say=asked)
+    # « Et demande aussi à quelle heure » : la fiche garde son numéro.
+    draft = Message("Ada", way=Way.PHONE, phone=PHONE, to_say=asked)
+    longer = f"{asked}, et à quelle heure"
+    corrected = _card("message", recipient="Ada", way="phone", to_say=longer)
+    assert _corrected(corrected, draft) == replace(draft, to_say=longer)
+    # Un message s'écrit, il ne se dit pas.
+    written = _card("message", recipient="Ada", way="whatsapp", text="Tu viens ?", to_say=asked)
+    assert _only(written) == Message("Ada", "Tu viens ?", way=Way.WHATSAPP)
+    long = _only(_card("message", way="phone", to_say="a" * 5000))
+    assert isinstance(long, Message) and len(long.to_say) == MAX_REQUEST_CHARS
 
 
 @pytest.mark.parametrize(

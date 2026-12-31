@@ -120,7 +120,7 @@ class SettingsPage(QWidget):
         name_row = build_settings_row(
             theme,
             tr("Nom pour les réservations"),
-            tr("Donné quand tu réserves par téléphone ou par e-mail."),
+            tr("Donné quand tu réserves, et quand Iris téléphone à ta place."),
             self._name,
         )
         self._layout.addWidget(self._broken)

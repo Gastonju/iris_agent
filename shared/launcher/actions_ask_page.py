@@ -66,7 +66,8 @@ ACTIONS_AI_TITLE = "Comprendre tes demandes avec l'IA"
 ACTIONS_AI_DESCRIPTION = (
     "Quand tu envoies une demande, ses mots partent à l'IA (Groq), avec ce que disent les fiches "
     "pas encore terminées : noms, lieux, dates et messages. Jamais leurs numéros de téléphone ni "
-    "leurs adresses e-mail, ni ta liste de contacts. Sans cet accord, tu remplis les fiches "
+    "leurs adresses e-mail, ni ta liste de contacts. Quand Iris téléphone à ta place, ton nom, ce "
+    "qu'il faut dire et ce qui se dit partent aussi. Sans cet accord, tu remplis les fiches "
     "toi-même."
 )
 # Sous le champ, quand personne n'a cliqué sur « Terminer et envoyer ».

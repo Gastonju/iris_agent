@@ -17,6 +17,7 @@ from shared.actions import (
     NewEvent,
     NewTask,
     Step,
+    StepProblem,
     StepStatus,
     is_call,
     is_correctable,
@@ -61,6 +62,22 @@ ALREADY_NOTED = "Ce qui est déjà noté se change dans « Calendrier » ou « �
 PARTLY_READ = (
     "Iris n'a peut-être pas tout noté. Compare avec ta demande, et redemande ce qui manque."
 )
+# Pourquoi un appel où Iris parlait n'a pas abouti.
+CALL_PROBLEMS = {
+    StepProblem.NOT_CALLED: (
+        "L'appel n'est pas parti. Vérifie que ton téléphone est relié à « Mobile connecté », puis "
+        "réessaie."
+    ),
+    StepProblem.NO_ANSWER: "Personne n'a répondu.",
+    StepProblem.CALL_CUT: "L'appel s'est arrêté avant qu'Iris ait sa réponse.",
+    StepProblem.AI_FAILED: (
+        "L'IA n'a pas répondu à temps : Iris s'est excusée, puis a raccroché. Réessaie plus tard."
+    ),
+    StepProblem.CALL_BROKEN: (
+        "Iris n'arrive plus à entendre ou à parler. Si l'appel dure encore, continue toi-même : "
+        "ton micro est de retour."
+    ),
+}
 TELL_THE_PLACE = "Si tu avais déjà réservé, préviens le lieu toi-même."
 _ASKED = "Je voudrais réserver {wanted}, {when}."
 _ASKED_IN_ITS_WORDS = "Je voudrais faire une réservation : {wanted}, {when}."

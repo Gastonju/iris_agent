@@ -24,6 +24,7 @@ from modules.autonomous_actions.adapters.phone_link import (
     place_call,
 )
 from modules.autonomous_actions.hands_free import CARD_TEXTS, HandsFree
+from modules.autonomous_actions.use_cases.hold_call import CallEnd
 from modules.autonomous_actions.use_cases.recipient import MAX_CHOICES, closest, to_call
 from modules.autonomous_actions.use_cases.spoken_call import (
     after_wake_word,
@@ -32,7 +33,7 @@ from modules.autonomous_actions.use_cases.spoken_call import (
     who_to_call,
 )
 from modules.autonomous_actions.wake_word import WakeWord
-from shared.actions import MAX_CONTACTS, Contact
+from shared.actions import MAX_CONTACTS, Contact, Message, Way
 from shared.contact_accounts import ContactAccount, ContactAccountStatus, ContactSource
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
@@ -41,7 +42,7 @@ from shared.launcher.actions_controls import VoiceState, WakeState
 from shared.page_corner.corner_card import CornerCard
 from shared.voice.ear import BYTES_PER_S, SAMPLE_RATE, Ear, EarError
 from shared.voice.microphone import SoundSink
-from tests._actions import ActionsBench
+from tests._actions import ActionsBench, FakeTalker
 from tests._actions_screen import FakeVoice
 
 pytestmark = pytest.mark.usefixtures("qt_app")
@@ -460,7 +461,8 @@ class FakeEar:
 
     def __init__(self, *said: str | Exception) -> None:
         self.said = list(said)
-        self.is_installed, self.stays_awake = True, False
+        self.is_installed = True
+        self.awake_for: set[str] = set()
         self.rested = 0
         self.written: list[bytes] = []
 
@@ -533,13 +535,13 @@ def test_each_short_sentence_is_written_down(caplog: pytest.LogCaptureFixture) -
     scene = WakeScene("Hi Iris, appelle Martial.", "Il fait beau.")
     scene.wake.start()
     scene.go_until(WakeState.LISTENING)
-    assert scene.ear.stays_awake
+    assert scene.ear.awake_for == {"wake-word"}
     scene.microphone.hear(SILENCE, SPEECH, SILENCE, SPEECH, SILENCE)
     _wait(lambda: len(scene.said) == 2)
     assert scene.said == ["Hi Iris, appelle Martial.", "Il fait beau."]
     scene.wake.stop()
     assert (scene.wake.state, scene.microphone.is_open) == (WakeState.OFF, False)
-    assert not scene.ear.stays_awake
+    assert not scene.ear.awake_for
     _wait(lambda: scene.ear.rested == 1)
     # Ce qui se dit dans la pièce n'est noté nulle part.
     assert "Martial" not in caplog.text
@@ -700,10 +702,13 @@ def test_without_its_ear_iris_does_not_open_the_microphone() -> None:
 def test_an_ear_in_use_stays_in_memory(tmp_path: Path) -> None:
     ear = Ear(tmp_path)
     ear._model = object()  # type: ignore[assignment]
-    ear.stays_awake = True
+    ear.awake_for |= {"wake-word", "ai-call"}
+    ear.rest()
+    # L'un s'arrête, l'autre s'en sert encore.
+    ear.awake_for.discard("wake-word")
     ear.rest()
     assert ear.is_awake
-    ear.stays_awake = False
+    ear.awake_for.clear()
     ear.rest()
     assert not ear.is_awake
 
@@ -1197,3 +1202,21 @@ def test_the_card_exists_in_english(tmp_path: Path) -> None:
     scene = Scene(tmp_path)
     scene.say("Hi Iris, call Marshall.")
     assert "Call Martial Dupont?" in scene.card
+
+
+def test_hi_iris_is_silent_while_iris_is_on_the_phone(tmp_path: Path) -> None:
+    """Son micro est celui de l'appel, et l'appli d'appels ne sert qu'à un appel à la fois."""
+    scene, talker = Scene(tmp_path), FakeTalker()
+    actions = scene.bench.actions
+    actions.attach_talker(talker)
+    assert actions.set_booking_name("Ada")
+    scene.say("Hi Iris.")
+    assert scene.card and scene.wake.state is not WakeState.OFF
+    message = Message("Martial", way=Way.PHONE, phone=NUMBER, to_say="Demander s'il vient")
+    scene.bench.confirm(message)
+    assert (scene.wake.state, scene.card, scene.phone.stopped) == (WakeState.OFF, "", 0)
+    # L'appli répond : cela regarde l'appel d'Iris.
+    scene.phone.finished.emit(False)
+    assert scene.card == ""
+    talker.end(CallEnd.DONE)
+    assert scene.wake.state is not WakeState.OFF

@@ -11,7 +11,7 @@ import logging
 import platform
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from threading import Event, Thread
 from typing import Any, Protocol, TypeVar
 
@@ -31,6 +31,8 @@ _PROGRAM = "phoneexperiencehost.exe"
 _WINDOW_CLASS = "WinUIDesktopWin32WindowClass"
 # Identifiants relevés dans l'appli : les mêmes dans toutes les langues.
 _CALLS_TAB, _NUMBER_FIELD, _CALL_BUTTON = "CallingNodeAutomationId", "TextBox", "ButtonCall"
+# Là tant qu'un appel dure, sur le bandeau ou sur le clavier.
+_END_BUTTONS = ("EndCallButton", "KeypadEndCallButton")
 # L'Amérique du Nord écrit ses numéros sans indicatif et sans zéro : « (212) 555-0100 ».
 _NORTH_AMERICA = "1"
 # L'indicatif de chaque pays, un, deux ou trois chiffres (UIT, E.164).
@@ -171,11 +173,83 @@ def _is_same_number(shown: str, wanted: str) -> bool:
     return written == (line if line.startswith("0") else f"0{line}")
 
 
-class _WindowsKeypad:
-    """Le vrai clavier. À n'utiliser que depuis le fil qui l'a créé."""
+class _Windows:
+    """Les fenêtres de l'appli. À n'utiliser que depuis le fil qui l'a créé."""
 
     def __init__(self) -> None:
         self._automation, self._api = connect(transaction_timeout_ms=_ANSWER_TIMEOUT_MS)
+
+    def _windows(self, condition: Any) -> Iterator[Any]:
+        import psutil
+
+        windows = self._automation.GetRootElement().FindAll(self._api.TreeScope_Children, condition)
+        for index in range(windows.Length):
+            window = windows.GetElement(index)
+            try:
+                name = psutil.Process(window.CurrentProcessId).name()
+            except psutil.Error:
+                continue
+            if name.lower() == _PROGRAM:
+                yield window
+
+    def _find(self, window: Any, automation_id: str) -> Any | None:
+        # Une recherche sans résultat rend un pointeur vide, qui vaut faux.
+        found = window.FindFirst(self._api.TreeScope_Descendants, self._has_id(automation_id))
+        return found or None
+
+    def _has_id(self, automation_id: str) -> Any:
+        return self._automation.CreatePropertyCondition(
+            self._api.UIA_AutomationIdPropertyId, automation_id
+        )
+
+    def _pattern(self, element: Any, name: str) -> Any:
+        found = element.GetCurrentPattern(getattr(self._api, f"UIA_{name}PatternId"))
+        if not found:
+            raise AppNotReady
+        return found.QueryInterface(getattr(self._api, f"IUIAutomation{name}Pattern"))
+
+    def _ask(self, question: Callable[[], _T]) -> _T:
+        import comtypes
+
+        try:
+            return question()
+        except (comtypes.COMError, OSError, ValueError):
+            # L'appli a changé de page, ou ne répond pas à temps.
+            raise AppNotReady from None
+
+
+class OngoingCall(_Windows):
+    """L'appel en cours dans l'appli. Peut lever `AppNotReady` à tout moment."""
+
+    def is_on(self) -> bool:
+        """« Raccrocher » est affiché : l'appel sonne ou dure."""
+        return self._ask(self._end_button) is not None
+
+    def hang_up(self) -> bool:
+        """Raccroche. Faux s'il n'y a pas de bouton pour le faire."""
+        return self._ask(self._hang_up)
+
+    def _hang_up(self) -> bool:
+        button = self._end_button()
+        if button is None:
+            return False
+        self._pattern(button, "Invoke").Invoke()
+        return True
+
+    def _end_button(self) -> Any | None:
+        # Le bandeau de l'appel a parfois sa propre fenêtre.
+        for window in self._windows(self._automation.CreateTrueCondition()):
+            for automation_id in _END_BUTTONS:
+                if (button := self._find(window, automation_id)) is not None:
+                    return button
+        return None
+
+
+class _WindowsKeypad(_Windows):
+    """Le vrai clavier."""
+
+    def __init__(self) -> None:
+        super().__init__()
         # Celui de la page où le numéro a été lu : une autre page a peut-être le sien.
         self._button: Any | None = None
 
@@ -216,43 +290,9 @@ class _WindowsKeypad:
         return self._pattern(fields.GetElement(0), "Value")
 
     def _window(self) -> Any:
-        import psutil
-
         of_class = self._automation.CreatePropertyCondition(
             self._api.UIA_ClassNamePropertyId, _WINDOW_CLASS
         )
-        windows = self._automation.GetRootElement().FindAll(self._api.TreeScope_Children, of_class)
-        for index in range(windows.Length):
-            window = windows.GetElement(index)
-            try:
-                name = psutil.Process(window.CurrentProcessId).name()
-            except psutil.Error:
-                continue
-            if name.lower() == _PROGRAM:
-                return window
+        for window in self._windows(of_class):
+            return window
         raise AppNotReady
-
-    def _find(self, window: Any, automation_id: str) -> Any | None:
-        # Une recherche sans résultat rend un pointeur vide, qui vaut faux.
-        found = window.FindFirst(self._api.TreeScope_Descendants, self._has_id(automation_id))
-        return found or None
-
-    def _has_id(self, automation_id: str) -> Any:
-        return self._automation.CreatePropertyCondition(
-            self._api.UIA_AutomationIdPropertyId, automation_id
-        )
-
-    def _pattern(self, element: Any, name: str) -> Any:
-        found = element.GetCurrentPattern(getattr(self._api, f"UIA_{name}PatternId"))
-        if not found:
-            raise AppNotReady
-        return found.QueryInterface(getattr(self._api, f"IUIAutomation{name}Pattern"))
-
-    def _ask(self, question: Callable[[], _T]) -> _T:
-        import comtypes
-
-        try:
-            return question()
-        except (comtypes.COMError, OSError, ValueError):
-            # L'appli a changé de page, ou ne répond pas à temps.
-            raise AppNotReady from None

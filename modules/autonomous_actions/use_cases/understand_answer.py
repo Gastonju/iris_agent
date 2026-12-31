@@ -40,6 +40,7 @@ from shared.actions import (
     DEFAULT_EVENT_MIN,
     MAX_DAYS_AHEAD,
     MAX_PEOPLE,
+    MAX_REQUEST_CHARS,
     MAX_SHORT_CHARS,
     MAX_TEXT_CHARS,
     MESSAGE_WAYS,
@@ -54,7 +55,7 @@ from shared.actions import (
     missing_fields,
 )
 from shared.ask_ai import AiError, AiProblem
-from shared.clean_text import clean_line, several_lines
+from shared.clean_text import TYPED_SIGNS, clean_line, several_lines
 from shared.plain_text import plain
 from shared.task_kind import TaskKind
 
@@ -82,8 +83,6 @@ _NOT_A_WISH = frozenset({"table", "une table", "a table", "restaurant", "resto"}
 # « 20:30 », « 20:30:00 », « 20 h 30 », « 20h », « 8:30 pm », « 8 p.m. ». Pas « 20 » tout seul.
 _TIME = re.compile(r"([0-9]{1,2})(?: ?[:h] ?([0-9]{2})(?::[0-9]{2})?| ?h)?(?: ?([ap])\.?m\.?)?")
 _NOON = 12
-# Signes que l'IA préfère et qu'un clavier ne tape pas : ils trahiraient le message d'une machine.
-_TYPED_SIGNS = str.maketrans({"\u2011": "-", "\u2019": "'"})
 # Ce que l'IA écrit pour effacer un champ (voir la consigne).
 _ERASED = ("-", "–", "—")
 
@@ -296,13 +295,16 @@ def _card(
         title = with_details(what, phone, email)
         return NewEvent(title, where, day, at, _minutes(row.get("minutes")))
     if kind == MESSAGE_TYPE:
+        way = _way(row.get("way"), MESSAGE_WAYS) or _way(row.get("type"), (Way.PHONE,))
+        to_say = text(row.get("to_say")) if way is Way.PHONE else ""
         return Message(
             recipient=clean_line(text(row.get("recipient")), MAX_SHORT_CHARS),
             text=text(row.get("text")),
             subject=clean_line(text(row.get("subject")), MAX_SHORT_CHARS),
-            way=_way(row.get("way"), MESSAGE_WAYS) or _way(row.get("type"), (Way.PHONE,)),
+            way=way,
             phone=phone,
             email=email,
+            to_say=clean_line(to_say, MAX_REQUEST_CHARS),
         )
     booked = _BOOKINGS[kind]
     if booked is BookingKind.TABLE and plain(what) in (*_NOT_A_WISH, plain(place)):
@@ -341,7 +343,7 @@ def _text(value: object, *, words: tuple[str, ...], written: str) -> str:
 
     Les liens, adresses et numéros qu'elle ajoute n'y restent pas.
     """
-    text = value.translate(_TYPED_SIGNS) if isinstance(value, str) else ""
+    text = value.translate(TYPED_SIGNS) if isinstance(value, str) else ""
     if text.strip() in _ERASED:
         return ""
     # Nettoyé avant : un signe invisible au milieu d'un lien le ferait passer.

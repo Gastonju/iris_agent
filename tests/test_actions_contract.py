@@ -27,6 +27,7 @@ from shared.actions import (
     Message,
     NewEvent,
     NewTask,
+    Step,
     Way,
     missing_fields,
     moment_of,
@@ -268,6 +269,9 @@ def test_every_text_exists_in_english() -> None:
         ("Confirmer et ouvrir l'e-mail", "email"),
         ("Confirmer et ouvrir WhatsApp", "WhatsApp"),
         ("Confirmer et appeler", "call"),
+        ("Confirmer : Iris appelle", "Iris calls"),
+        ("Raccrocher", "Hang up"),
+        ("Reprendre la main", "Take over"),
         ("Appeler le {number}", "Call {number}"),
         ("Confirmer et copier le texte", "copy"),
         ("Confirmer et ajouter à l'agenda", "calendar"),
@@ -285,10 +289,12 @@ def test_a_button_announces_the_same_thing_in_english(button: str, word: str) ->
 def test_private_words_stay_out_of_repr() -> None:
     """Un `repr` peut finir dans un journal."""
     message = Message(
-        "Thomas", "On se voit ?", "Ce soir", Way.EMAIL, "+33612345678", "t@example.com"
+        *("Thomas", "On se voit ?", "Ce soir", Way.EMAIL, "+33612345678", "t@example.com"),
+        to_say="Demander s'il vient",
     )
     shown = repr(message) + repr(TABLE) + repr(Contact("Thomas", message.phone, message.email))
-    for private in ("Thomas", "On se voit", "Ce soir", "336", "example", "Ada"):
+    shown += repr(Step(1, message, result="Il vient."))
+    for private in ("Thomas", "On se voit", "Ce soir", "336", "example", "Ada", "vient"):
         assert private not in shown
 
 

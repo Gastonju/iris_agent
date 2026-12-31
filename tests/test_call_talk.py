@@ -15,9 +15,11 @@ from modules.autonomous_actions.use_cases.call_talk import (
     read_reply,
     replies_left,
     rules_in,
+    sorry,
+    wait,
 )
 
-_ERRAND = Errand("demande s'il est libre vendredi", "Thomas", "Ada")
+_ERRAND = Errand("demande s'il est libre vendredi", "Ada", "Thomas")
 
 
 def _iris(count: int) -> list[Turn]:
@@ -29,8 +31,14 @@ def test_every_call_starts_by_saying_it_is_an_ai() -> None:
     assert hello("Ada", "fr") == (
         "Bonjour, j'appelle pour Ada. Je suis un assistant, une intelligence artificielle."
     )
-    assert "artificial intelligence" in hello("", "en")
-    assert hello(" \n", "fr").startswith("Bonjour, j'appelle pour quelqu'un")
+    assert "artificial intelligence" in hello("Ada", "en")
+    assert hello("Ada\nLovelace", "fr").startswith("Bonjour, j'appelle pour Ada Lovelace.")
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_iris_can_speak_without_the_ai(language: str) -> None:
+    """L'IA tarde, ou ne répond plus : il faut quand même dire quelque chose."""
+    assert "Ada" in sorry("Ada", language) and wait(language)
 
 
 @pytest.mark.parametrize("language", ["fr", "en"])
@@ -73,7 +81,10 @@ def test_a_call_ends_even_if_the_ai_goes_on() -> None:
             Reply("Au revoir.", True, "Libre."),
         ),
         ({"say": "Oui.", "is_over": "true"}, Reply("Oui.")),
+        # Des traits d'union et des apostrophes que la voix ne lit pas.
+        ({"say": "Est\u2011ce qu\u2019il vient ?"}, Reply("Est-ce qu'il vient ?")),
         ({"say": " \n ", "is_over": True}, None),
+        ({"say": "…", "is_over": False}, None),
         ({"say": None}, None),
         ({}, None),
     ],

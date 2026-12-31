@@ -59,7 +59,8 @@ AI_USES: tuple[AiUse, ...] = (
         ConsentFeature.CLOUD_ACTIONS,
         AUTONOMOUS_ACTIONS_KEY,
         "Quand tu envoies une demande : ses mots, et ce que disent les fiches pas encore "
-        "terminées. Jamais leurs numéros de téléphone, leurs e-mails, ni ta liste de contacts.",
+        "terminées. Jamais leurs numéros de téléphone, leurs e-mails, ni ta liste de contacts. "
+        "Quand Iris téléphone à ta place : ton nom, ce qu'il faut dire et ce qui se dit.",
     ),
 )
 

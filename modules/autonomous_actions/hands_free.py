@@ -176,6 +176,10 @@ class HandsFree(QObject):
     def _follow(self) -> None:
         if self._is_allowed():
             self._wake.start()
+        elif self._actions.is_talking:
+            # Iris parle à la place de la personne : l'appli d'appels sert à cet appel-là.
+            self._wake.stop()
+            self._close()
         elif self._wake.state is not WakeState.OFF:
             self.stop()
         elif self._actions.status is not ModuleStatus.RUNNING:
@@ -183,7 +187,8 @@ class HandsFree(QObject):
             self._stop_phone()
 
     def _is_allowed(self) -> bool:
-        return self.is_on and self._actions.status is ModuleStatus.RUNNING
+        is_running = self._actions.status is ModuleStatus.RUNNING
+        return self.is_on and is_running and not self._actions.is_talking
 
     # ─── Ce que dit la personne ───────────────────────────────────────────────
 
@@ -287,7 +292,9 @@ class HandsFree(QObject):
                 self._show(TO_FINISH, _READING_MS)
 
     def _on_call_finished(self, is_called: bool) -> None:
-        """Aussi pour un appel demandé d'un clic sur une fiche."""
+        """Aussi pour un appel demandé d'un clic sur une fiche, sauf si c'est Iris qui y parle."""
+        if self._actions.is_talking:
+            return
         contact = self._next if self._is_calling else None
         self._is_calling = False
         if not is_called:
@@ -315,7 +322,7 @@ class HandsFree(QObject):
         links = () if texts is CALLING else (CardAction(_CLOSE, self._close),)
         if self._card is None:
             self._card = CornerCard()
-        self._card.show_card(CardContent(title, text, sections, links, topic), _screen())
+        self._card.show_card(CardContent(title, text, sections, links, topic), screen_box())
         if for_ms is not None:
             self._until_closed.start(for_ms)
 
@@ -347,7 +354,8 @@ def _label(contact: Contact, others: tuple[Contact, ...]) -> str:
     return f"{name} · {contact.phone}"
 
 
-def _screen() -> ScreenBox:
+def screen_box() -> ScreenBox:
+    """L'écran principal, où se posent les cartes d'Iris."""
     screen = QGuiApplication.primaryScreen()
     area, ratio = screen.geometry(), screen.devicePixelRatio()
     return ScreenBox(
