@@ -184,6 +184,7 @@ _SPENT: dict[Category, list[str]] = {
     ],
     Category.TRANSPORT: [
         "CARTE SNCF VOYAGEURS",
+        "CARTE SNCF BILLETTERIE",
         "ABONNEMENT SNCF",
         "CARTE TOTAL 1234",
         "CARTE STATION U LYON",

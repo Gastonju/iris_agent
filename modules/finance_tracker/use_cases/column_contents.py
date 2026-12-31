@@ -121,8 +121,9 @@ class Contents:
         """
         is_filled = len(self.cells) >= _HALF * self.rows
         if role in SUMS:
-            # L'intitulé le dit déjà : une somme illisible ne suffit pas pour en douter.
-            has_sums = self.are_mostly(_may_be_a_sum, _HALF)
+            # L'intitulé le dit déjà : une somme illisible ne suffit pas pour en douter. Mais sous
+            # « Valeur », « 04.05.26 » est un jour, pas 40 526.
+            has_sums = self.are_mostly(_may_be_a_sum, _HALF) and not self.has_days
             return has_sums and (is_filled or role is not ColumnRole.AMOUNT)
         if role is ColumnRole.CURRENCY:
             # Écrite une ligne sur trois, c'est celle d'un achat à l'étranger, pas celle du compte.

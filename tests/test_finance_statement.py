@@ -1030,7 +1030,7 @@ def test_balances_that_rise_do_not_say_whose_money_it_is() -> None:
     # Aucun solde ne précède la première ligne : ce sont ses mots qui disent qu'elle sort.
     assert _amounts(part) == ["-45.90", "-82.13", "500.00", "-3.00"]
     assert (part.check, part.closing) == (_RIGHT, Decimal("-131.03"))
-    assert _doubts(part) == [(), (), (), ()]
+    assert _doubts(part) == [(LineDoubt.ONLY_WORDS,), (), (), ()]
     savings = _read(_RISING, is_card=False)
     (part,) = savings.parts
     assert _amounts(part)[1:] == ["82.13", "-500.00", "3.00"]

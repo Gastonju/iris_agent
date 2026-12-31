@@ -24,6 +24,13 @@ _WORD_GAP = 1.0
 _DIGITS_GAP = 2.0
 # « 45,00 | S » : le côté est parfois loin de son nombre, dans une colonne à lui.
 _SIDE_GAP = 4.0
+# En largeurs de lettre, pour une police où elles sont toutes aussi larges : un seul espace, et le
+# blanc autour d'une parenthèse.
+_TYPED_GAP = 1.9
+# Les mots courts, et ceux de quelques lignes, ont parfois la même largeur par hasard.
+_LONG_WORD = 5
+_FEWEST_LONG_WORDS = 10
+_ALMOST_THE_SAME = 0.1
 # Un espace entre un signe et son nombre. Plus loin, « - » marque peut-être la case vide d'à côté.
 _SIGN_GAP = 0.5
 NEXT_LINE = 2.5
@@ -79,10 +86,13 @@ _DECORATION = re.compile(r"[-=_.]{2,}|[*¨•|_=·]+")
 _LETTERS = re.compile(r"[^\W\d_]{2,}")
 HAS_DIGIT = re.compile(r"\d")
 _BALANCE = r"(?:solde|balance|saldo|saldi|kontostand|jaak)"
+# « TOTAL ENERGIES » et « NEW BALANCE STORE » sont des marchands.
+_A_SHOP = r"(?! (?:energies?|access|direct|express|relais|station|store|shop|outlet|paris|lyon)\b)"
 HAS_BALANCE = re.compile(rf"\b{_BALANCE}\b")
 _SUMMARY = re.compile(
-    rf"(?:[a-z]+ ){{0,2}}(?:{_BALANCE}|total|totaux|totals|report|reporte|somme|summe|ubertrag"
-    r"|carried forward|brought forward|[bc] f)\b"
+    rf"(?:[a-z]+ ){{0,2}}(?:{_BALANCE}|total|totaux|totals|somme|summe|ubertrag"
+    rf"|report(?:er?)?|riport(?:o|are)|suma (?:y sigue|anterior)"
+    rf"|carried forward|brought forward|[bc] f)\b{_A_SHOP}"
 )
 # « dont frais 1,00 » : une partie de l'opération du dessus, déjà comptée.
 _DETAIL = re.compile(
@@ -170,9 +180,10 @@ class Row:
 
     @cached_property
     def is_dated_summary(self) -> bool:
-        """« 4 mai 2026 | Solde du jour | 1 234,56 »."""
+        """« 4 mai 2026 | Solde du jour | 1 234,56 », mais pas « TOTAL GARAGE », un marchand."""
         others = " ".join(cell.text for cell, kind in self.pairs if kind is not Kind.DAY)
-        return self.starts_with_day and _SUMMARY.match(simple_text(others)) is not None
+        found = _SUMMARY.match(simple_text(others))
+        return self.starts_with_day and bool(found and HAS_BALANCE.search(found[0]))
 
     @cached_property
     def is_operation(self) -> bool:
@@ -184,7 +195,9 @@ class Row:
 def rows_of_a_page(words: Iterable[Word], height: float, amounts: re.Pattern[str]) -> list[Row]:
     """Range les mots d'une page en lignes, de haut en bas, et réunit ceux qui se touchent."""
     lines: list[list[Word]] = []
-    for word in sorted(words, key=lambda word: word.middle):
+    words = sorted(words, key=lambda word: word.middle)
+    typed = _TYPED_GAP * _letter_width(words) / height
+    for word in words:
         if _DECORATION.fullmatch(word.text) and word.text not in _SIGNS:
             continue
         # Comparé au mot d'avant : un accent monte, une virgule descend, et la ligne est la même.
@@ -192,13 +205,68 @@ def rows_of_a_page(words: Iterable[Word], height: float, amounts: re.Pattern[str
             lines[-1].append(word)
         else:
             lines.append([word])
-    rows = [_cells(line, height, amounts) for line in lines]
+    rows = _with_their_sides([_cells(line, height, typed, amounts) for line in lines], amounts)
     sure = [cell for row in rows for cell in row if _is_sure_amount(cell, amounts)]
     shapes = _day_shapes(rows, sure)
     return [Row(tuple(row), tuple(_kinds(row, sure, shapes, amounts))) for row in rows]
 
 
-def _cells(line: Sequence[Word], height: float, amounts: re.Pattern[str]) -> list[Word]:
+def _letter_width(words: Iterable[Word]) -> float:
+    """Largeur d'une lettre si elles ont toutes la même, comme sur une machine à écrire, sinon 0."""
+    widths = [
+        (word.right - word.left) / len(word.text) for word in words if len(word.text) >= _LONG_WORD
+    ]
+    if len(widths) < _FEWEST_LONG_WORDS:
+        return 0.0
+    usual = median(widths)
+    alike = sum(abs(width - usual) <= _ALMOST_THE_SAME * usual for width in widths)
+    return usual if alike >= _ALMOST_ALL * len(widths) else 0.0
+
+
+def _with_their_sides(rows: Sequence[list[Word]], amounts: re.Pattern[str]) -> list[list[Word]]:
+    """Recolle « 0,91 | D » si la page a déjà « 61,37 D » : ce n'est pas une autre colonne."""
+    are_joined = any(
+        (found := amounts.fullmatch(cell.text)) and found["side"] and found["side"] not in _SIGNS
+        for row in rows
+        for cell in row
+    )
+    return [_with_its_side(row, amounts) for row in rows] if are_joined else [*rows]
+
+
+def _with_its_side(row: Sequence[Word], amounts: re.Pattern[str]) -> list[Word]:
+    cells: list[Word] = []
+    for cell in row:
+        found = amounts.fullmatch(cells[-1].text) if cells else None
+        if found and not found["side"] and cell.text in SIDES - _SIGNS:
+            cells[-1] = _joined(cells[-1], cell)
+        else:
+            cells.append(cell)
+    return cells
+
+
+def _joined(word: Word, other: Word) -> Word:
+    """Les deux dans une même cellule."""
+    return Word(
+        f"{word.text} {other.text}",
+        word.left,
+        min(word.top, other.top),
+        max(word.right, other.right),
+        max(word.bottom, other.bottom),
+    )
+
+
+def _cells(
+    line: Sequence[Word], height: float, typed: float, amounts: re.Pattern[str]
+) -> list[Word]:
+    """Réunit les mots d'une ligne qui sont dans la même cellule.
+
+    Args:
+        line: Ses mots.
+        height: Hauteur d'une ligne.
+        typed: Largeur d'un espace de machine à écrire, en hauteurs de ligne, 0 pour une autre
+            police.
+        amounts: Ce qu'est un montant.
+    """
     cells: list[Word] = []
     line = sorted(line, key=lambda word: word.left)
     for index, word in enumerate(line):
@@ -211,30 +279,23 @@ def _cells(line: Sequence[Word], height: float, amounts: re.Pattern[str]) -> lis
             not cells
             or (ends_a_day and not (is_day(joined) or is_day(f"{joined} {following}")))
             or word.left - cells[-1].right
-            > height * _largest_gap(cells[-1].text, word.text, amounts)
+            > height * _largest_gap(cells[-1].text, word.text, typed, amounts)
         ):
             cells.append(word)
-            continue
-        last = cells[-1]
-        cells[-1] = Word(
-            joined,
-            last.left,
-            min(last.top, word.top),
-            max(last.right, word.right),
-            max(last.bottom, word.bottom),
-        )
+        else:
+            cells[-1] = _joined(cells[-1], word)
     return cells
 
 
-def _largest_gap(before: str, after: str, amounts: re.Pattern[str]) -> float:
+def _largest_gap(before: str, after: str, typed: float, amounts: re.Pattern[str]) -> float:
     """Vide permis entre deux mots d'une même cellule, en hauteurs de ligne."""
     if before in _SIGNS or (after in SIDES and amounts.fullmatch(before)):
-        return _SIGN_GAP if {before, after} & _SIGNS else _SIDE_GAP
+        return max(_SIGN_GAP, typed) if {before, after} & _SIGNS else _SIDE_GAP
     if _NUMBER_START.fullmatch(before) and _THREE_DIGITS.match(after):
         return _DIGITS_GAP
     # Deux montants ne sont jamais dans la même cellule, si serrées que soient leurs colonnes.
     are_two_sums = amounts.fullmatch(before) and HAS_DIGIT.match(after.lstrip(f"{MINUS}+"))
-    return 0.0 if are_two_sums else _WORD_GAP
+    return 0.0 if are_two_sums else max(_WORD_GAP, typed)
 
 
 def _is_sure_amount(cell: Word, amounts: re.Pattern[str]) -> bool:
@@ -304,7 +365,7 @@ def with_whole_operations(pages: Sequence[list[Row]], height: float) -> Sequence
         pages: Les lignes de chaque page.
         height: Hauteur d'une ligne.
     """
-    pages = _with_joined_days(pages, height)
+    pages = [_with_dated_labels(rows, height) for rows in _with_joined_days(pages, height)]
     own = sum(row.is_operation and not row.is_dated_summary for rows in pages for row in rows)
     ways = (
         _with_days_above(pages, height),
@@ -317,6 +378,40 @@ def with_whole_operations(pages: Sequence[list[Row]], height: float) -> Sequence
     # « Jour, montant, jour, montant » : le blanc est plus grand entre deux opérations que dedans.
     likely = [way for way in ways if len(way.gaps) >= max(own + 1, _ALMOST_ALL * most)]
     return min(likely, key=lambda way: (round(median(way.gaps) / height, 1), -len(way.gaps))).pages
+
+
+def _with_dated_labels(rows: Sequence[Row], height: float) -> list[Row]:
+    """Rend au libellé la date par laquelle commence sa suite : « 02/05/26 14:32 ALPHA ».
+
+    Elle est sous le libellé de l'opération du dessus, et pas sous son jour.
+    """
+    found: list[Row] = []
+    operation: Row | None = None
+    has_amount = False
+    above = 0.0
+    for row in rows:
+        is_near, above = row.middle - above <= NEXT_LINE * height, row.middle
+        if not is_near or row.is_summary or row.may_be_titles:
+            operation = None
+        is_whole = has_amount and row.has_amount
+        if operation and row.starts_with_day and not is_whole and _is_under_label(row, operation):
+            row = Row(row.cells, (Kind.TEXT, *row.kinds[1:]))
+        elif row.starts_with_day:
+            operation, has_amount = (row if row.has_label else None), False
+        has_amount |= row.has_amount
+        found.append(row)
+    return found
+
+
+def _is_under_label(row: Row, operation: Row) -> bool:
+    """Vrai si cette ligne commence sous le libellé de l'opération, et pas sous un de ses jours."""
+    first = row.cells[0]
+    over = {
+        kind
+        for cell, kind in operation.pairs
+        if first.left < cell.right and cell.left < first.right
+    }
+    return over == {Kind.TEXT}
 
 
 def _with_joined_days(pages: Sequence[list[Row]], height: float) -> Sequence[list[Row]]:
@@ -361,6 +456,7 @@ def _with_days_above(pages: Sequence[list[Row]], height: float) -> _Way:
     dated: list[list[Row]] = []
     gaps: list[float] = []
     day, gap, is_first = "", 0.0, False
+    beside: Word | None = None
     for rows in pages:
         dated.append([])
         above = rows[0].middle if rows else 0.0
@@ -368,13 +464,24 @@ def _with_days_above(pages: Sequence[list[Row]], height: float) -> _Way:
             blank, above = row.middle - above, row.middle
             if found := _day_above(row):
                 day, gap, is_first = found, 0.0, True
+                # « 04/05/2026 | Solde du jour | 1 234,56 » : ce jour est sous « Date », les autres
+                # y vont aussi.
+                beside = row.cells[0] if row.is_dated_summary else None
             elif is_first:
                 # Le blanc de la première vaut pour les suivantes, qui ont le même jour.
                 gap = max(gap, blank)
+            if row.starts_with_day and row.is_operation and not row.is_dated_summary:
+                # Elle a son jour : celui d'au-dessus ne vaut plus pour les suivantes.
+                day = ""
             if day and row.has_amount and row.has_label and not row.is_known:
                 is_first = False
                 gaps.append(gap)
-                cell = _on_the_left(row.cells[0], day, edge, height)
+                first = row.cells[0]
+                cell = (
+                    replace(beside, top=first.top, bottom=first.bottom)
+                    if beside
+                    else _on_the_left(first, day, edge, height)
+                )
                 row = Row((cell, *row.cells), (Kind.DAY, *row.kinds))
             dated[-1].append(row)
     return _Way(dated, gaps)

@@ -229,9 +229,9 @@ class Sheet:
         self._pages.append([])
         self._y = 60.0
 
-    def write(self, path: Path) -> Path:
+    def write(self, path: Path, font: str = "Helvetica") -> Path:
         """Écrit le fichier."""
-        return write_pdf(path, *map("\n".join, self._pages))
+        return write_pdf(path, *map("\n".join, self._pages), font=font)
 
 
 def _english(value: Decimal) -> str:

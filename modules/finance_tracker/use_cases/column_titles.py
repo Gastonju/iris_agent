@@ -36,7 +36,7 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
     ColumnRole.SIDE: (
         *("sens", "sens de l operation", "debit ou credit", "debit credit indicator"),
         *("credit debit indicator", "direction", "d c", "c d", "dc", "s h", "cr dr", "dr cr"),
-        "d a",
+        *("d a", "d h"),
     ),
     ColumnRole.BALANCE: (
         *("solde", "solde apres operation", "running balance", "running bal", "balance"),

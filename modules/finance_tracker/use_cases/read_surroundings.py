@@ -93,13 +93,14 @@ _TOTALS = frozenset(
     """
     total totaux totals totale totali totaal totalt summe gesamt gesamtsumme insgesamt suma kokku
     subtotal razem lacznie ogolem celkem spolu osszesen yhteensa sammanlagt toplam viso kopa
-    report reporter riporto ubertrag
+    report reporter riporto riportare ubertrag
     """.split()
 )
 _AROUND_TOTALS = frozenset(
     """
     sous sub general generale operations operation mouvements transactions debit debits credit
     credits periode period mois month montant montants amount number nombre is closing ending final
+    sigue anterior
     """.split()
 )
 # « Total deposits and additions » : seulement derrière le mot « total », car « Carte Total » est un

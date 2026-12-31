@@ -18,7 +18,11 @@ from modules.finance_tracker.use_cases.column_contents import MONEY, SUMS, Row
 from modules.finance_tracker.use_cases.find_columns import Roles
 from modules.finance_tracker.use_cases.find_sides import side_of_section
 from modules.finance_tracker.use_cases.find_tables import Table
-from modules.finance_tracker.use_cases.operation_states import doubtful_states, is_not_done
+from modules.finance_tracker.use_cases.operation_states import (
+    doubtful_states,
+    is_not_done,
+    is_section_not_done,
+)
 from modules.finance_tracker.use_cases.read_surroundings import (
     LineKind,
     Surroundings,
@@ -63,6 +67,7 @@ class Line:
         fee: Ce qu'elle a coûté en plus, si le montant ne le contient pas déjà.
         balance: Solde écrit sur la ligne, `None` s'il n'y en a pas.
         contradicts_itself: Vrai si son signe et son sens ne disent pas la même chose.
+        has_no_date: Vrai si rien n'est écrit à la place de son jour. Faux s'il est illisible.
     """
 
     account: str = field(repr=False)
@@ -71,6 +76,7 @@ class Line:
     fee: Decimal = field(repr=False)
     balance: Decimal | None = field(repr=False)
     contradicts_itself: bool = False
+    has_no_date: bool = False
 
 
 @dataclass(frozen=True)
@@ -152,9 +158,14 @@ class _Reader:
         self._balances: list[tuple[str, str | None, WrittenBalance, int | None]] = []
         self._skipped: Counter[tuple[str, str | None]] = Counter()
         self._is_under_an_operation = False
-        # Sens de l'argent dans la rubrique en cours : « Virements reçus ». Zéro s'il n'est pas dit.
+        # Sens de l'argent dans la rubrique en cours : « Virements reçus ». Zéro s'il n'est pas dit,
+        # `None` avant la première.
         self._section = _side_above(table.before)
-        self._has_sections = False
+        # Vrai dans la rubrique « Opérations à venir ».
+        self._is_to_come = False
+        # Lignes du tableau dont seule la rubrique dit le sens, et ligne de chaque opération.
+        self._said_by_section: set[int] = set()
+        self._places: list[int] = []
         # Rang des opérations qui sont peut-être un solde.
         self._suspects: set[int] = set()
 
@@ -182,9 +193,14 @@ class _Reader:
         """Donne leur sens aux montants qui n'ont pas de signe, si l'un des deux sens est marqué.
 
         Une banque n'écrit que le « - » de l'argent qui sort, l'autre que le « CR » de celui qui
-        entre : ce qui n'est pas marqué va dans l'autre sens. Un solde ou un total ne prouve rien.
+        entre : ce qui n'est pas marqué va dans l'autre sens. Un solde ou un total ne prouve rien,
+        ni une rubrique : « Virements reçus » ne dit rien de celle d'après.
         """
-        sure = [line for at, line in enumerate(self._lines) if at not in self._suspects]
+        sure = [
+            line
+            for at, line in enumerate(self._lines)
+            if at not in self._suspects and self._places[at] not in self._said_by_section
+        ]
         goes_out = any((line.operation.amount or _ZERO) < 0 for line in sure)
         comes_in = any(
             (line.operation.amount or _ZERO) > 0 and not asks_sign(line) for line in sure
@@ -214,7 +230,7 @@ class _Reader:
             is_proven = self._move_like_balances(alike)
             self._suspects.update(at for at in alike if is_proven or at in edges)
         for at in self._suspects.intersection(range(len(lines))):
-            lines[at] = _with_doubt(lines[at], LineDoubt.BALANCE)
+            lines[at] = with_doubt(lines[at], LineDoubt.BALANCE)
 
     def _move_like_balances(self, ranks: Sequence[int]) -> bool:
         """Vrai si l'une de ces sommes est la précédente, plus les opérations d'entre les deux."""
@@ -230,8 +246,10 @@ class _Reader:
         """Range une ligne : une opération, un solde, ou rien d'utile."""
         was_under, self._is_under_an_operation = self._is_under_an_operation, False
         filled = [cell for cell in row if cell != ""]
-        if len(filled) == 1 and (side := side_of_section(read_text(filled[0]))):
-            self._section = side
+        # Sous une opération, un texte seul est la suite de son libellé, sauf dans un relevé qui a
+        # commencé par une rubrique.
+        may_be_a_section = len(filled) == 1 and not (was_under and self._section is None)
+        if may_be_a_section and self._starts_a_section(read_text(filled[0])):
             return
         day, label = self._day_of[at], join_texts(self._cells(row, *_TEXTS))
         # Sous le tableau, « Nouveau solde ; 195,90 » ne suit pas ses colonnes.
@@ -263,6 +281,14 @@ class _Reader:
         if balance is not None:
             self._balances.append((*self._account(row, at), balance, before))
 
+    def _starts_a_section(self, title: str) -> bool:
+        """Retient ce que ce titre dit des opérations qui le suivent. Faux si ce n'en est pas un."""
+        is_to_come, side = is_section_not_done(title), side_of_section(title)
+        if side is None and not is_to_come:
+            return False
+        self._is_to_come, self._section = is_to_come, side or 0
+        return True
+
     def _read_operation(
         self, at: int, row: Row, filled: Row, day: date | None, label: str, was_under: bool
     ) -> bool:
@@ -274,21 +300,22 @@ class _Reader:
         if len(filled) < 2:
             # Une ligne vide, ou une phrase : une opération a au moins un jour et une somme.
             return False
-        if self._is_not_done(at, day):
+        if self._is_not_done(at, day) or (self._is_to_come and day is not None):
             self._skipped[self._account(row, at)] += 1
             return True
         line = self._line(at, row, day, label)
         if line is None:
             return False
         self._lines.append(line)
+        self._places.append(at)
         self._is_under_an_operation = True
         return True
 
     def _line(self, at: int, row: Row, day: date | None, label: str) -> Line | None:
         """L'opération d'une ligne, `None` si rien ne dit que c'en est une."""
         amount, doubts = self._amount(at, row)
+        written_day = " ".join(map(read_text, self._cells(row, ColumnRole.DAY)))
         if day is None:
-            written_day = " ".join(map(read_text, self._cells(row, ColumnRole.DAY)))
             if amount is None and not (written_day and self._cells(row, *MONEY)):
                 return None
             if not label and not any(map(str.isdigit, written_day)):
@@ -318,6 +345,7 @@ class _Reader:
             self._fee(at),
             next(iter(self._sums_at(at, ColumnRole.BALANCE)), None),
             contradicts_itself=LineDoubt.NO_SIGN in doubts and self._side_at(at) is not None,
+            has_no_date=not written_day,
         )
 
     def _amount(self, at: int, row: Row) -> tuple[Decimal | None, list[LineDoubt]]:
@@ -354,7 +382,7 @@ class _Reader:
         if side is None:
             is_said = amount < 0 or has_written_sign(_cell(row, used[0]))
             if self._section and not is_said:
-                self._has_sections = True
+                self._said_by_section.add(at)
                 return amount * self._section, doubts
             return amount, doubts if is_said else [*doubts, LineDoubt.NO_SIGN]
         return amount * side, doubts
@@ -494,7 +522,7 @@ class _Reader:
 
     def _says_what_comes_in(self) -> bool:
         signed = self._columns[ColumnRole.AMOUNT]
-        if self._columns[ColumnRole.SIDE] or self._has_sections:
+        if self._columns[ColumnRole.SIDE] or self._said_by_section:
             return True
         if not signed:
             # Sans intitulé, le débit et le crédit viennent des soldes : ceux d'une carte montent
@@ -534,11 +562,11 @@ class _Reader:
         return (amount for amount in found if amount is not None)
 
 
-def _side_above(before: Sequence[Row]) -> int:
-    """Sens de la première rubrique, écrite juste au-dessus des intitulés, zéro sans elle."""
+def _side_above(before: Sequence[Row]) -> int | None:
+    """Sens de la première rubrique, écrite juste au-dessus des intitulés, `None` sans elle."""
     lines = ([cell for cell in row if cell != ""] for row in reversed(before))
     last = next(filter(None, lines), [])
-    return side_of_section(read_text(last[0])) if len(last) == 1 else 0
+    return side_of_section(read_text(last[0])) if len(last) == 1 else None
 
 
 def _has_thousandths(amount: Decimal) -> bool:
@@ -590,7 +618,13 @@ def with_amount(line: Line, amount: Decimal) -> Line:
     return replace(line, operation=replace(line.operation, amount=amount, doubts=doubts))
 
 
-def _with_doubt(line: Line, doubt: LineDoubt) -> Line:
+def with_doubt(line: Line, doubt: LineDoubt) -> Line:
+    """La même opération, avec une raison de plus de la vérifier.
+
+    Args:
+        line: L'opération.
+        doubt: Cette raison.
+    """
     doubts = (*line.operation.doubts, doubt)
     return replace(line, operation=replace(line.operation, doubts=doubts))
 

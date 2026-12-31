@@ -15,11 +15,14 @@ from modules.finance_tracker.use_cases.name_merchant import Means, Phrases, read
 from shared.table_cells import simple_text
 
 _ONE = Decimal(1)
+# Des frais sortent, sauf s'ils sont rendus. Certains mots vont dans les deux sens : le salaire de
+# la nourrice, une note de frais.
+_IN, _OUT, _FEE, _EITHER = 1, -1, -2, 0
 # Ce que dit le premier de ces mots l'emporte : « FRAIS SUR VIREMENT RECU » sort.
 _SAID = Phrases(
     (
         (
-            1,
+            _IN,
             """
             recu, recue, recus, recues, received, received from, received money from, payment from,
             en votre faveur, a votre faveur, a vostro favore, a su favor, zu ihren gunsten,
@@ -31,21 +34,38 @@ _SAID = Phrases(
             palk, gutschrift, uberweisungsgutschrift, ueberweisungsgutschrift, giro credit,
             bank giro credit, bareinzahlung, ingreso, ingreso efectivo, abono, accredito,
             versamento contanti, interets crediteurs, habenzinsen, zinsgutschrift, credit interest,
-            interest earned, interest paid, cashback, mobile check deposit
+            interest earned, interest paid, cashback, mobile check deposit, versement gab,
+            versement dab, versement guichet, depot gab, atm deposit, atm cash deposit,
+            atm check deposit, commission recue, commissions recues, rejet prlv, rejet prelevement,
+            rejet de prelevement, bank credit, bonifico da
             """,
         ),
         (
-            -1,
+            _OUT,
             """
-            retrait, retraits, retrait dab, dab, gab, atm, atm withdrawal, withdrawal, withdrawals,
-            cash withdrawal, geldautomat, bargeldauszahlung, barauszahlung, cajero, reintegro,
-            prelievo, prelevamento, geldopname, geldautomaat, sularahaautomaat, frais, commission,
-            commissions, cotisation, cotisations, agios, fee, fees, charge, charges, entgelt,
-            gebuhr, gebuehr, comision, commissione, interets debiteurs, sollzinsen, debit interest,
+            retrait, retraits, retrait dab, withdrawal, withdrawals, cash withdrawal, geldautomat,
+            bargeldauszahlung, barauszahlung, cajero, reintegro, prelievo, prelevamento, geldopname,
+            geldautomaat, sularahaautomaat, interets debiteurs, sollzinsen, debit interest,
             interest charged, emis, emise, envoye, sent, sent to, sent money to, payment to,
             bill payment, echeance pret, echeance de pret, remboursement pret,
             remboursement de pret, remboursement credit, remboursement emprunt, remb pret,
-            loan payment, loan repayment, mortgage payment, standing order, dauerauftrag
+            loan payment, loan repayment, mortgage payment, standing order, dauerauftrag,
+            home depot, office depot, abono mensual, abono anual, abono transporte,
+            abono transportes, abono gimnasio, bonifico a favore di, disposizione di bonifico
+            """,
+        ),
+        (
+            _FEE,
+            """
+            dab, gab, atm, atm withdrawal, frais, commission, commissions, cotisation, cotisations,
+            agios, fee, fees, charge, charges, entgelt, gebuhr, gebuehr, comision, commissione
+            """,
+        ),
+        (
+            _EITHER,
+            """
+            note de frais, notes de frais, depot de garantie, salaire nounou, salaire nourrice,
+            salaire menage, salaire garde, salaire employe, salaire assistante
             """,
         ),
     )
@@ -86,7 +106,8 @@ _IN_A_SECTION = frozenset(
     bancaires banque virement virements transfer transfers transaction transactions operation
     operations mouvement mouvements payment payments sepa instant instantanes permanent permanents
     par by de des du la le les vos your mes en euro euros eur usd gbp money service services debited
-    credited compte account continued suite automatiques automatic divers daily
+    credited compte account continued suite automatiques automatic divers daily interet interets
+    zelle wire wires ach bizum
     """.split()
 )
 # Le nom d'une carte ne dit pas un sens : « Credit card payments ».
@@ -108,13 +129,19 @@ def side_said_in(label: str) -> int:
         1 s'il entre, -1 s'il sort, 0 si aucun mot ne le dit : « VIR SEPA MARTIN ».
     """
     read = read_label(label)
-    said = next(_SAID.find(read.words), None)
-    if said is not None and not (Means.REFUND in read.means and said[2][0] < 0 < said[0]):
-        return said[2][0]
-    if Means.REFUND in read.means:
-        return 1
-    if not _SPENT.isdisjoint(read.means):
-        return -1
+    is_refund = Means.REFUND in read.means
+    said = next((meanings[0] for *_, meanings in _SAID.find(read.words)), None)
+    if said == _FEE:
+        return _IN if is_refund else _OUT
+    if said is not None:
+        return said
+    if is_refund:
+        # « VIR REMBOURSEMENT PAUL » : la personne rend cet argent, ou Paul le lui rend.
+        return _EITHER if read.means & {Means.TRANSFER, Means.DEBIT} else _IN
+    if spent_by := _SPENT & read.means:
+        # « VIR MARTIN FACTURE 118 » : la personne la paie, ou Martin lui paie la sienne.
+        is_unsure = spent_by == {Means.PURCHASE} and Means.TRANSFER in read.means
+        return _EITHER if is_unsure else _OUT
     received, spent = recognise(read, _ONE), recognise(read, -_ONE)
     if received is Category.INCOME:
         return 0 if spent in SPENDING else 1
@@ -122,14 +149,15 @@ def side_said_in(label: str) -> int:
     return -1 if spent in SPENDING and Means.TRANSFER not in read.means else 0
 
 
-def side_of_section(title: str) -> int:
+def side_of_section(title: str) -> int | None:
     """Sens de l'argent de toutes les opérations d'une rubrique.
 
     Args:
         title: « Virements reçus », « ATM & debit card withdrawals »…
 
     Returns:
-        1 s'il entre, -1 s'il sort, 0 si ce n'est pas une rubrique, ou si elle ne le dit pas.
+        1 s'il entre, -1 s'il sort, 0 si elle ne le dit pas : « Chèques ». `None` si rien ne montre
+        que c'est une rubrique.
     """
     plain = simple_text(title)
     for card in _CARDS:
@@ -137,16 +165,18 @@ def side_of_section(title: str) -> int:
     words = plain.split()
     done = {_SECTIONS_DONE[word] for word in words if word in _SECTIONS_DONE}
     sides = done or {_SECTIONS[word] for word in words if word in _SECTIONS}
-    is_known = all(
+    if not words or not all(
         word in _SECTIONS_DONE or word in _SECTIONS or word in _IN_A_SECTION for word in words
-    )
-    return sides.pop() if is_known and len(sides) == 1 else 0
+    ):
+        return None
+    return sides.pop() if len(sides) == 1 else 0
 
 
 def choose_sides(amounts: Sequence[Decimal], said: Sequence[int], moved: Decimal) -> Sequence[int]:
     """Le seul choix de sens qui donne exactement ce mouvement.
 
-    Un mot se trompe parfois : si tous ensemble ne tombent pas juste, un seul peut être retourné.
+    Un mot se trompe parfois : si tous ensemble ne tombent pas juste, un seul peut être de trop.
+    Mais une opération qui manque ferait le même écart : la personne dira le sens de celui-là.
 
     Args:
         amounts: Les montants, tous positifs.
@@ -154,7 +184,8 @@ def choose_sides(amounts: Sequence[Decimal], said: Sequence[int], moved: Decimal
         moved: De combien ces montants ont changé le solde.
 
     Returns:
-        1 ou -1 pour chacun. Vide si aucun choix ne convient, ou si plusieurs conviennent.
+        1 ou -1 pour chacun, 0 pour celui dont le mot se trompe peut-être. Vide si aucun choix ne
+        convient, ou si plusieurs conviennent.
     """
     unknown = [at for at, side in enumerate(said) if not side]
     left = moved - sum((a * side for a, side in zip(amounts, said, strict=True)), Decimal(0))
@@ -164,28 +195,20 @@ def choose_sides(amounts: Sequence[Decimal], said: Sequence[int], moved: Decimal
         return [side or (1 if left > 0 else -1) for side in said]
     if len(unknown) > _MOST_UNKNOWN:
         return ()
-    smallest = min((_ONE.scaleb(_exponent(amount)) for amount in amounts), default=_ONE)
-    spread, tries = sum(amounts, Decimal(0)) / smallest, 2 ** len(unknown)
-    sums = _signed_sums([amounts[at] for at in unknown])
-    flips: list[int | None] = [None]
-    if left not in sums:
-        flips = [at for at, side in enumerate(said) if side]
-    if unknown and tries * len(flips) * _LUCK > spread:
-        return ()
-    found = []
-    for flip in flips:
-        rest = left if flip is None else left + 2 * said[flip] * amounts[flip]
-        found += [(flip, choice) for choice in sums.get(rest, ())]
-        if len(found) > 1:
-            return ()
-    if not found:
-        return ()
-    flip, choice = found[0]
     sides = list(said)
-    if flip is not None:
-        sides[flip] = -sides[flip]
+    if not unknown:
+        wrong = [at for at, side in enumerate(said) if left == -2 * side * amounts[at]]
+        if left and len(wrong) != 1:
+            return ()
+        for at in wrong if left else ():
+            sides[at] = 0
+        return sides
+    smallest = min((_ONE.scaleb(_exponent(amount)) for amount in amounts), default=_ONE)
+    choices = _signed_sums([amounts[at] for at in unknown]).get(left, ())
+    if len(choices) != 1 or 2 ** len(unknown) * _LUCK > sum(amounts, Decimal(0)) / smallest:
+        return ()
     for rank, at in enumerate(unknown):
-        sides[at] = 1 if choice >> rank & 1 else -1
+        sides[at] = 1 if choices[0] >> rank & 1 else -1
     return sides
 
 

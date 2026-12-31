@@ -256,7 +256,7 @@ _PAID: Mapping[Category, str] = {
 _BOTH_WAYS: Mapping[Category, str] = {
     Category.TAXES: """
         impot, impots, hotel des impots, taxe fonciere, taxe d habitation, taxe habitation,
-        contribution audiovisuelle, amende, amendes, antai, tresor public, timbre fiscal,
+        contribution audiovisuelle, amende, amendes, antai, timbre fiscal,
         timbres fiscaux, forfait post stationnement,
         finanzamt, steuer, steuern, kfz steuer, grundsteuer, hauptzollamt, rundfunkbeitrag,
         rundfunk ard, beitragsservice, impuesto, impuestos, f24, imposta di bollo, imposta bollo,
@@ -374,7 +374,7 @@ _PLACES: Mapping[Category, str] = {
         pub, cafe, cafeteria, taverne, coffee, tavern, restau, resto u, burger, bagel, bagels, wok,
         ramen, udon, noodles, bento, sushis, tapas, gelato, tandoori, sandwicherie, saladerie,
         croissanterie, food truck, foodtruck, bubble tea, artisan glacier, cantine, izly, karaoke,
-        billard, patinoire, piscine, billetterie, spectacles,
+        billard, patinoire, piscine, spectacles,
         gasthaus, gaststatte, gaststaette, biergarten, imbiss, eiscafe, eisdiele,
         restaurante, restaurantes, cerveceria, heladeria, ristorante, trattoria, osteria, gelateria,
         taverna, eetcafe, frituur, friterie, restoran, kohvik, pubi,

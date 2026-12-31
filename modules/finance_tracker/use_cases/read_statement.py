@@ -61,6 +61,7 @@ from modules.finance_tracker.use_cases.read_lines import (
     Lines,
     asks_sign,
     read_lines,
+    with_doubt,
     with_sign,
 )
 from modules.finance_tracker.use_cases.read_surroundings import (
@@ -197,23 +198,36 @@ def _proven_roles(
     """Rôles que les soldes prouvent, ou que presque tous les libellés disent, `None` sinon."""
     if ColumnRole.DAY not in layout.roles:
         return None
+    guessed, others = layout.roles, [*ways_to_read_sums(main.rows, layout.roles)]
     ways = [
         (roles, _read_all(tables, main, replace(layout, roles=roles), today))
-        for roles in ways_to_read_sums(main.rows, layout.roles)
+        for roles in dict.fromkeys((guessed, *others) if is_understood(guessed) else others)
     ]
-    right = [roles for roles, read in ways if _is_right(read, today)]
+    checks = [_checks(read, today) for _, read in ways]
+    right = [
+        roles
+        for (roles, _), found in zip(ways, checks, strict=True)
+        if found == {BalanceCheck.RIGHT}
+    ]
     if len(right) == 1:
         return right[0]
-    said = [roles for roles, read in ways if not right and _agrees_with_words(read)]
+    said = [
+        roles
+        for (roles, read), found in zip(ways, checks, strict=True)
+        if not right
+        and roles in others
+        and BalanceCheck.WRONG not in found
+        and _agrees_with_words(read)
+    ]
     return said[0] if len(said) == 1 else None
 
 
-def _is_right(read: Iterable[tuple[Surroundings, Lines]], today: date) -> bool:
-    parts = [
-        _part_or_debt(key, group, today, are_fees_sure=False)
+def _checks(read: Iterable[tuple[Surroundings, Lines]], today: date) -> set[BalanceCheck]:
+    """Ce que disent les soldes de tous les comptes."""
+    return {
+        _part_or_debt(key, group, today, are_fees_sure=False).check
         for key, group in _gather(read).items()
-    ]
-    return bool(parts) and all(part.check is BalanceCheck.RIGHT for part in parts)
+    }
 
 
 def _agrees_with_words(read: Iterable[tuple[Surroundings, Lines]]) -> bool:
@@ -382,6 +396,8 @@ def _part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> Stateme
 def _with_said_sides(lines: Sequence[Line], part: StatementPart) -> list[Line]:
     """Donne leur sens aux montants sans signe : les mots le disent, les soldes le prouvent.
 
+    Sans cette preuve, la personne vérifie ce que disent les mots.
+
     Args:
         lines: Les lignes d'un compte.
         part: Ce qui en a été lu sans connaître ces sens.
@@ -390,7 +406,8 @@ def _with_said_sides(lines: Sequence[Line], part: StatementPart) -> list[Line]:
     amounts = [abs(line.operation.amount or Decimal(0)) for line in unsaid]
     known = [line for line in lines if not asks_sign(line)]
     # Une dette vue par la banque : les soldes y prouvent l'inverse de ce que disent les mots.
-    are_words_right = sum(map(_vote_of, known)) >= 0
+    votes = [_vote_of(line) for line in known]
+    are_words_right = sum(votes) >= 0
     said = [
         side_said_in(line.operation.label) if are_words_right and not line.contradicts_itself else 0
         for line in unsaid
@@ -399,8 +416,20 @@ def _with_said_sides(lines: Sequence[Line], part: StatementPart) -> list[Line]:
     if part.opening is not None and part.closing is not None and not part.uncounted:
         moved = part.closing - part.opening - _total(map(_amount, known))
         sides = choose_sides(amounts, said, moved)
-    found = iter(sides or said)
-    return [with_sign(line, next(found)) if asks_sign(line) else line for line in lines]
+    # Le solde écrit à côté de chaque opération ne dit rien de la plus ancienne. Si les mots ont
+    # raison partout ailleurs, ils ont raison pour elle.
+    is_proven = part.check is BalanceCheck.RIGHT and -1 not in votes
+    are_trusted = is_proven and votes.count(1) >= _LEAST_VOTES
+    found = iter(zip(said, sides or [0] * len(said), strict=True))
+    signed = []
+    for line in lines:
+        if asks_sign(line):
+            word, side = next(found)
+            line = with_sign(line, side or word)
+            if not (side or are_trusted or asks_sign(line)):
+                line = with_doubt(line, LineDoubt.ONLY_WORDS)
+        signed.append(line)
+    return signed
 
 
 def _are_both_ends(part: StatementPart, sums: Set[Decimal]) -> bool:

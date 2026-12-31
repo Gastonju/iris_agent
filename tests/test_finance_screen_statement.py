@@ -567,12 +567,48 @@ class TestLines:
             found(date(2027, 1, 2), "PLUS TARD", "-5.00", LineDoubt.LATER),
         ]
         screen = _review(statement(part(BAKERY, *lines)))
+        # Avant celui qui les laisserait de côté.
+        texts = button_texts(screen)
+        assert texts.index("Garder ces 2 lignes") < texts.index("Enregistrer 1 opération")
+        assert "2 d'entre elles n'attendent que ton oui." in shown_text(screen)
         _press(screen, "Garder ces 2 lignes")
         said = shown_text(screen)
         assert "3 lignes à vérifier" in said.splitlines() and "Garder ces" not in said
+        # Ce qui attend encore une réponse vient en premier.
+        assert said.index("PLUS TARD") < said.index("GARAGE") < said.index("HOTEL")
         assert _save_button(screen).text() == "Enregistrer 3 opérations"
         _tick(screen, "HOTEL")
         assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-80.50")}
+
+    def test_a_side_read_in_the_words_only_waits_for_a_yes(self) -> None:
+        """Le sens compris se voit, et la personne peut dire l'inverse."""
+        day = date(2026, 12, 6)
+        lines = [
+            found(day, "SALAIRE", "1850.00", LineDoubt.ONLY_WORDS),
+            found(day, "RETRAIT", "-60.00", LineDoubt.ONLY_WORDS),
+        ]
+        screen = _review(statement(part(BAKERY, *lines)))
+        said = shown_text(screen)
+        assert said.count(DOUBT_TEXTS["only_words"]) == 2 and "Tout cet argent" not in said
+        _press(screen, "Garder ces 2 lignes")
+        assert _saved(screen)[0].kept[2] == Decimal("-60.00")
+
+    def test_lines_left_out_the_last_time_come_back_together(self) -> None:
+        day, finance = date(2026, 12, 6), two_months()
+        lines = [found(day, name, "-80.50", LineDoubt.STATUS) for name in ("GARAGE", "HOTEL")]
+        finance.usual[0] = "main"
+        finance.known[0, "main"] = ("new", "refused", "refused")
+        screen = _review(statement(part(BAKERY, *lines)), finance)
+        _press(screen, "Reprendre ces 2 lignes")
+        assert "Reprendre ces" not in shown_text(screen)
+        assert len(_saved(screen)[0].kept) == 3
+
+    def test_a_statement_read_without_any_question_says_so(self) -> None:
+        right = part(BAKERY, check="right", opening=Decimal("10.00"), closing=Decimal("6.80"))
+        assert "Tout est lu, et le compte est bon." in shown_text(_review(statement(right)))
+        line = found(date(2026, 12, 6), "GARAGE", "-80.50", LineDoubt.STATUS)
+        doubtful = part(BAKERY, line, check="right")
+        assert "Vérifie ce qu'Iris a lu" in shown_text(_review(statement(doubtful)))
 
     def test_a_single_line_has_no_button_for_all(self) -> None:
         line = found(date(2026, 12, 6), "GARAGE", "-80.50", LineDoubt.STATUS)
