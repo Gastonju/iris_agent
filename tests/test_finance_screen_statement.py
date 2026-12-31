@@ -556,6 +556,29 @@ class TestLines:
         assert button_texts(screen).count("L'argent sort") == len(lines)
         assert _save_button(screen).text() == "Enregistrer 3 opérations"
 
+    def test_one_click_keeps_every_line_that_only_waits_for_that(self) -> None:
+        """Un solde, un jour à venir ou une copie se regardent un par un."""
+        day = date(2026, 12, 6)
+        lines = [
+            found(day, "GARAGE", "-80.50", LineDoubt.STATUS),
+            found(day, "HOTEL", "-120.00", LineDoubt.TOO_WIDE),
+            found(day, "LIBRAIRIE", "12.00", LineDoubt.NO_SIGN),
+            found(day, "SOLDE", "1250.40", LineDoubt.BALANCE),
+            found(date(2027, 1, 2), "PLUS TARD", "-5.00", LineDoubt.LATER),
+        ]
+        screen = _review(statement(part(BAKERY, *lines)))
+        _press(screen, "Garder ces 2 lignes")
+        said = shown_text(screen)
+        assert "3 lignes à vérifier" in said.splitlines() and "Garder ces" not in said
+        assert _save_button(screen).text() == "Enregistrer 3 opérations"
+        _tick(screen, "HOTEL")
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-80.50")}
+
+    def test_a_single_line_has_no_button_for_all(self) -> None:
+        line = found(date(2026, 12, 6), "GARAGE", "-80.50", LineDoubt.STATUS)
+        said = shown_text(_review(statement(part(BAKERY, line))))
+        assert "1 ligne à vérifier" in said and "Garder ces" not in said
+
     @pytest.mark.parametrize(
         ("doubts", "advice"),
         [

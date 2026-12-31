@@ -665,6 +665,7 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "Tout cet argent sort": "All this money goes out",
     "Tout cet argent entre": "All this money comes in",
+    "Garder ces {n} lignes": "Keep these {n} lines",
     "L'argent sort": "Money goes out",
     "L'argent entre": "Money comes in",
     "Iris n'arrive pas à lire ce fichier : il est abîmé, ou c'est la photo d'un relevé en papier. "

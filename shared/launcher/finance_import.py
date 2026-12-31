@@ -551,7 +551,9 @@ class StatementReview(QWidget):
                     "Compare avec ton relevé, et active celles qui sont justes.",
                 )
             )
-        return self._head(draft, ranks, title, " ".join(advice), self._theme.amber_dark)
+        return self._head(
+            draft, ranks, title, " ".join(advice), self._theme.amber_dark, len(draft.ready)
+        )
 
     def _unreadable_head(self, draft: PartDraft) -> QWidget:
         ranks = draft.unreadable
@@ -574,9 +576,24 @@ class StatementReview(QWidget):
         return self._head(draft, ranks, title)
 
     def _head(
-        self, draft: PartDraft, ranks: Sequence[int], title: str, note: str = "", color: str = ""
+        self,
+        draft: PartDraft,
+        ranks: Sequence[int],
+        title: str,
+        note: str = "",
+        color: str = "",
+        ready: int = 0,
     ) -> QWidget:
-        """Titre d'une liste. Un seul clic y donne le même sens à toutes ses lignes sans signe."""
+        """Titre d'une liste. Un seul clic y répond pour toutes ses lignes qui se ressemblent.
+
+        Args:
+            draft: Ce que la personne décide pour ce compte.
+            ranks: Rang de ces lignes.
+            title: Ce qu'elles sont.
+            note: Ce qu'il faut en faire.
+            color: Couleur du titre, celle du texte sans elle.
+            ready: Combien d'entre elles peuvent être gardées toutes ensemble.
+        """
         theme, name = self._theme, draft.part.name or draft.part.currency
         if name and len(self._drafts) > 1:
             title = f"{name} · {title}"
@@ -585,19 +602,30 @@ class StatementReview(QWidget):
         column.addWidget(make_paragraph(title, color or theme.slate_900, size=14, bold=True))
         if note:
             column.addWidget(make_paragraph(note, theme.slate_600, size=12))
+        answers: list[QPushButton] = []
         if sum(map(draft.has_no_side, ranks)) > 1:
-            answers = _chips(
+            answers += _chips(
                 theme,
                 {tr("Tout cet argent sort"): False, tr("Tout cet argent entre"): True},
                 draft.shared_side(ranks),
                 partial(self._choose_every_side, draft, ranks),
             )
+        if ready > 1:
+            keep = quiet_button(theme, tr("Garder ces {n} lignes").format(n=number(ready, 0)))
+            keep.clicked.connect(lambda: self._keep_ready(draft))
+            answers.append(keep)
+        if answers:
             column.addWidget(line_up(*answers))
         return head
 
     def _choose_every_side(self, draft: PartDraft, ranks: Sequence[int], comes_in: bool) -> None:
         """Donne le même sens à toutes les lignes qui n'en ont pas, comme sur un relevé de carte."""
         draft.choose_every_side(ranks, comes_in=comes_in)
+        self.show_again()
+
+    def _keep_ready(self, draft: PartDraft) -> None:
+        """Garde d'un seul coup toutes les lignes qui n'attendent que cela."""
+        draft.keep_ready()
         self.show_again()
 
 

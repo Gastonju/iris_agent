@@ -34,6 +34,9 @@ NO_NAME = "Donne un nom à ce compte."
 NEW_ACCOUNT, LEFT_OUT = "", "-"
 # Au-delà, la fenêtre se fige, et ce sont sans doute les comptes des autres.
 MOST_ACCOUNTS = 12
+# Une même cause touche souvent tout le relevé : la personne répond une fois pour toutes ces lignes.
+# Un solde, une copie ou un jour à venir se regardent un par un.
+_KEPT_TOGETHER = frozenset({"fees", "status", "too_wide", "two_readings", NO_SIGN})
 
 
 class StatementDraft:
@@ -358,6 +361,22 @@ class PartDraft:
     def keep(self, index: int, is_kept: bool) -> None:
         """Active ou désactive une ligne."""
         self._choices[index] = is_kept
+
+    @property
+    def ready(self) -> list[int]:
+        """Rang des lignes sans réponse que la personne peut garder toutes ensemble."""
+        return [
+            index
+            for index in self.waiting
+            if self.can_keep(index)
+            and self.known[index] == NEW
+            and _KEPT_TOGETHER.issuperset(self.part.operations[index].doubts)
+        ]
+
+    def keep_ready(self) -> None:
+        """Garde toutes ces lignes d'un seul coup. Chacune peut encore être désactivée."""
+        for index in self.ready:
+            self.keep(index, True)
 
     @property
     def waiting(self) -> list[int]:
