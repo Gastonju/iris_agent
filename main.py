@@ -450,7 +450,7 @@ def build_actions(
     hands_free = HandsFree(actions, wake, consents, phone=phone, parent=actions)
     if phone is not None:
         phone.setParent(actions)
-    actions.hands_free = hands_free
+    actions.attach_hands_free(hands_free)
     return actions, hands_free
 
 
