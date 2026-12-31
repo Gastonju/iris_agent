@@ -1,6 +1,6 @@
 """Son que joue l'ordinateur : une vidéo de cours, dans n'importe quel navigateur.
 
-Windows : `windows_computer_sound.py`. Linux et macOS : pas encore implémenté.
+Windows : `shared/voice/windows_sound.py`. Linux et macOS : pas encore implémenté.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ class ComputerSound:
         self._stopped.set()
 
     def _run(self, queue: SoundQueue) -> None:
-        from modules.tutor.windows_computer_sound import listen
+        from shared.voice.windows_sound import listen
 
         try:
             listen(queue.add, self._stopped)
