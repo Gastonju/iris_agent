@@ -98,8 +98,6 @@ def sound(monkeypatch: pytest.MonkeyPatch) -> FakeSound:
 
 
 def _plug(monkeypatch: pytest.MonkeyPatch, outputs: list[str], inputs: list[str]) -> None:
-    from PySide6 import QtMultimedia
-
     devices = SimpleNamespace(
         audioOutputs=lambda: [_device(name) for name in outputs],
         audioInputs=lambda: [_device(name) for name in inputs],
@@ -107,7 +105,9 @@ def _plug(monkeypatch: pytest.MonkeyPatch, outputs: list[str], inputs: list[str]
         defaultAudioOutput=lambda: _device(outputs[0]),
         defaultAudioInput=lambda: _device(inputs[0]),
     )
-    monkeypatch.setattr(QtMultimedia, "QMediaDevices", devices)
+    # Le vrai ne se charge pas sur le Linux de GitHub : une bibliothèque vidéo y manque.
+    fake = SimpleNamespace(QMediaDevices=devices)
+    monkeypatch.setitem(sys.modules, "PySide6.QtMultimedia", fake)
 
 
 def _show(monkeypatch: pytest.MonkeyPatch, *seen: bool | None) -> None:
