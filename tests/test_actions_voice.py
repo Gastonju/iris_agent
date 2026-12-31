@@ -150,8 +150,8 @@ def test_what_is_said_becomes_a_request(make: Make) -> None:
     assert scene.microphone.opened == 0
     controls.listen()
     assert controls.state is VoiceState.LISTENING and scene.microphone.is_open
-    # Une demi-minute au plus.
-    assert 0 < scene.voice._limit.remainingTime() <= 30_000
+    # Une demi-minute. Le temps restant ne le dit pas : Qt l'arrondit, jusqu'à 5 % de plus.
+    assert scene.voice._limit.isActive() and scene.voice._limit.interval() == 30_000
     controls.listen()
     assert scene.microphone.opened == 1
     controls.finish()
