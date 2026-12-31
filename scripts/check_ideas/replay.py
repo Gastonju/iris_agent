@@ -31,13 +31,15 @@ from modules.portfolio.entities.idea import (
 )
 from modules.portfolio.entities.statement import StatementHistory
 from modules.portfolio.use_cases.calculate_metrics import yearly_growth
-from modules.portfolio.use_cases.find_ideas import find_ideas, has_fallen, read_decline
+from modules.portfolio.use_cases.find_ideas import closes, find_ideas, has_fallen, read_decline
+from modules.portfolio.use_cases.find_obstacles import find_obstacles
 from modules.portfolio.use_cases.find_splits import SplitEvidence, explain_jumps
 from modules.portfolio.use_cases.follow_prices import measure_gain
 from modules.portfolio.use_cases.identify_business import identify_business
 from modules.portfolio.use_cases.prepare_statements import prepare_history
 from scripts.check_ideas.declarations import Declared
 from scripts.check_ideas.hypotheses import Signal
+from scripts.check_ideas.new_search import TREND_WINDOW
 from scripts.check_ideas.signals import HIGH_WINDOW, measure_declared, measure_signals
 from scripts.market_data.american_quarters import read_quarters
 from scripts.market_data.american_splits import read_split_evidence
@@ -93,6 +95,10 @@ class Moment:
         next_growth: La même au trimestre suivant, `None` si elle n'a pas été publiée.
         signals: Signaux connus ce jour-là. `None` pour une banque, un assureur ou une foncière, qui
             ne se comparent pas aux autres.
+        sic: Code de son métier à la SEC.
+        half_year: Évolution de l'action sur les six derniers mois, `None` si elle n'est pas sûre.
+        is_sound: Aucun obstacle du tri, que l'action ait chuté ou non et quelles que soient ses
+            ventes.
     """
 
     cik: int
@@ -109,6 +115,9 @@ class Moment:
     growth: float | None = None
     next_growth: float | None = None
     signals: Mapping[Signal, float] | None = None
+    sic: str = ""
+    half_year: float | None = None
+    is_sound: bool = False
 
 
 def read_filers(files: Iterable[Path]) -> dict[int, Filer]:
@@ -225,7 +234,29 @@ def replay(
         search = find_ideas([known], day)
         steps = search.steps.get(Market.AMERICAN, SearchSteps())
         if steps.examined and (moment := past.follow(day, search, has_fallen(decline))):
-            yield replace(moment, signals=past.signals(known, day))
+            yield replace(
+                moment,
+                signals=past.signals(known, day),
+                sic=filer.sic,
+                half_year=_half_year(known.listings[0], day),
+                is_sound=_is_sound(known),
+            )
+
+
+def _half_year(listing: Listing, day: date) -> float | None:
+    gain = measure_gain(closes(listing), listing.jumps, day - TREND_WINDOW, day)
+    return None if gain is None or gain.is_worst_case else gain.value
+
+
+def _is_sound(candidate: Candidate) -> bool:
+    quarters = candidate.history.quarters
+    return not find_obstacles(quarters, _business(candidate), candidate.announcements)
+
+
+def _business(candidate: Candidate) -> BusinessType:
+    """Métier de la société, reconnu sur ses comptes les plus longs, comme dans le tri."""
+    history = candidate.history
+    return identify_business((*history.trailing_years, *history.quarters)[0], candidate.sic)
 
 
 class _Past:
@@ -306,13 +337,11 @@ class _Past:
 
     def signals(self, candidate: Candidate, day: date) -> dict[Signal, float] | None:
         """Signaux de la société, `None` si son métier ne se compare pas aux autres."""
-        history = candidate.history
-        widest = (*history.trailing_years, *history.quarters)[0]
-        if identify_business(widest, candidate.sic) in _NOT_COMPARED:
+        if _business(candidate) in _NOT_COMPARED:
             return None
         prices = self._prices_until(day, HIGH_WINDOW)
         jumps = explain_jumps(prices, self._evidence[self._report_before(day) or day])
-        found = measure_signals(history, prices, jumps, day)
+        found = measure_signals(candidate.history, prices, jumps, day)
         if self._declared is not None:
             found |= measure_declared(self._declared, prices, jumps, self._market, day)
         return found

@@ -9,9 +9,9 @@ ici, et rien n'est publié : le résultat sert à savoir si la recette vaut quel
 vendre. Ses règles ne sont jamais réglées sur ce résultat.
 
 Avec `--signals`, toutes les sociétés lisibles sont rejouées, et pas seulement celles en chute : les
-signaux et les recettes de `hypotheses.py` sont alors comparés à des sociétés prises au hasard. Il
-faut en plus la liste des dépôts, `submissions.zip`, et les déclarations des dirigeants, un fichier
-par trimestre dans `form345/`.
+signaux et les recettes de `hypotheses.py`, puis le tri de `new_search.py`, sont alors comparés à
+des sociétés prises au hasard. Il faut en plus la liste des dépôts, `submissions.zip`, et les
+déclarations des dirigeants, un fichier par trimestre dans `form345/`.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import json
 import logging
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from datetime import date, timedelta
@@ -29,6 +29,8 @@ from pathlib import Path
 
 from scripts.check_ideas.declarations import Declared, read_announcements, read_purchases
 from scripts.check_ideas.hypotheses import HYPOTHESES, RECIPES
+from scripts.check_ideas.new_search import CHOICES
+from scripts.check_ideas.new_trial import try_new_search, without_best_year
 from scripts.check_ideas.past_prices import read_past_prices
 from scripts.check_ideas.replay import Moment, read_filers
 from scripts.check_ideas.trial import Trial, try_all
@@ -90,7 +92,20 @@ def main() -> None:
     if ideas := judge(moments, world, groups["idées"]):
         logger.info("\nPar année : %s", json.dumps(ideas.by_year))
     if options.signals:
-        _show_trials(try_all(moments, america), moments)
+        titles = {hypothesis.signal.value: hypothesis.title for hypothesis in HYPOTHESES}
+        titles |= {recipe.value: title.split(" :")[0] for recipe, title in RECIPES.items()}
+        _show_trials(try_all(moments, america), titles, moments)
+        logger.info("\nNouveau tri")
+        new = try_new_search(moments, america)
+        _show_trials(
+            new, {choice.value: title.split(" :")[0] for choice, title in CHOICES.items()}, moments
+        )
+        for trial in new:
+            rest = without_best_year(trial.judged) if trial.judged else None
+            logger.info("%s %s", trial.name, _summary(trial.whole))
+            logger.info(
+                "   sans la meilleure année : %s", "inconnu" if rest is None else _points(rest)
+            )
 
 
 def _with_declarations(tasks: Iterable[Task], folder: Path, workers: int) -> list[Task]:
@@ -116,10 +131,10 @@ def _month_ends(first: date, last: date) -> Iterator[date]:
         day = (day + timedelta(days=32)).replace(day=1) - timedelta(days=1)
 
 
-def _show_trials(trials: Iterable[Trial], moments: Iterable[Moment]) -> None:
+def _show_trials(
+    trials: Iterable[Trial], titles: Mapping[str, str], moments: Iterable[Moment]
+) -> None:
     """Journalise les tableaux de `docs/ideas-replay.md`, sans oublier ce qui a échoué."""
-    titles = {hypothesis.signal.value: hypothesis.title for hypothesis in HYPOTHESES}
-    titles |= {recipe.value: title.split(" :")[0] for recipe, title in RECIPES.items()}
     found = {trial.name: trial for trial in trials}
     logger.info("\nAvance en points, un an après, sur des sociétés prises au hasard le même mois")
     logger.info(
