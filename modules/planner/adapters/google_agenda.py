@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from modules.planner.use_cases.sync_agenda import IRIS_CALENDAR, OnlineCalendar
 from shared.accounts.errors import NotFoundError, UnavailableError
-from shared.accounts.web_api import WebApi, identifier, items
+from shared.accounts.web_api import WebApi, identifier, items, next_google_page
 from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Event, EventKey
 from shared.clean_text import clean_line
 
@@ -45,7 +45,9 @@ class GoogleAgenda:
 
     def calendars(self) -> list[OnlineCalendar]:
         """Tous les agendas du compte."""
-        pages = self._api.pages("users/me/calendarList", {}, _next("users/me/calendarList", {}))
+        pages = self._api.pages(
+            "users/me/calendarList", {}, next_google_page("users/me/calendarList", {})
+        )
         return [
             _calendar(item) for page in pages for item in items(page, "items") if item.get("id")
         ]
@@ -63,7 +65,7 @@ class GoogleAgenda:
             "fields": _FIELDS,
         }
         found = []
-        for page in self._api.pages(path, params, _next(path, params)):
+        for page in self._api.pages(path, params, next_google_page(path, params)):
             for item in items(page, "items"):
                 if item.get("id") not in without and _is_wanted(item):
                     event = _event(calendar_id, item)
@@ -158,14 +160,6 @@ class GoogleAgenda:
 
 def _event_path(calendar_id: str, event_id: str) -> str:
     return f"calendars/{quote(calendar_id, safe='')}/events/{quote(event_id, safe='')}"
-
-
-def _next(path: str, params: Mapping[str, str | int]) -> Any:
-    def _page_after(page: Mapping[str, Any]) -> tuple[str, dict[str, str | int]] | None:
-        token = page.get("nextPageToken")
-        return (path, {**params, "pageToken": token}) if isinstance(token, str) else None
-
-    return _page_after
 
 
 def _calendar(item: Mapping[str, Any]) -> OnlineCalendar:

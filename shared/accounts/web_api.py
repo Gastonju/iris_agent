@@ -123,6 +123,21 @@ class WebApi:
         raise UnavailableError("liste sans fin")
 
 
+def next_google_page(path: str, params: Mapping[str, str | int]) -> Callable[[Any], Any]:
+    """Comment passer à la page suivante d'une liste, chez Google (voir `WebApi.pages`).
+
+    Args:
+        path: Suite de l'adresse.
+        params: Paramètres de la première page. Google demande les mêmes à chaque page.
+    """
+
+    def _page_after(page: Mapping[str, Any]) -> tuple[str, dict[str, str | int]] | None:
+        token = page.get("nextPageToken")
+        return (path, {**params, "pageToken": token}) if isinstance(token, str) else None
+
+    return _page_after
+
+
 def read_json(answer: httpx.Response) -> dict[str, Any]:
     """Contenu d'une réponse, qui doit être un objet JSON.
 
