@@ -18,26 +18,31 @@ from itertools import groupby
 
 from PySide6.QtCore import QObject, QTimer, QTimeZone, Signal
 
-from modules.planner.adapters.account_access import AccountAccess, Grant
 from modules.planner.adapters.google_agenda import GOOGLE_API_URL, GoogleAgenda
 from modules.planner.adapters.outlook_agenda import OUTLOOK_API_URL, OutlookAgenda
-from modules.planner.adapters.provider import GOOGLE, OUTLOOK, Identity, Provider, read_identities
-from modules.planner.adapters.sign_in import SignInRefusedError, sign_in
-from modules.planner.adapters.web_api import WebApi, network
+from modules.planner.adapters.provider import GOOGLE, OUTLOOK
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.sync_memory import SyncMemory
 from modules.planner.task_list import TaskList
 from modules.planner.use_cases.sync_agenda import (
     AlreadyConnectedError,
-    MissingAccessError,
-    NotFoundError,
     OnlineAgenda,
-    SignedOutError,
     SyncResult,
     add_event,
     sync,
 )
+from shared.accounts.account_access import AccountAccess, Grant
+from shared.accounts.errors import (
+    AccountError,
+    MissingAccessError,
+    NotFoundError,
+    SignedOutError,
+    SignInRefusedError,
+)
+from shared.accounts.provider import Identity, Provider, read_identities
+from shared.accounts.sign_in import sign_in
+from shared.accounts.web_api import WebApi, network
 from shared.agenda import (
     MAX_TITLE_CHARS,
     Account,
@@ -431,7 +436,7 @@ def create_agenda_sync(db: PlannerDb, calendar: PlannerCalendar, tasks: TaskList
 def _link(db: PlannerDb, provider: Provider, identity: Identity, number: int) -> Link:
     # La première place garde le nom d'avant : le compte déjà connecté est retrouvé.
     key = provider.key if number == 1 else f"{provider.key}-{number}"
-    access = AccountAccess(provider, identity, network, key)
+    access = AccountAccess(provider, identity, network, f"agenda_{key}")
     online: OnlineAgenda
     if provider is GOOGLE:
         online = GoogleAgenda(WebApi(GOOGLE_API_URL, network, access.token))
@@ -456,7 +461,7 @@ def _known_providers(identities: Mapping[str, Identity]) -> list[tuple[Provider,
 
 def _name(error: Exception) -> str:
     """Nom de l'erreur, et ses mots seulement quand ils viennent d'Iris."""
-    is_ours = type(error).__module__.startswith("modules.planner")
+    is_ours = isinstance(error, AccountError)
     return f"{type(error).__name__} ({error})" if is_ours else type(error).__name__
 
 

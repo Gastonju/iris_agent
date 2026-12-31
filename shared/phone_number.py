@@ -24,8 +24,10 @@ _FRENCH = re.compile(r"\+33[1-9][0-9]{8}")
 _NOT_A_DIGIT = re.compile(r"[^0-9]")
 # Un numéro court d'un service, ou un numéro complet.
 _DIALED = re.compile(r"\+?[0-9]{2,15}")
-# Dans un numéro, ils commandent le téléphone au lieu d'appeler : renvoyer ses appels, par exemple.
-_COMMANDS = re.compile(r"[*#＊＃]")
+# « * » et « # » commandent le téléphone au lieu d'appeler : renvoyer ses appels, par exemple. Après
+# « , » ou « ; », il compose la suite plus tard : un poste, un code. Sans ces signes, les chiffres
+# qu'ils séparent feraient le numéro de quelqu'un d'autre.
+_MORE_THAN_A_NUMBER = re.compile(r"[*#＊＃]|[,;，；].*[0-9]", re.DOTALL)
 # « (+33) 6 » commence par son « + », pas par la parenthèse.
 _BEFORE_NUMBER = re.compile(r"^[^0-9+]+")
 _WIDE_PLUS = "\uff0b"
@@ -49,7 +51,7 @@ def to_dial(text: str) -> str:
     Returns:
         Des chiffres, et leur « + » s'il y est. Vide si ce n'est pas un numéro, ou s'il y en a deux.
     """
-    number = "" if _COMMANDS.search(text) else tidy_phone(text, "")
+    number = tidy_phone(text, "")
     return number if _DIALED.fullmatch(number) else ""
 
 
@@ -75,12 +77,13 @@ def tidy_phone(text: str, country: str) -> str:
 
     Returns:
         « +33612345678 », ou les seuls chiffres si l'indicatif n'est pas connu. Vide si une lettre
-        s'y trouve : le numéro est mal recopié, et sans elle il serait celui de quelqu'un d'autre.
+        s'y trouve (il est mal recopié), une commande du téléphone ou un code à composer ensuite :
+        sans eux, il serait celui de quelqu'un d'autre.
     """
     # WhatsApp et les contacts d'un téléphone entourent un numéro de signes invisibles.
     seen = "".join(sign for sign in text if unicodedata.category(sign) != _INVISIBLE)
     written = with_plain_digits(seen)
-    if any(letter.isalpha() for letter in written):
+    if any(letter.isalpha() for letter in written) or _MORE_THAN_A_NUMBER.search(written):
         return ""
     written = _BEFORE_NUMBER.sub("", written)
     if written.startswith(("+", "00")) and not _ZERO_IS_DIALED.match(written):

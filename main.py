@@ -27,9 +27,14 @@ from PySide6.QtWidgets import QApplication
 from modules.article_reader.article_reader import ArticleReader
 from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
 from modules.autonomous_actions.adapters.desktop import QtDesktop
+from modules.autonomous_actions.adapters.phone_link import create_phone_link
 from modules.autonomous_actions.adapters.sealed_notebook import SealedNotebook
+from modules.autonomous_actions.adapters.vcard import read_vcards
 from modules.autonomous_actions.autonomous_actions import AutonomousActions
+from modules.autonomous_actions.contact_accounts import ContactAccounts, create_contact_accounts
+from modules.autonomous_actions.hands_free import HandsFree
 from modules.autonomous_actions.voice_request import VoiceRequest
+from modules.autonomous_actions.wake_word import WakeWord
 from modules.email_coach.email_coach import EmailCoach
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
@@ -57,6 +62,7 @@ from modules.tutor.course_draft import CourseDraft
 from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
+from shared.accounts.provider import GOOGLE_KEY
 from shared.app_autostart import (
     ensure_autostart_default_on_first_run,
     is_autostart_enabled,
@@ -84,6 +90,7 @@ from shared.launcher.module_catalog import (
 )
 from shared.launcher.onboarding_wizard import OnboardingWizard, first_step_to_show
 from shared.launcher.tray_icon import AppTrayIcon
+from shared.module_status import ModuleStatus
 from shared.page_corner.page_corner import PageCorner
 from shared.security.shared_key import store_shared_key
 from shared.text_selection.assistant import SelectionAssistant
@@ -414,22 +421,37 @@ def build_tutor(settings: SettingsStore, corner: PageCorner, ear: Ear) -> Tutor 
     )
 
 
-def build_actions(settings: SettingsStore, diary: PlannerDiary, ear: Ear) -> AutonomousActions:
-    """Prépare Autonomous Actions, et le relie à la voix, à l'agenda et aux tâches."""
-    voice = VoiceRequest(settings, ear=ear)
+def build_actions(
+    settings: SettingsStore,
+    diary: PlannerDiary,
+    ear: Ear,
+    notebook: SealedNotebook,
+    accounts: ContactAccounts,
+) -> tuple[AutonomousActions, HandsFree]:
+    """Prépare Autonomous Actions, et le relie à tout ce dont il se sert."""
+    voice, phone = VoiceRequest(settings, ear=ear), create_phone_link()
+    consents = ConsentManager(SqliteConsentRepository())
     actions = AutonomousActions(
-        ConsentManager(SqliteConsentRepository()),
-        SealedNotebook(app_data_dir() / _ACTIONS_FILE),
-        QtDesktop(),
+        consents,
+        notebook,
+        QtDesktop(None if phone is None else phone.call),
         diary,
         lambda language: AiInterpreter(language, lambda: actions.ai_consent_granted),
         settings=settings,
         voice=voice,
+        accounts=accounts,
     )
     voice.setParent(actions)
+    accounts.setParent(actions)
+    accounts.changed.connect(actions.changed)
     voice.heard.connect(actions.ask)
     actions.replied.connect(voice.say)
-    return actions
+    wake = WakeWord(ear, actions)
+    hands_free = HandsFree(actions, wake, consents, phone=phone, parent=actions)
+    if phone is not None:
+        phone.setParent(actions)
+    actions.attach_hands_free(hands_free)
+    return actions, hands_free
 
 
 def _bring_existing_instance_to_front() -> bool:
@@ -568,8 +590,21 @@ def _start_app(
     tasks = TaskList(planner_db)
     calendar = PlannerCalendar(planner_db, tasks)
     agenda_sync = create_agenda_sync(planner_db, calendar, tasks)
-    actions = build_actions(settings, PlannerDiary(agenda_sync, tasks), ear)
+    notebook = SealedNotebook(app_data_dir() / _ACTIONS_FILE)
+    contact_accounts = create_contact_accounts(
+        notebook,
+        read_vcards,
+        settings,
+        lambda: any(
+            one.is_connected and one.key.startswith(GOOGLE_KEY) for one in agenda_sync.accounts()
+        ),
+    )
+    diary = PlannerDiary(agenda_sync, tasks)
+    actions, hands_free = build_actions(settings, diary, ear, notebook, contact_accounts)
+    app.aboutToQuit.connect(contact_accounts.stop)
     app.aboutToQuit.connect(actions.stop)
+    app.aboutToQuit.connect(hands_free.stop)
+    hands_free.start()
 
     # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`
     # est le seul endroit qui construit une 2e présentation, HomeWindow n'a
@@ -683,6 +718,7 @@ def _start_app(
     window.show()
     window.showMaximized()
     agenda_sync.start()
+    contact_accounts.start(lambda: actions.status is ModuleStatus.RUNNING)
 
     def _restore_window() -> None:
         window.show()

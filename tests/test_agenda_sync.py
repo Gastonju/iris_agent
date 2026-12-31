@@ -12,21 +12,21 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from modules.planner import agenda_sync
-from modules.planner.adapters import provider as provider_file
-from modules.planner.adapters.account_access import Grant
 from modules.planner.adapters.provider import GOOGLE
-from modules.planner.adapters.sign_in import SignInRefusedError
 from modules.planner.agenda_sync import AgendaSync, Link, create_agenda_sync
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.sync_memory import SyncMemory
 from modules.planner.task_list import TaskList
-from modules.planner.use_cases.sync_agenda import (
-    AgendaError,
+from modules.planner.use_cases.sync_agenda import OnlineCalendar
+from shared.accounts import provider as provider_file
+from shared.accounts.account_access import Grant
+from shared.accounts.errors import (
+    AccountError,
     MissingAccessError,
     NotFoundError,
-    OnlineCalendar,
     SignedOutError,
+    SignInRefusedError,
     UnavailableError,
 )
 from shared.actions import MAX_DAYS_AHEAD
@@ -203,7 +203,7 @@ def test_an_answer_that_comes_after_disconnecting_is_dropped(scene: Scene) -> No
     ],
 )
 def test_a_breakdown_keeps_the_last_events(
-    scene: Scene, problem: AgendaError, status: AccountStatus
+    scene: Scene, problem: AccountError, status: AccountStatus
 ) -> None:
     _connect(scene)
     scene.online.problem = problem
@@ -576,7 +576,7 @@ def test_the_next_reading_shows_an_added_event_once(scene: Scene) -> None:
 
 @pytest.mark.parametrize("problem", [UnavailableError("panne"), SignedOutError("refus")])
 def test_a_breakdown_keeps_an_added_event_in_iris(
-    scene: Scene, caplog: pytest.LogCaptureFixture, problem: AgendaError
+    scene: Scene, caplog: pytest.LogCaptureFixture, problem: AccountError
 ) -> None:
     _connect(scene)
     scene.online.problem = problem
@@ -644,7 +644,13 @@ def test_only_registered_services_are_offered(
 ) -> None:
     file = tmp_path / "identity.json"
     monkeypatch.setattr(provider_file, "_IDENTITY_FILE", file)
-    monkeypatch.setattr(agenda_sync, "AccountAccess", lambda *_: FakeAccess())
+    asked: list[str] = []
+
+    def _access(*given: object) -> FakeAccess:
+        asked.append(str(given[-1]))
+        return FakeAccess()
+
+    monkeypatch.setattr(agenda_sync, "AccountAccess", _access)
     db = PlannerDb(tmp_path / "autre.db")
     nowhere = create_agenda_sync(db, scene.calendar, scene.tasks)
     nowhere.start()
@@ -652,3 +658,5 @@ def test_only_registered_services_are_offered(
     file.write_text('{"google": {"client_id": "a"}, "outlook": {"client_id": "b"}}')
     accounts = create_agenda_sync(db, scene.calendar, scene.tasks).accounts()
     assert [account.name for account in accounts] == ["Google Agenda", "Outlook"]
+    # Les noms du trousseau : en changer déconnecterait ceux qui sont déjà connectés.
+    assert asked[:2] == ["agenda_google", "agenda_google-2"] and "agenda_outlook" in asked

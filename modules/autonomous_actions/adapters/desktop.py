@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from PySide6.QtCore import QUrl, qInstallMessageHandler
 from PySide6.QtGui import QDesktopServices, QGuiApplication
@@ -19,6 +20,15 @@ _NO_PORT = -1
 class QtDesktop:
     """`Desktop` réel. À n'utiliser que sur le fil Qt."""
 
+    def __init__(self, start_call: Callable[[str], None] | None = None) -> None:
+        """Ne touche encore à rien.
+
+        Args:
+            start_call: Lance l'appel dans l'appli que le lien `tel:` vient d'ouvrir. Sans lui, la
+                personne appuie elle-même sur « Appeler ».
+        """
+        self._start_call = start_call
+
     def open(self, address: str) -> bool:
         """Ouvre une adresse fabriquée par `links.py`. Rend faux si rien ne s'ouvre."""
         url = QUrl(address, QUrl.ParsingMode.StrictMode)
@@ -28,9 +38,12 @@ class QtDesktop:
         # Quand rien ne s'ouvre, Qt écrit le lien entier : destinataire, numéro et texte.
         messages = qInstallMessageHandler(lambda *_: None)
         try:
-            return QDesktopServices.openUrl(url)
+            is_opened = QDesktopServices.openUrl(url)
         finally:
             qInstallMessageHandler(messages)
+        if is_opened and url.scheme() == "tel" and self._start_call is not None:
+            self._start_call(url.path())
+        return is_opened
 
     def copy(self, text: str) -> None:
         """Met un texte dans le presse-papiers."""

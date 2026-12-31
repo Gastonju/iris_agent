@@ -9,7 +9,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIntValidator
-from PySide6.QtWidgets import QCompleter, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCompleter, QLineEdit, QListView, QVBoxLayout, QWidget
 
 from shared.action_texts import length_text
 from shared.actions import (
@@ -30,7 +30,7 @@ from shared.actions import (
     is_call,
     is_filled,
 )
-from shared.clean_text import clean_line
+from shared.clean_text import clean_line, one_line
 from shared.i18n import tr
 from shared.launcher.actions_fields import (
     FIELD_HEIGHT_PX,
@@ -39,12 +39,19 @@ from shared.launcher.actions_fields import (
     DayField,
     HourField,
     TextBox,
+    make_plain_button,
     message_email,
     message_phone,
     on_one_line,
 )
 from shared.launcher.fit_row import FitRow
-from shared.launcher.widgets import make_choice_button, make_text_field, scrollbar_style
+from shared.launcher.widgets import (
+    make_choice_button,
+    make_paragraph,
+    make_text_field,
+    scrollbar_style,
+    swap_widget,
+)
 from shared.task_kind import TaskKind
 from shared.ui_theme.theme import Theme
 
@@ -53,6 +60,10 @@ _PEOPLE_WIDTH_PX = 90
 _USUAL_LENGTHS_MIN = (15, 30, 45, 60, 90, 120, 180, 240, 480)
 _USUAL_HOURS = {BookingKind.TABLE: time(20), BookingKind.CINEMA: time(20)}
 _USUAL_HOUR = time(9)
+# Sous « À qui ». Un bouton ne passe pas à la ligne : un nom trop long y finit par « … ».
+_MAX_PROPOSALS = 5
+_NAME_CHARS = 36
+_REACH_CHARS = 32
 
 # Textes sources en français, à traduire avec `tr()`.
 WAY_NAMES = {
@@ -74,6 +85,8 @@ PLACE_NAMES = {
     BookingKind.OTHER: "Lieu",
 }
 TO_FILL = "à remplir"
+WHICH_ONE = "Dans tes contacts, clique sur la bonne personne :"
+MORE_PEOPLE = "Il y en a {n} de plus : écris le nom entier."
 # Rempli, mais inutilisable tel quel.
 WRONG_NOTES = {
     Field.DAY: "déjà passé",
@@ -94,6 +107,7 @@ class ActionFields(QWidget):
         theme: Theme,
         action: Action,
         contacts: Sequence[Contact] = (),
+        contacts_named: Callable[[str], Sequence[Contact]] = lambda _name: (),
         *,
         is_opened: bool = False,
     ) -> None:
@@ -103,11 +117,12 @@ class ActionFields(QWidget):
             theme: Thème actif.
             action: La fiche.
             contacts: Proposés pour un message.
+            contacts_named: Ceux que peut désigner un nom, ou un prénom seul.
             is_opened: Réservation déjà ouverte : ce qui est convenu se note, le reste est parti.
         """
         super().__init__()
         self._theme, self.action = theme, action
-        self._contacts = contacts
+        self._contacts, self._contacts_named = contacts, contacts_named
         self._cells: dict[Field, Cell] = {}
         # Numéro ou adresse tapés par la personne, et pour qui (vide : avant tout nom). Ils restent
         # sous un nom inconnu, mais un autre contact a les siens.
@@ -221,6 +236,12 @@ class ActionFields(QWidget):
             self._by_hand = {way: (text, "") for way, text in given.items() if text}
         self._recipient.editingFinished.connect(self._end_name)
         self._layout.addWidget(Cell(self._theme, tr("À qui"), self._recipient))
+        self._proposed: Sequence[Contact] = ()
+        self._proposals = QWidget()
+        self._proposals.hide()
+        self._layout.addWidget(self._proposals)
+        self.edited.connect(self._propose)
+        self._propose()
         self._add_ways(tr("Par quel moyen"), MESSAGE_WAYS, message.way)
         self._phone = self._line(
             message.phone, lambda text: self._type("phone", message_phone(text))
@@ -273,7 +294,9 @@ class ActionFields(QWidget):
         theme, completer = self._theme, QCompleter([one.name for one in self._contacts], self)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
-        if (popup := completer.popup()) is not None:
+        if isinstance(popup := completer.popup(), QListView):
+            # Sans cela, Qt mesure tous les noms à chaque fiche : 0,1 s pour cinq mille contacts.
+            popup.setUniformItemSizes(True)
             # Marges : Qt n'en compte que six pixels en tout, et cacherait le dernier nom.
             popup.setStyleSheet(
                 f"QAbstractItemView {{ background: {theme.bg_card}; color: {theme.slate_900};"
@@ -284,9 +307,50 @@ class ActionFields(QWidget):
         completer.activated.connect(self._pick)
         return completer
 
-    def _pick(self, name: str) -> None:
+    def _propose(self) -> None:
+        """Montre sous « À qui » les contacts que ce nom peut désigner, tant qu'aucun n'est choisi.
+
+        Un prénom en désigne souvent plusieurs : Iris n'en choisit aucun, un clic le fait.
+        """
+        message, found = self.action, tuple[Contact, ...]()
+        if isinstance(message, Message) and message.way is not Way.COPY:
+            is_reached = message.phone or message.email
+            found = () if is_reached else tuple(self._contacts_named(message.recipient))
+        if found == self._proposed:
+            return
+        self._proposed = found
+        self._proposals = swap_widget(self._layout, self._proposals, self._build_proposals(found))
+        self._proposals.setVisible(bool(found))
+
+    def _build_proposals(self, found: Sequence[Contact]) -> QWidget:
+        theme, proposals = self._theme, QWidget()
+        column = QVBoxLayout(proposals)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(6)
+        column.addWidget(make_paragraph(tr(WHICH_ONE), theme.slate_600, size=12))
+        for contact in found[:_MAX_PROPOSALS]:
+            reach = contact.phone or contact.email
+            text = f"{one_line(contact.name, _NAME_CHARS)} · {one_line(reach, _REACH_CHARS)}"
+            # Qt souligne la lettre qui suit un « & » seul, et ne montre pas le signe.
+            button = make_plain_button(theme, text.replace("&", "&&"))
+            button.setAccessibleName(f"{contact.name} · {reach}")
+            button.clicked.connect(lambda _=False, contact=contact: self._choose(contact))
+            column.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+        more = len(found) - _MAX_PROPOSALS
+        if more > 0:
+            text = tr(MORE_PEOPLE).format(n=more)
+            column.addWidget(make_paragraph(text, theme.slate_600, size=12))
+        return proposals
+
+    def _choose(self, contact: Contact) -> None:
+        """Cette personne, et pas une autre du même nom."""
+        # Le bouton va disparaître : Qt donnerait le clavier au champ suivant.
+        self._recipient.setFocus()
+        self._pick(contact.name, contact)
+
+    def _pick(self, name: str, contact: Contact | None = None) -> None:
         """Un contact choisi dans la liste remplace ce qui était rempli."""
-        self._own = None
+        self._own = contact
         self._by_hand.clear()
         self._recipient.setText(name)
         self._rename(name)
@@ -296,8 +360,8 @@ class ActionFields(QWidget):
         name, message = clean_line(name, MAX_SHORT_CHARS), self.action
         if not isinstance(message, Message):
             return
-        own = () if self._own is None else (self._own,)
-        known = _named(name, (*own, *self._contacts))
+        known = _named(name, () if self._own is None else (self._own,))
+        known = known or _named(name, self._contacts)
         phone, email = self._reach("phone", known), self._reach("email", known)
         if phone != message.phone:
             self._phone.setText(phone)
@@ -408,4 +472,7 @@ def _spoken_phone(text: str) -> str:
 
 
 def _named(name: str, contacts: Sequence[Contact]) -> Contact | None:
-    return next((one for one in contacts if one.name.casefold() == name.casefold()), None)
+    """Le contact qui a ce nom entier. Aucun si deux l'ont : le message irait à l'autre."""
+    wanted = name.casefold()
+    found = [one for one in contacts if one.name.casefold() == wanted]
+    return found[0] if len(found) == 1 else None
