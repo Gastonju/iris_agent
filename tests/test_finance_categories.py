@@ -72,6 +72,12 @@ def _category(label: str, amount: str, **changes: object) -> Category:
         ),
         ("H & M 054 LYON", "CARTE H&M 123 LYON", "h&m lyon"),
         ("Carte Café de la Gare", "CARTE CAFE DE LA GARE", "cafe de la gare"),
+        # Le change d'un achat à l'étranger n'est pas une partie du nom.
+        (
+            "CARTE 12/12/26 CHEZ LULU CB*1234 350,00 CZK / 1 euro = 24,310000000",
+            "CARTE 19/12/26 CHEZ LULU CB*1234 1250000,00 VND / 1 euro 28731,609195402",
+            "chez lulu",
+        ),
         ("CARTE LIDL1234 GRENOBLE", "CARTE LIDL 9876 GRENOBLE", "lidl grenoble"),
         ("To Paul Martin", "Payment from Paul Martin", "paul martin"),
         # Jan est un prénom, puis un mois.

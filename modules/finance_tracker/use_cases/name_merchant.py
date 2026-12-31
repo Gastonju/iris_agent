@@ -96,6 +96,10 @@ class Phrases(Generic[_T]):
 
 # « H&M » est un mot ; « LIDL1234 » et « 5ASEC » en sont deux, un nom et un numéro.
 _WORD = re.compile(r"[^\W\d_]{4,}|[^\W\d_]{1,2}&[^\W\d_]{1,2}\b|\d+(?=[^\W\d_]{4})|[^\W_]+")
+# « 350,00 CZK / 1 euro = 24,31 » : le change d'un achat à l'étranger, écrit derrière le nom.
+_EXCHANGE = re.compile(
+    r"\b\d[\d.,]*\s?[a-z]{3}\s?/\s?1\s?(?:[a-z]{3}|euros?)\b\W{0,3}\d[\d.,]*", re.IGNORECASE
+)
 _SPACED_PAIR = re.compile(r"\b([^\W\d_]) & ([^\W\d_])\b")
 # « G20 » ou « O2 » : un nom, s'il vient en premier. Ailleurs, c'est un numéro.
 _SHORT_NAME = re.compile(r"[a-wyz]\d{1,2}[a-z]?")
@@ -277,9 +281,11 @@ def readable_name(label: str) -> str:
 
 
 def _tidy(label: str) -> str:
-    """Le libellé, avec ses accents et ses « H & M » toujours écrits de la même façon."""
+    """Le libellé sans son change, ses accents et ses « H & M » écrits toujours pareil."""
     if not label.isascii():
         label = unicodedata.normalize("NFKC", label)
+    if "/" in label:
+        label = _EXCHANGE.sub(" ", label)
     return _SPACED_PAIR.sub(r"\1&\2", label) if "&" in label else label
 
 
