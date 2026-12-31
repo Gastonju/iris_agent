@@ -12,6 +12,7 @@ import platform
 import re
 import time
 from collections.abc import Callable, Iterator
+from functools import partial
 from threading import Event, Thread
 from typing import Any, Protocol, TypeVar
 
@@ -85,8 +86,13 @@ class PhoneLink(QObject):
         """
         super().__init__(parent)
         self._open_keypad = open_keypad or _WindowsKeypad
-        self._cancelled = Event()
+        self._cancelled, self._pressed = Event(), Event()
         self._answered.connect(self._on_answered)
+
+    @property
+    def has_called(self) -> bool:
+        """« Appeler » a été pressé pour le dernier numéro, ou l'a peut-être été. Même annulé."""
+        return self._pressed.is_set()
 
     def call(self, number: str) -> None:
         """Appelle ce numéro dès que l'appli, déjà en train de s'ouvrir, est prête.
@@ -95,19 +101,22 @@ class PhoneLink(QObject):
             number: Numéro rendu par `to_dial`.
         """
         self.stop()
-        self._cancelled = Event()
-        Thread(
-            target=self._work, args=(number, self._cancelled), name="phone-link", daemon=True
-        ).start()
+        self._cancelled, self._pressed = Event(), Event()
+        work = partial(self._work, number, self._cancelled, self._pressed)
+        Thread(target=work, name="phone-link", daemon=True).start()
 
     def stop(self) -> None:
         """N'appuiera plus sur rien. Un appel déjà parti continue."""
         self._cancelled.set()
 
-    def _work(self, number: str, cancelled: Event) -> None:
+    def _work(self, number: str, cancelled: Event, pressed: Event) -> None:
         try:
             is_called = place_call(self._open_keypad(), number, cancelled)
+            if is_called:
+                pressed.set()
         except Exception as error:
+            if isinstance(error, PressUnknown):
+                pressed.set()
             # Le type seul : jamais le numéro.
             logger.error("Appel par Phone Link en échec : %s.", type(error).__name__)
             is_called = False
@@ -179,18 +188,30 @@ class _Windows:
     def __init__(self) -> None:
         self._automation, self._api = connect(transaction_timeout_ms=_ANSWER_TIMEOUT_MS)
 
-    def _windows(self, condition: Any) -> Iterator[Any]:
-        import psutil
+    def _windows(self, class_name: str = "") -> Iterator[Any]:
+        """Celles de l'appli, de ce genre s'il est donné.
 
-        windows = self._automation.GetRootElement().FindAll(self._api.TreeScope_Children, condition)
-        for index in range(windows.Length):
-            window = windows.GetElement(index)
+        Listées sans rien demander à personne : UI Automation interrogerait aussi celles d'Iris, qui
+        ne répondent pas pendant qu'elle se ferme.
+        """
+        import psutil
+        import win32gui
+        import win32process
+
+        found: list[int] = []
+        win32gui.EnumWindows(lambda window, _: found.append(window), None)
+        for window in found:
             try:
-                name = psutil.Process(window.CurrentProcessId).name()
-            except psutil.Error:
+                if not win32gui.IsWindowVisible(window):
+                    continue
+                if class_name and win32gui.GetClassName(window) != class_name:
+                    continue
+                name = psutil.Process(win32process.GetWindowThreadProcessId(window)[1]).name()
+            except (psutil.Error, win32gui.error, ValueError):
+                # Fermée entre-temps.
                 continue
             if name.lower() == _PROGRAM:
-                yield window
+                yield self._automation.ElementFromHandle(window)
 
     def _find(self, window: Any, automation_id: str) -> Any | None:
         # Une recherche sans résultat rend un pointeur vide, qui vaut faux.
@@ -238,7 +259,7 @@ class OngoingCall(_Windows):
 
     def _end_button(self) -> Any | None:
         # Le bandeau de l'appel a parfois sa propre fenêtre.
-        for window in self._windows(self._automation.CreateTrueCondition()):
+        for window in self._windows():
             for automation_id in _END_BUTTONS:
                 if (button := self._find(window, automation_id)) is not None:
                     return button
@@ -290,9 +311,7 @@ class _WindowsKeypad(_Windows):
         return self._pattern(fields.GetElement(0), "Value")
 
     def _window(self) -> Any:
-        of_class = self._automation.CreatePropertyCondition(
-            self._api.UIA_ClassNamePropertyId, _WINDOW_CLASS
-        )
-        for window in self._windows(of_class):
-            return window
-        raise AppNotReady
+        window = next(self._windows(_WINDOW_CLASS), None)
+        if window is None:
+            raise AppNotReady
+        return window

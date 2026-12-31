@@ -53,6 +53,7 @@ from shared.launcher.widgets import (
     make_icon_badge,
     make_label,
     make_paragraph,
+    make_rich_text,
     style_frame,
     swap_widget,
 )
@@ -104,8 +105,8 @@ _TO_CALL = (
 _IRIS_CALLS = (
     "Confirmer : Iris appelle",
     "Iris appelle avec ton téléphone, dit ton nom et que c'est une IA, puis parle à ta place. Ce "
-    "que l'autre répond est écrit sur ton PC et envoyé à l'IA (Groq), sans rien enregistrer. Tu "
-    "peux reprendre la main à tout moment.",
+    "qu'elle entend est transformé en texte sur ton PC, puis envoyé à l'IA (Groq). L'appel n'est "
+    "pas enregistré. Tu peux reprendre la main à tout moment.",
 )
 _TO_COPY = ("Confirmer et copier le texte", "Copie le message. Tu le colles où tu veux.")
 _TO_AGENDA = (
@@ -170,20 +171,33 @@ _COPIED = "Le message est copié. Colle-le où tu veux."
 _SENT = "C'est envoyé."
 _CALLED = "C'est fait."
 _SAVING = "Iris l'ajoute à ton agenda…"
-_TALKING = "Iris est au téléphone. Suis l'appel sur la carte, dans le coin de ton écran."
+_TALKING = "Iris s'occupe de l'appel. Suis-le sur la carte, dans le coin de ton écran."
 NEED_TEXTS = {
     TalkNeed.BUSY: "Iris est déjà au téléphone. Attends la fin de l'appel.",
     TalkNeed.NAME: (
         "Iris doit dire pour qui elle appelle : écris ton nom dans l'onglet « Réglages »."
     ),
-    TalkNeed.CONSENT: "Pour parler à ta place, Iris a besoin de ton accord pour l'IA.",
-    TalkNeed.CABLE: (
-        "Pour parler dans un appel, Iris a besoin de VB-CABLE, un programme gratuit. "
-        "Installe-le depuis www.vb-cable.com, puis redémarre ton PC."
+    TalkNeed.CONSENT: (
+        "Pour parler à ta place, Iris a besoin de ton accord pour l'IA : clique sur « Accepter », "
+        "en haut de cette page."
     ),
-    TalkNeed.EAR: "Télécharge d'abord l'oreille d'Iris, dans l'onglet « Demander ».",
-    TalkNeed.VOICE: "La voix d'Iris n'est pas installée dans cette langue.",
+    TalkNeed.CABLE: (
+        "Pour parler dans un appel, Iris a besoin de VB-CABLE, un programme gratuit. Installe-le, "
+        "redémarre ton PC, puis refais cette fiche."
+    ),
+    TalkNeed.SOUND: (
+        "Ton PC se sert de VB-CABLE comme haut-parleur ou comme micro. Choisis les tiens dans "
+        "Windows : Paramètres, Système, Son."
+    ),
+    TalkNeed.EAR: (
+        "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
+        "répond."
+    ),
+    TalkNeed.VOICE: (
+        "La voix d'Iris manque dans cette langue. Change la langue d'Iris, ou réinstalle Iris."
+    ),
 }
+_CABLE_LINK = '<a href="https://www.vb-cable.com" style="color: {color}">www.vb-cable.com</a>'
 _OR_SPEAK = "Pour parler toi-même, efface « Quoi dire »."
 CARD_TEXTS = (
     *(_CONFIRM, _BOOKING_EMAIL_OPENED, _TEXT_TO_COPY, _TEXT_COPIED, _THEN_BOOKED, _THEN_SENT),
@@ -243,6 +257,8 @@ class StepCard(QWidget):
         self._speech: QLabel | None = None
         # Ce qui empêche l'appel, tel que la carte le montre.
         self._need: TalkNeed | None = None
+        # « Appeler à nouveau », et pourquoi il est éteint.
+        self._call_again: QPushButton | None = None
         # Reçoit le clavier quand le bouton choisi disparaît : la touche Tab repart d'ici.
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._layout = QVBoxLayout(self)
@@ -264,6 +280,7 @@ class StepCard(QWidget):
         if step == seen:
             if self._fields is not None and self._need != self._call_need(self._fields.action):
                 self._show_fields()
+            self._show_busy()
             return False
         is_typed = self._fields is not None and step.action == self._fields.action
         if step.status is StepStatus.OPENED:
@@ -292,7 +309,7 @@ class StepCard(QWidget):
             # Quitter un champ peut encore le changer : la fiche affichée n'est plus celle-là.
             self._fields.blockSignals(True)
             self._fields = None
-        self._speech = None
+        self._speech = self._call_again = None
         theme, step = self._theme, self._step
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         column = fill_card(card, spacing=12)
@@ -305,6 +322,7 @@ class StepCard(QWidget):
         # Une fois rangé dans la page : avant, un texte montré s'ouvrirait comme une fenêtre.
         self._show_head(step.action)
         self._show_fields()
+        self._show_busy()
         if had_focus:
             self.setFocus()
         self.rebuilt.emit()
@@ -374,7 +392,8 @@ class StepCard(QWidget):
         self._question = make_paragraph("", theme.amber_dark, bold=True)
         self._trouble = make_paragraph("", theme.red)
         self._outcome = make_paragraph("", theme.slate_600)
-        for label in (self._question, self._trouble, self._outcome):
+        self._cable_link = make_rich_text(_CABLE_LINK.format(color=theme.teal), theme.slate_600)
+        for label in (self._question, self._cable_link, self._trouble, self._outcome):
             label.hide()
             column.addWidget(label)
         self._confirm_button = self._button("", self._confirm, is_main=True)
@@ -410,6 +429,7 @@ class StepCard(QWidget):
             if is_led_by_iris(action) and self._need is not TalkNeed.BUSY:
                 questions.append(tr(_OR_SPEAK))
             outcome = ""
+        self._cable_link.setVisible(self._need is TalkNeed.CABLE)
         # S'il manque quelque chose, le dire suffit.
         trouble = _REFUSED if self._is_refused and not missing else _trouble_of(self._step)
         for label, text in (
@@ -475,7 +495,20 @@ class StepCard(QWidget):
             place = 1 if is_open else 0
             buttons.insert(place, self._button(again, self._open_again, is_main=not is_open))
         buttons.append(self._button(tr("Retirer"), self._drop))
+        if again and by_phone:
+            self._call_again = buttons[place]
+            self._busy = make_paragraph(tr(NEED_TEXTS[TalkNeed.BUSY]), theme.amber_dark, bold=True)
+            self._busy.hide()
+            column.addWidget(self._busy)
         column.addLayout(_buttons_row(*buttons))
+
+    def _show_busy(self) -> None:
+        """Un second appel prendrait la place de celui d'Iris."""
+        if self._call_again is None:
+            return
+        is_busy = self._actions.call_need(self._step.action) is TalkNeed.BUSY
+        self._call_again.setEnabled(not is_busy)
+        self._busy.setVisible(is_busy)
 
     def _build_speech(self, booking: Booking) -> QWidget:
         """Ce qu'il faut dire au téléphone."""

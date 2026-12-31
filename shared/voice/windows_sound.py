@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import ctypes
-from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable
+from contextlib import suppress
 from ctypes import POINTER, byref, c_int64, c_uint32, c_uint64, c_void_p, c_wchar_p
 from ctypes.wintypes import DWORD, WORD
+from functools import partial
 from threading import Event
-from typing import Any
+from typing import Any, TypeVar
 
 import comtypes
 from comtypes import CLSCTX_ALL, COMMETHOD, GUID, HRESULT, IUnknown
 
 from shared.voice import voice
 from shared.voice.ear import SAMPLE_BYTES, SAMPLE_RATE
+
+_T = TypeVar("_T")
 
 _CLSID_DEVICES = GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
 _CLSID_POLICY = GUID("{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}")
@@ -187,17 +190,7 @@ def listen(
         OSError: Aucune sortie utilisable.
     """
     role = _CALLS if is_for_calls else _USUAL
-    with _devices() as devices:
-        losses = 0
-        while not stopped.is_set():
-            try:
-                if _follow(devices, role, on_sound, stopped):
-                    losses = 0
-            except comtypes.COMError as error:
-                losses += 1
-                if losses > _MAX_LOSSES:
-                    raise _lost(error) from None
-                stopped.wait(_LOSS_PAUSE_S)
+    _with_devices(partial(_listen, role=role, on_sound=on_sound, stopped=stopped))
 
 
 def play(sound: Iterable[bytes], device: str, stopped: Event) -> None:
@@ -211,40 +204,16 @@ def play(sound: Iterable[bytes], device: str, stopped: Event) -> None:
     Raises:
         OSError: La sortie n'existe plus, ou refuse le son.
     """
-    with _devices() as devices:
-        try:
-            client = _client_of(devices.GetDevice(device))
-            wanted = _format(_INTEGER_FORMAT, voice.SAMPLE_RATE, voice.SAMPLE_BYTES)
-            client.Initialize(_SHARED, _CONVERTED, _PLAY_BUFFER, 0, byref(wanted), None)
-            render = ctypes.cast(
-                client.GetService(byref(_RenderClient._iid_)), POINTER(_RenderClient)
-            )
-            client.Start()
-            try:
-                for piece in sound:
-                    _pour(client, render, piece, stopped)
-                while client.GetCurrentPadding() and not stopped.wait(_PLAY_EVERY_S):
-                    pass
-            finally:
-                client.Stop()
-        except comtypes.COMError as error:
-            raise _lost(error) from None
+    _with_devices(partial(_play, sound=sound, name=device, stopped=stopped))
 
 
 def default_microphones() -> dict[int, str]:
-    """Le micro choisi dans Windows pour chaque usage (`ROLES`). Vide sans aucun micro.
+    """Le micro choisi dans Windows pour chaque usage (`ROLES`), s'il y en a un.
 
     Raises:
         OSError: Windows ne répond pas.
     """
-    with _devices() as devices:
-        try:
-            return {
-                role: str(devices.GetDefaultAudioEndpoint(_RECORDING, role).GetId())
-                for role in ROLES
-            }
-        except comtypes.COMError:
-            return {}
+    return _with_devices(_microphones)
 
 
 def set_default_microphone(role: int, device: str) -> None:
@@ -253,21 +222,66 @@ def set_default_microphone(role: int, device: str) -> None:
     Raises:
         OSError: Windows refuse, ou ce micro n'existe plus.
     """
-    with _devices():
-        try:
-            policy = comtypes.CoCreateInstance(_CLSID_POLICY, _Policy, CLSCTX_ALL)
-            policy.SetDefaultEndpoint(device, role)
-        except comtypes.COMError as error:
-            raise _lost(error) from None
+    _with_devices(partial(_choose, role=role, name=device))
 
 
-@contextmanager
-def _devices() -> Iterator[Any]:
+def _with_devices(work: Callable[[Any], _T]) -> _T:
+    """Ouvre Windows pour `work`, qui garde ses objets pour lui.
+
+    Rendus après `CoUninitialize`, ils pourraient faire tomber Iris.
+    """
     comtypes.CoInitialize()
     try:
-        yield comtypes.CoCreateInstance(_CLSID_DEVICES, _Devices, CLSCTX_ALL)
+        return work(comtypes.CoCreateInstance(_CLSID_DEVICES, _Devices, CLSCTX_ALL))
     finally:
         comtypes.CoUninitialize()
+
+
+def _listen(devices: Any, role: int, on_sound: Callable[[bytes], None], stopped: Event) -> None:
+    losses = 0
+    while not stopped.is_set():
+        try:
+            if _follow(devices, role, on_sound, stopped):
+                losses = 0
+        except comtypes.COMError as error:
+            losses += 1
+            if losses > _MAX_LOSSES:
+                raise _lost(error) from None
+            stopped.wait(_LOSS_PAUSE_S)
+
+
+def _play(devices: Any, sound: Iterable[bytes], name: str, stopped: Event) -> None:
+    try:
+        client = _client_of(devices.GetDevice(name))
+        wanted = _format(_INTEGER_FORMAT, voice.SAMPLE_RATE, voice.SAMPLE_BYTES)
+        client.Initialize(_SHARED, _CONVERTED, _PLAY_BUFFER, 0, byref(wanted), None)
+        render = ctypes.cast(client.GetService(byref(_RenderClient._iid_)), POINTER(_RenderClient))
+        client.Start()
+        try:
+            for piece in sound:
+                _pour(client, render, piece, stopped)
+            while client.GetCurrentPadding() and not stopped.wait(_PLAY_EVERY_S):
+                pass
+        finally:
+            client.Stop()
+    except comtypes.COMError as error:
+        raise _lost(error) from None
+
+
+def _microphones(devices: Any) -> dict[int, str]:
+    found = {}
+    for role in ROLES:
+        with suppress(comtypes.COMError):
+            found[role] = str(devices.GetDefaultAudioEndpoint(_RECORDING, role).GetId())
+    return found
+
+
+def _choose(_devices: Any, role: int, name: str) -> None:
+    try:
+        policy = comtypes.CoCreateInstance(_CLSID_POLICY, _Policy, CLSCTX_ALL)
+        policy.SetDefaultEndpoint(name, role)
+    except comtypes.COMError as error:
+        raise _lost(error) from None
 
 
 def _lost(error: comtypes.COMError) -> OSError:

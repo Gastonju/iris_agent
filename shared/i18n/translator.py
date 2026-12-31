@@ -578,13 +578,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "whole article or PDF with its pictures, or the picture you circle on screen."
     ),
     (
-        "Quand tu envoies une demande : ses mots, et ce que disent les fiches pas encore "
-        "terminées. Jamais leurs numéros de téléphone, leurs e-mails, ni ta liste de contacts. "
-        "Quand Iris téléphone à ta place : ton nom, ce qu'il faut dire et ce qui se dit."
+        "Tes demandes et les fiches pas encore terminées, sans leurs numéros, leurs e-mails ni ta "
+        "liste de contacts. Quand Iris téléphone : vos noms, « Quoi dire » et ce qu'elle entend."
     ): (
-        "When you send a request: its words, and what the cards you have not finished yet say. "
-        "Never their phone numbers, their email addresses, nor your contact list. When Iris "
-        "phones for you: your name, what to say, and what is said."
+        "Your requests, and unfinished cards without their numbers or emails. Never your contact "
+        "list. When Iris phones: both names, “What to say” and what it hears."
     ),
     # Autonomous Actions : textes des fiches (shared/action_texts.py)
     "ce que tu réserves": "what you are booking",
@@ -646,13 +644,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Quand tu envoies une demande, ses mots partent à l'IA (Groq), avec ce que disent les "
         "fiches pas encore terminées : noms, lieux, dates et messages. Jamais leurs numéros de "
         "téléphone ni leurs adresses e-mail, ni ta liste de contacts. Quand Iris téléphone à ta "
-        "place, ton nom, ce qu'il faut dire et ce qui se dit partent aussi. Sans cet accord, tu "
+        "place, partent aussi ton nom, celui de la personne appelée, ce que dit « Quoi dire », "
+        "même un numéro, et ce qu'Iris entend sur ton PC pendant l'appel. Sans cet accord, tu "
         "remplis les fiches toi-même."
     ): (
         "When you send a request, its words go to the AI (Groq), with what the cards you have not "
         "finished yet say: names, places, dates and messages. Never their phone numbers or "
-        "email addresses, nor your contact list. When Iris phones for you, your name, what to "
-        "say and what is said go too. Without this permission, you fill in the cards yourself."
+        "email addresses, nor your contact list. When Iris phones for you, your name, the name of "
+        "the person called, what “What to say” says, even a number, and what Iris hears on your "
+        "PC during the call go too. Without this permission, you fill in the cards yourself."
     ),
     # Autonomous Actions : demander (shared/launcher/actions_ask_page.py)
     "Historique": "History",
@@ -840,15 +840,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Confirmer : Iris appelle": "Confirm: Iris calls",
     (
         "Iris appelle avec ton téléphone, dit ton nom et que c'est une IA, puis parle à ta place. "
-        "Ce que l'autre répond est écrit sur ton PC et envoyé à l'IA (Groq), sans rien "
-        "enregistrer. Tu peux reprendre la main à tout moment."
+        "Ce qu'elle entend est transformé en texte sur ton PC, puis envoyé à l'IA (Groq). L'appel "
+        "n'est pas enregistré. Tu peux reprendre la main à tout moment."
     ): (
         "Iris calls with your phone, says your name and that it is an AI, then talks for you. "
-        "What the other person answers is written down on your PC and sent to the AI (Groq), and "
-        "nothing is recorded. You can take over at any time."
+        "What it hears is turned into text on your PC, then sent to the AI (Groq). The call is "
+        "not recorded. You can take over at any time."
     ),
-    "Iris est au téléphone. Suis l'appel sur la carte, dans le coin de ton écran.": (
-        "Iris is on the phone. Follow the call on the card, in the corner of your screen."
+    "Iris s'occupe de l'appel. Suis-le sur la carte, dans le coin de ton écran.": (
+        "Iris is handling the call. Follow it on the card, in the corner of your screen."
     ),
     "Iris est déjà au téléphone. Attends la fin de l'appel.": (
         "Iris is already on the phone. Wait for the call to end."
@@ -856,18 +856,34 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris doit dire pour qui elle appelle : écris ton nom dans l'onglet « Réglages ».": (
         "Iris has to say who the call is for: write your name in the “Settings” tab."
     ),
-    "Pour parler à ta place, Iris a besoin de ton accord pour l'IA.": (
-        "To talk for you, Iris needs your permission to use the AI."
+    (
+        "Pour parler à ta place, Iris a besoin de ton accord pour l'IA : clique sur « Accepter », "
+        "en haut de cette page."
+    ): (
+        "To talk for you, Iris needs your permission to use the AI: click “Accept” at the top of "
+        "this page."
     ),
     (
-        "Pour parler dans un appel, Iris a besoin de VB-CABLE, un programme gratuit. "
-        "Installe-le depuis www.vb-cable.com, puis redémarre ton PC."
+        "Pour parler dans un appel, Iris a besoin de VB-CABLE, un programme gratuit. Installe-le, "
+        "redémarre ton PC, puis refais cette fiche."
     ): (
-        "To talk in a call, Iris needs VB-CABLE, a free program. Install it from "
-        "www.vb-cable.com, then restart your PC."
+        "To talk in a call, Iris needs VB-CABLE, a free program. Install it, restart your PC, "
+        "then make this card again."
     ),
-    "La voix d'Iris n'est pas installée dans cette langue.": (
-        "The voice of Iris is not installed in this language."
+    (
+        "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
+        "répond."
+    ): "Click “Download” at the top of this page, so that Iris can understand the answers.",
+    (
+        "Ton PC se sert de VB-CABLE comme haut-parleur ou comme micro. Choisis les tiens dans "
+        "Windows : Paramètres, Système, Son."
+    ): (
+        "Your PC uses VB-CABLE as its speaker or microphone. Choose your own in Windows: Settings, "
+        "System, Sound."
+    ),
+    "La voix d'Iris manque dans cette langue. Change la langue d'Iris, ou réinstalle Iris.": (
+        "The voice of Iris is missing in this language. Change the language of Iris, or install "
+        "Iris again."
     ),
     "Pour parler toi-même, efface « Quoi dire ».": "To talk yourself, clear “What to say”.",
     (
@@ -880,8 +896,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "L'appel s'est arrêté avant qu'Iris ait sa réponse.": (
         "The call stopped before Iris got an answer."
     ),
-    "L'IA n'a pas répondu à temps : Iris s'est excusée, puis a raccroché. Réessaie plus tard.": (
-        "The AI did not answer in time: Iris apologised, then hung up. Try again later."
+    "L'IA n'a pas répondu à temps. Iris s'est excusée et a dit que tu rappellerais.": (
+        "The AI did not answer in time. Iris apologised and said that you would call back."
+    ),
+    (
+        "Iris n'a pas réussi à préparer sa voix ou le micro. Personne n'a été appelé. Réessaie, "
+        "ou redémarre Iris."
+    ): (
+        "Iris could not get its voice or the microphone ready. Nobody was called. Try again, or "
+        "restart Iris."
+    ),
+    "Un appel est déjà en cours dans « Mobile connecté ». Termine-le, puis réessaie.": (
+        "A call is already going on in Phone Link. End it, then try again."
     ),
     (
         "Iris n'arrive plus à entendre ou à parler. Si l'appel dure encore, continue toi-même : "
@@ -892,15 +918,35 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Iris se prépare à appeler {topic}": "Iris is getting ready to call {topic}",
     (
-        "Encore quelques secondes. Pendant l'appel, ton micro est coupé : c'est Iris qu'on entend."
-    ): "A few more seconds. During the call your microphone is off: people hear Iris.",
+        "Encore quelques secondes. Pendant l'appel, ton micro est coupé : c'est Iris qu'on "
+        "entend. Coupe les autres sons de ton PC : elle les prendrait pour l'appel."
+    ): (
+        "A few more seconds. During the call your microphone is off: people hear Iris. Stop any "
+        "other sound on your PC: Iris would take it for the call."
+    ),
     "Iris appelle {topic}": "Iris is calling {topic}",
     "Ça sonne. Dès que quelqu'un répond, Iris dit pour qui elle appelle, et que c'est une IA.": (
         "It is ringing. When someone answers, Iris says who the call is for, and that it is an AI."
     ),
     "Iris parle à {topic}": "Iris is talking to {topic}",
     "À toi de parler à {topic}": "Your turn to talk to {topic}",
-    "Ton micro est de retour, Iris se tait.": "Your microphone is back, Iris is silent.",
+    (
+        "Ton micro est de retour, Iris se tait. Pour finir, raccroche dans « Mobile connecté » ou "
+        "sur ton téléphone."
+    ): (
+        "Your microphone is back, Iris is silent. To finish, hang up in Phone Link or on your "
+        "phone."
+    ),
+    "Vérifie ton micro": "Check your microphone",
+    (
+        "Iris n'a pas pu remettre ton micro après un appel : on ne t'entend peut-être plus. "
+        "Rebranche-le, ou choisis-le dans Windows : Paramètres, Système, Son, Entrée."
+    ): (
+        "Iris could not put your microphone back after a call: people may no longer hear you. Plug "
+        "it in again, or choose it in Windows: Settings, System, Sound, Input."
+    ),
+    "L'autre": "The other person",
+    "{who} : {words}": "{who}: {words}",
     "Appel à {topic} terminé": "Call to {topic} finished",
     "Appel à {topic}": "Call to {topic}",
     "Raccroche toi-même": "Hang up yourself",
@@ -1065,8 +1111,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris dit ce qui manque pour finir une fiche, et quand tout est prêt.": (
         "Iris says what is missing to finish a card, and when everything is ready."
     ),
-    "Réservations": "Bookings",
-    "Nom pour les réservations": "Name for bookings",
+    "Réservations et appels": "Bookings and calls",
     "Donné quand tu réserves, et quand Iris téléphone à ta place.": (
         "Given when you book, and when Iris phones for you."
     ),

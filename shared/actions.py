@@ -266,6 +266,9 @@ class StepProblem(StrEnum):
     CALL_CUT = "call_cut"
     AI_FAILED = "ai_failed"
     CALL_BROKEN = "call_broken"
+    # Personne n'a été appelé : Iris n'a pas pu se préparer, ou la personne est déjà au téléphone.
+    NOT_READY = "not_ready"
+    ALREADY_ON_CALL = "already_on_call"
 
 
 @dataclass(frozen=True)

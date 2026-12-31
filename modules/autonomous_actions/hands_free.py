@@ -90,6 +90,11 @@ class PhoneApp(Protocol):
         """Signal Qt : vrai si l'appel est parti, faux si la personne doit appuyer."""
         ...
 
+    @property
+    def has_called(self) -> bool:
+        """Le dernier appel est parti, ou l'est peut-être. Même si Iris y a renoncé."""
+        ...
+
     def stop(self) -> None:
         """N'appellera plus. Un appel déjà parti continue."""
         ...

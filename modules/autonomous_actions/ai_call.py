@@ -2,7 +2,7 @@
 
 Trois règles, à garder ensemble : l'appel ne part qu'une fois l'oreille, la voix et le micro prêts ;
 une carte montre ce qui se dit, et un clic rend la parole à la personne ou raccroche ; le vrai micro
-revient à la fin, quoi qu'il arrive.
+revient à la fin, quoi qu'il arrive. Un appel que la personne mène déjà n'est jamais touché.
 """
 
 from __future__ import annotations
@@ -42,27 +42,34 @@ _NAME = "ai-call"
 _DIAL_TIMEOUT_S = 30.0
 # Windows met un instant à dire partout que le vrai micro est de retour.
 _MICROPHONE_BACK_MS = 1_000
+# Un micro rebranché, ou Windows encore occupé juste après son démarrage.
+_TRY_AGAIN_MS = 10_000
 _READING_MS = 20_000
 # Le temps que son « au revoir » arrive au bout de la ligne.
 _GOODBYE_S = 1.5
 # La personne parle déjà, ou doit prendre la suite : l'appel reste ouvert.
 _LEFT_TO_THE_PERSON = (CallEnd.TAKEN_OVER, CallEnd.BROKEN)
 _SHOWN_TURNS = 3
-_SHOWN_CHARS = 160
+_SHOWN_CHARS, _SHOWN_NAME_CHARS = 160, 24
 
 # Textes sources en français. La carte les traduit et remplace `{topic}`.
 _CLOSE, _CANCEL = "Fermer", "Annuler"
 _TAKE_OVER, _HANG_UP = "Reprendre la main", "Raccrocher"
 PREPARING = (
     "Iris se prépare à appeler {topic}",
-    "Encore quelques secondes. Pendant l'appel, ton micro est coupé : c'est Iris qu'on entend.",
+    "Encore quelques secondes. Pendant l'appel, ton micro est coupé : c'est Iris qu'on entend. "
+    "Coupe les autres sons de ton PC : elle les prendrait pour l'appel.",
 )
 RINGING = (
     "Iris appelle {topic}",
     "Ça sonne. Dès que quelqu'un répond, Iris dit pour qui elle appelle, et que c'est une IA.",
 )
 TALKING = "Iris parle à {topic}"
-YOUR_TURN = ("À toi de parler à {topic}", "Ton micro est de retour, Iris se tait.")
+YOUR_TURN = (
+    "À toi de parler à {topic}",
+    "Ton micro est de retour, Iris se tait. Pour finir, raccroche dans « Mobile connecté » ou sur "
+    "ton téléphone.",
+)
 DONE = "Appel à {topic} terminé"
 DONE_WITHOUT_RESULT = "C'est fait."
 NOT_DONE = "Appel à {topic}"
@@ -71,10 +78,18 @@ STILL_ON = (
     "Iris n'a pas trouvé le bouton pour raccrocher. Fais-le dans « Mobile connecté » ou sur ton "
     "téléphone.",
 )
+MICROPHONE_LEFT = (
+    "Vérifie ton micro",
+    "Iris n'a pas pu remettre ton micro après un appel : on ne t'entend peut-être plus. Rebranche-"
+    "le, ou choisis-le dans Windows : Paramètres, Système, Son, Entrée.",
+)
 SOMEONE = "cette personne"
+# Devant ce que dit l'autre, quand la fiche n'a pas de nom.
+_OTHER = "L'autre"
+_SAID = "{who} : {words}"
 CARD_TEXTS = (
     *(*PREPARING, *RINGING, TALKING, *YOUR_TURN, DONE, DONE_WITHOUT_RESULT, NOT_DONE, *STILL_ON),
-    *(SOMEONE, _CLOSE, _CANCEL, _TAKE_OVER, _HANG_UP),
+    *(*MICROPHONE_LEFT, SOMEONE, _OTHER, _SAID, _CLOSE, _CANCEL, _TAKE_OVER, _HANG_UP),
 )
 
 
@@ -91,19 +106,27 @@ class OpenLine(CallLine, Protocol):
 
 
 class CallDevices(Protocol):
-    """Le son de ce PC pendant un appel. Tout peut lever `OSError`, sauf `is_ready`."""
+    """Le son de ce PC pendant un appel. Tout peut lever `OSError`, sauf `need`."""
 
     @property
-    def is_ready(self) -> bool:
-        """Iris peut se faire entendre dans un appel. Sur le fil Qt."""
+    def need(self) -> TalkNeed | None:
+        """Ce qui empêche Iris de se faire entendre dans un appel. Sur le fil Qt."""
         ...
 
     def lend_microphone(self) -> None:
         """Remplace le micro de la personne par la voix d'Iris."""
         ...
 
-    def give_microphone_back(self) -> None:
-        """Remet le micro de la personne. Sans effet s'il n'a pas été prêté. Ne lève rien."""
+    def give_microphone_back(self) -> bool:
+        """Remet le micro de la personne. Sans effet s'il n'a pas été prêté. Ne lève rien.
+
+        Returns:
+            Faux s'il faut réessayer plus tard.
+        """
+        ...
+
+    def is_on_call(self) -> bool:
+        """Un appel est déjà en cours, qui n'est pas celui d'Iris. Bloquant."""
         ...
 
     def open_line(self, stopped: Event) -> OpenLine:
@@ -136,10 +159,15 @@ class _Call:
         self.stopped = Event()
         # L'appli d'appels a répondu, ou il n'y a plus rien à en attendre.
         self.answered = Event()
+        # `is_dialed` : l'appli a reçu le numéro. `is_placed` : elle a appelé.
         self.is_dialed = self.is_placed = self.is_taken = False
+        # Pourquoi personne n'a été appelé, si l'appli ne dit jamais que l'appel est parti.
+        self.not_placed = CallEnd.NOT_READY
+        self.line: CallLine | None = None
         # Le clic sur « Raccrocher » n'attend ni la voix ni l'IA.
         self.hanging_up: Thread | None = None
-        self.is_hung_up = self.is_still_on = False
+        # Iris n'a pas pu raccrocher un appel qui dure peut-être.
+        self.is_still_on = False
         self.turns: list[Turn] = []
 
 
@@ -149,6 +177,7 @@ class AiCall(QObject):
     # Du fil de l'appel au fil Qt : l'appel, puis ce qu'il en est.
     _ready = Signal(object)
     _turned = Signal(object, object)
+    _hung_up = Signal(object)
     _finished = Signal(object, object)
 
     def __init__(
@@ -162,7 +191,7 @@ class AiCall(QObject):
         create_voice: Callable[[str], LiveVoice] = LiveVoice,
         parent: QObject | None = None,
     ) -> None:
-        """N'ouvre ni ne charge rien.
+        """N'ouvre ni ne charge rien. Rend le micro si Iris s'est arrêtée au milieu d'un appel.
 
         Args:
             devices: Le son de ce PC.
@@ -183,10 +212,17 @@ class AiCall(QObject):
         self._until_closed.setSingleShot(True)
         self._until_closed.setInterval(_READING_MS)
         self._until_closed.timeout.connect(self._close_card)
+        self._until_given_back = QTimer(self)
+        self._until_given_back.setSingleShot(True)
+        self._until_given_back.setInterval(_TRY_AGAIN_MS)
+        self._until_given_back.timeout.connect(self._give_back_again)
+        self._is_told = False
         phone.finished.connect(self._on_phone)
         self._ready.connect(self._on_ready)
         self._turned.connect(self._on_turned)
+        self._hung_up.connect(self._on_hung_up)
         self._finished.connect(self._on_finished)
+        self._give_back()
 
     @property
     def is_busy(self) -> bool:
@@ -196,8 +232,8 @@ class AiCall(QObject):
     @property
     def need(self) -> TalkNeed | None:
         """Ce qui manque à ce PC pour qu'Iris parle dans un appel."""
-        if not self._devices.is_ready:
-            return TalkNeed.CABLE
+        if (need := self._devices.need) is not None:
+            return need
         if not self._ear.is_installed:
             return TalkNeed.EAR
         return None if self._voice.speaks(translator.language) else TalkNeed.VOICE
@@ -226,7 +262,7 @@ class AiCall(QObject):
             return
         call.is_taken = True
         call.stopped.set()
-        self._devices.give_microphone_back()
+        self._give_back()
         self._show(YOUR_TURN, (_CLOSE, self._close_card), is_kept=False)
 
     def hang_up(self) -> None:
@@ -236,7 +272,7 @@ class AiCall(QObject):
             return
         self._phone.stop()
         if call.is_dialed:
-            thread = Thread(target=self._end_call, args=(call,), name="hang-up", daemon=True)
+            thread = Thread(target=self._hang_up_now, args=(call,), name="hang-up", daemon=True)
             thread.start()
             call.hanging_up = thread
         call.stopped.set()
@@ -251,18 +287,42 @@ class AiCall(QObject):
         self.hang_up()
         if call.hanging_up is not None:
             call.hanging_up.join()
-        self._devices.give_microphone_back()
+        self._give_back()
         # Un programme à part : il resterait ouvert après Iris.
         call.voice.close()
+
+    # ─── Le micro de la personne ──────────────────────────────────────────────
+
+    def _give_back(self) -> None:
+        """Remet son micro, et réessaie jusqu'à y arriver."""
+        if self._devices.give_microphone_back():
+            self._until_given_back.stop()
+            self._is_told = False
+        else:
+            self._until_given_back.start()
+
+    def _give_back_again(self) -> None:
+        self._give_back()
+        if self._until_given_back.isActive() and not self._is_told:
+            # Sans cela, elle serait muette dans tous ses appels sans savoir pourquoi.
+            self._is_told = True
+            self._show(MICROPHONE_LEFT, (_CLOSE, self._close_card))
 
     # ─── Sur le fil de l'appel ────────────────────────────────────────────────
 
     def _work(self, call: _Call) -> None:
-        result = CallResult(CallEnd.NOT_CALLED)
+        result = CallResult(CallEnd.NOT_READY)
         try:
             self._ear.write_down([])
+            if call.stopped.is_set():
+                result = CallResult(CallEnd.STOPPED)
+                return
             call.voice.open()
-            line = self._devices.open_line(call.stopped)
+            if self._devices.is_on_call():
+                # Le sien : Iris lui couperait le micro, puis raccrocherait à sa place.
+                result = CallResult(CallEnd.ALREADY_ON_CALL)
+                return
+            call.line = line = self._devices.open_line(call.stopped)
             try:
                 result = self._hold(call, line)
             finally:
@@ -273,15 +333,18 @@ class AiCall(QObject):
         finally:
             # Quoi qu'il arrive : sans cela, le micro de la personne ne reviendrait pas.
             self._finished.emit(call, result)
-        call.voice.close()
-        self._ear.awake_for.discard(_NAME)
-        self._ear.rest()
+            call.voice.close()
+            self._ear.awake_for.discard(_NAME)
+            self._ear.rest()
 
     def _hold(self, call: _Call, line: CallLine) -> CallResult:
         """Attend que l'appel parte, le mène, et raccroche s'il le faut."""
-        result = CallResult(CallEnd.NOT_CALLED)
         self._ready.emit(call)
-        call.answered.wait(_DIAL_TIMEOUT_S)
+        if not call.answered.wait(_DIAL_TIMEOUT_S):
+            # L'appel partirait sans Iris.
+            self._phone.stop()
+            call.answered.set()
+        result = CallResult(call.not_placed)
         if call.is_placed:
             tools = self._tools(call, line)
             try:
@@ -294,7 +357,7 @@ class AiCall(QObject):
         if call.stopped.is_set():
             result = CallResult(CallEnd.TAKEN_OVER if call.is_taken else CallEnd.STOPPED)
         if call.is_dialed and result.end not in _LEFT_TO_THE_PERSON:
-            self._make_sure_it_ended(call, line)
+            self._make_sure_it_ended(call)
         return result
 
     def _tools(self, call: _Call, line: CallLine) -> CallTools:
@@ -306,23 +369,30 @@ class AiCall(QObject):
             on_turn=lambda turn: self._turned.emit(call, turn),
         )
 
-    def _make_sure_it_ended(self, call: _Call, line: CallLine) -> None:
+    def _make_sure_it_ended(self, call: _Call) -> None:
         if call.hanging_up is not None:
             call.hanging_up.join()
-        elif not line.is_over():
+        else:
+            # Même si la ligne semble finie : l'appli a pu cacher son bouton un instant.
             self._end_call(call)
-        # Sans bouton pour raccrocher, l'autre l'a peut-être fait : la ligne le sait.
-        call.is_still_on = call.is_placed and not (call.is_hung_up or line.is_over())
+
+    def _hang_up_now(self, call: _Call) -> None:
+        self._end_call(call)
+        self._hung_up.emit(call)
 
     def _end_call(self, call: _Call) -> None:
         if self._devices.hang_up():
-            call.is_hung_up = True
+            return
+        # L'autre a peut-être raccroché le premier : la ligne le sait.
+        is_over = call.line is not None and call.line.is_over()
+        call.is_still_on = self._phone.has_called and not is_over
 
     # ─── De retour sur le fil Qt ──────────────────────────────────────────────
 
     def _on_ready(self, call: _Call) -> None:
         if call.stopped.is_set():
             return
+        self._until_given_back.stop()
         try:
             self._devices.lend_microphone()
         except OSError as error:
@@ -330,8 +400,9 @@ class AiCall(QObject):
             call.answered.set()
             return
         # Avant : ouvrir l'appli peut laisser passer un clic sur « Annuler ».
-        call.is_dialed = True
+        call.is_dialed, call.not_placed = True, CallEnd.NOT_CALLED
         if not call.dial():
+            call.is_dialed = False
             call.answered.set()
         elif call.stopped.is_set():
             self._phone.stop()
@@ -353,10 +424,19 @@ class AiCall(QObject):
         buttons = (_TAKE_OVER, self.take_over), (_HANG_UP, self.hang_up)
         self._show((TALKING, _as_is(said)), *buttons)
 
-    def _on_finished(self, call: _Call, result: CallResult) -> None:
-        self._devices.give_microphone_back()
-        logger.info("Appel par l'IA : %s.", result.end)
+    def _on_hung_up(self, call: _Call) -> None:
+        """Sans attendre l'IA, qui répond peut-être encore."""
+        self._give_back()
         if call.is_still_on:
+            self._show(STILL_ON, (_CLOSE, self._close_card))
+
+    def _on_finished(self, call: _Call, result: CallResult) -> None:
+        self._give_back()
+        logger.info("Appel par l'IA : %s.", result.end)
+        if call.hanging_up is not None:
+            # Déjà dit, dès que l'appel a été raccroché.
+            pass
+        elif call.is_still_on:
             self._show(STILL_ON, (_CLOSE, self._close_card))
         elif result.end is CallEnd.DONE:
             text = _as_is(result.text) or DONE_WITHOUT_RESULT
@@ -373,11 +453,12 @@ class AiCall(QObject):
     # ─── La carte ─────────────────────────────────────────────────────────────
 
     def _shown(self, turn: Turn) -> str:
-        return f"{'Iris' if turn.is_iris else self._who()} : {one_line(turn.text, _SHOWN_CHARS)}"
+        who = "Iris" if turn.is_iris else self._name() or tr(_OTHER)
+        words = one_line(turn.text, _SHOWN_CHARS)
+        return tr(_SAID).format(who=one_line(who, _SHOWN_NAME_CHARS), words=words)
 
-    def _who(self) -> str:
-        name = "" if self._call is None else self._call.errand.recipient
-        return name.strip() or tr(SOMEONE)
+    def _name(self) -> str:
+        return "" if self._call is None else self._call.errand.recipient.strip()
 
     def _show(
         self,
@@ -389,7 +470,7 @@ class AiCall(QObject):
         self._until_closed.stop()
         if self._card is None:
             self._card = CornerCard()
-        content = CardContent(*texts, _sections(buttons), topic=self._who())
+        content = CardContent(*texts, _sections(buttons), topic=self._name() or tr(SOMEONE))
         self._card.show_card(content, screen_box())
         if not is_kept:
             self._until_closed.start()

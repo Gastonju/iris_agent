@@ -71,11 +71,18 @@ CALL_PROBLEMS = {
     StepProblem.NO_ANSWER: "Personne n'a répondu.",
     StepProblem.CALL_CUT: "L'appel s'est arrêté avant qu'Iris ait sa réponse.",
     StepProblem.AI_FAILED: (
-        "L'IA n'a pas répondu à temps : Iris s'est excusée, puis a raccroché. Réessaie plus tard."
+        "L'IA n'a pas répondu à temps. Iris s'est excusée et a dit que tu rappellerais."
     ),
     StepProblem.CALL_BROKEN: (
         "Iris n'arrive plus à entendre ou à parler. Si l'appel dure encore, continue toi-même : "
         "ton micro est de retour."
+    ),
+    StepProblem.NOT_READY: (
+        "Iris n'a pas réussi à préparer sa voix ou le micro. Personne n'a été appelé. Réessaie, ou "
+        "redémarre Iris."
+    ),
+    StepProblem.ALREADY_ON_CALL: (
+        "Un appel est déjà en cours dans « Mobile connecté ». Termine-le, puis réessaie."
     ),
 }
 TELL_THE_PLACE = "Si tu avais déjà réservé, préviens le lieu toi-même."

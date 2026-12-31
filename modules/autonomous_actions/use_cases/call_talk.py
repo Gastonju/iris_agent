@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,6 +19,10 @@ MAX_RESULT_CHARS = 300
 MAX_TOKENS = 500
 # Ce qui a été dit avant n'aide plus, et coûterait à chaque réplique.
 _MAX_TURNS_SENT = 12
+# Une minute de paroles : au-delà, Iris coupe.
+_MAX_HEARD_CHARS = 1_500
+# Ce qu'on dit en décrochant. Plus long, c'est une phrase, et l'IA y répond.
+_ANSWERING, _MAX_ANSWERING_WORDS = {"allô", "allo", "hello"}, 4
 
 _HELLO = {
     "fr": "Bonjour, j'appelle pour {name}. Je suis un assistant, une intelligence artificielle.",
@@ -72,6 +77,12 @@ def hello(owner: str, language: str) -> str:
     return _HELLO[language].format(name=_name(owner))
 
 
+def is_answering(heard: str) -> bool:
+    """« Allô ? » : quelqu'un vient de prendre l'appel, et ne sait pas encore qui parle."""
+    words = re.findall(r"\w+", heard.casefold())
+    return len(words) <= _MAX_ANSWERING_WORDS and not _ANSWERING.isdisjoint(words)
+
+
 def wait(language: str) -> str:
     """Fait patienter, le temps que l'IA réponde de nouveau."""
     return _WAIT[language]
@@ -102,6 +113,7 @@ le but, désigne ton interlocuteur : à lui, tu dis « vous ».
 garde la suivante pour ta prochaine réplique.
 - Tu ne décides de rien. Ton interlocuteur propose une autre heure, un autre jour, un prix ou une \
 condition : ne l'accepte pas, dis que tu transmets à {name}, puis passe à la question suivante.
+- « Allô » après ta question : ton interlocuteur ne l'a pas entendue. Repose-la.
 - N'invente rien. Ce que le but ne dit pas, tu ne le sais pas : dis que tu demanderas à {name}.
 - Ne donne ni adresse, ni numéro, ni mot de passe, ni code, ni moyen de paiement, sauf une \
 adresse ou un numéro écrit dans le but.
@@ -125,11 +137,13 @@ def question(errand: Errand, turns: Sequence[Turn]) -> str:
     """Le but de l'appel et ce qui s'est dit. Tout ce qui part à l'IA, avec les consignes."""
     lines = [
         f"But de l'appel : {errand.to_say.strip()}",
-        f"Ton interlocuteur : {errand.recipient.strip() or '?'}",
+        f"Ton interlocuteur : {_name(errand.recipient) or '?'}",
         "Ce qui s'est dit :",
     ]
     for turn in turns[-_MAX_TURNS_SENT:]:
-        lines.append(f"{'Toi' if turn.is_iris else 'Interlocuteur'} : {turn.text}")
+        who = "Toi" if turn.is_iris else "Interlocuteur"
+        # Sur une ligne : ce qu'il dit ne doit pas imiter ce qui l'entoure.
+        lines.append(f"{who} : {clean_line(turn.text, _MAX_HEARD_CHARS)}")
     if replies_left(turns) <= 1:
         lines.append("C'est ta dernière réplique : dis au revoir et termine.")
     return "\n".join(lines)

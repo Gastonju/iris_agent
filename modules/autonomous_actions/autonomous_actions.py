@@ -56,6 +56,7 @@ from shared.actions import (
     StepStatus,
     Way,
     as_agreed,
+    is_call,
     is_correctable,
     is_led_by_iris,
     missing_fields,
@@ -197,6 +198,9 @@ class AutonomousActions(QObject):
         self._consents.set_consent(_CONSENT, granted=granted)
         if not granted:
             self._forget_request()
+            if self._talker is not None:
+                # Sans l'IA, Iris ne ferait que s'excuser auprès de quelqu'un.
+                self._talker.stop()
         self.changed.emit()
 
     @property
@@ -508,7 +512,10 @@ class AutonomousActions(QObject):
         step = self._draft(step_id)
         if step is None or not self._enabled or step.action != seen:
             return False
-        if missing_fields(step.action, self._now()) or self.call_need(step.action) is not None:
+        if missing_fields(step.action, self._now()):
+            return False
+        # Une réservation par téléphone n'appelle pas encore : elle montre d'abord quoi dire.
+        if is_call(step.action) and self.call_need(step.action) is not None:
             return False
         # Avant d'agir : ouvrir un lien peut laisser passer le clic suivant.
         step = replace(step, status=StepStatus.WORKING, problem=None, is_corrected=False)

@@ -13,7 +13,15 @@ from enum import StrEnum
 from threading import Event
 from typing import Protocol
 
-from modules.autonomous_actions.use_cases.call_talk import Errand, Reply, Turn, hello, sorry, wait
+from modules.autonomous_actions.use_cases.call_talk import (
+    Errand,
+    Reply,
+    Turn,
+    hello,
+    is_answering,
+    sorry,
+    wait,
+)
 from shared.actions import StepProblem
 from shared.ask_ai import AiError, AiProblem
 from shared.voice.ear import BYTES_PER_S, PIECE_S
@@ -32,6 +40,9 @@ _MAX_SPEECH_S = 60.0
 _OVERLAP_S = 1.0
 # Au-delà, l'interlocuteur raccrocherait.
 _MAX_WAIT_S = 20.0
+# Réponses de l'IA jetées parce que l'autre parlait encore. Une annonce en boucle viderait sinon
+# le quota de la journée ; après, Iris parle quand même.
+_MAX_THROWN = 5
 
 
 class CallLine(Protocol):
@@ -70,6 +81,10 @@ class CallEnd(StrEnum):
     BROKEN = "broken"
     # L'appli n'a pas lancé l'appel.
     NOT_CALLED = "not_called"
+    # La voix, l'oreille ou le micro ne marche pas : personne n'a été appelé.
+    NOT_READY = "not_ready"
+    # La personne est déjà au téléphone.
+    ALREADY_ON_CALL = "already_on_call"
     # La personne a pris l'appel, ou l'a arrêté.
     TAKEN_OVER = "taken_over"
     STOPPED = "stopped"
@@ -91,6 +106,8 @@ PROBLEMS = {
     CallEnd.AI_FAILED: StepProblem.AI_FAILED,
     CallEnd.BROKEN: StepProblem.CALL_BROKEN,
     CallEnd.NOT_CALLED: StepProblem.NOT_CALLED,
+    CallEnd.NOT_READY: StepProblem.NOT_READY,
+    CallEnd.ALREADY_ON_CALL: StepProblem.ALREADY_ON_CALL,
 }
 
 
@@ -130,13 +147,14 @@ class _Conversation:
         self._stopped = stopped
         self._speech = SpeechEnd()
         self._turns: list[Turn] = []
+        self._spare = _MAX_THROWN
 
     def hold(self) -> CallResult:
         heard = self._listen(_ANSWER_S)
         if not heard:
             return self._ended(CallEnd.NO_ANSWER)
         self._add(Turn(is_iris=False, text=heard))
-        self._say(hello(self._errand.owner, self._language))
+        self._greet()
         while not self._is_finished():
             try:
                 reply = self._reply()
@@ -152,7 +170,7 @@ class _Conversation:
             heard = self._listen(_PATIENCE_S)
             if not heard:
                 break
-            self._add(Turn(is_iris=False, text=heard))
+            self._answer(heard)
         return self._ended(CallEnd.CUT)
 
     def _ended(self, end: CallEnd, text: str = "") -> CallResult:
@@ -165,17 +183,27 @@ class _Conversation:
         self._turns.append(turn)
         self._tools.on_turn(turn)
 
+    def _answer(self, heard: str) -> None:
+        self._add(Turn(is_iris=False, text=heard))
+        if is_answering(heard):
+            # Une annonce parlait avant, ou on vient de lui passer l'appel : à qui parle-t-il ?
+            self._greet()
+
     # ─── Parler ───────────────────────────────────────────────────────────────
+
+    def _greet(self) -> None:
+        self._say(hello(self._errand.owner, self._language))
 
     def _reply(self) -> Reply | None:
         """La prochaine réplique, une fois que l'autre a vraiment fini. `None` : appel terminé."""
         while True:
             reply = self._thought()
-            more = self._listen(0.0)
+            more = self._listen(0.0) if self._spare else ""
             if not more:
                 return None if self._is_finished() else reply
             # Il cherchait ses mots : la réplique ne répond qu'au début.
-            self._add(Turn(is_iris=False, text=more))
+            self._spare -= 1
+            self._answer(more)
 
     def _thought(self) -> Reply:
         try:

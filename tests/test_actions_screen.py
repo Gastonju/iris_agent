@@ -788,6 +788,8 @@ def test_what_leaves_for_the_ai_is_said_exactly() -> None:
     for told in (sends, ACTIONS_AI_DESCRIPTION):
         assert "ni ta liste de contacts" in told and "ni tes contacts" not in told
         assert "les fiches pas encore terminées" in told and told in _EN_TRANSLATIONS
+        # Un appel mené par Iris : ce que la personne y a écrit part aussi, et ce qui s'entend.
+        assert "Quand Iris téléphone" in told and "« Quoi dire »" in told and "entend" in told
 
 
 def test_a_paused_module_offers_to_start_again(show: Show) -> None:
@@ -1131,8 +1133,8 @@ def test_a_missing_field_stops_being_shown_once_filled(show: Show) -> None:
             replace(_TO_CALL, to_say="Demander s'il vient"),
             "Confirmer : Iris appelle",
             "Iris appelle avec ton téléphone, dit ton nom et que c'est une IA, puis parle à ta "
-            "place. Ce que l'autre répond est écrit sur ton PC et envoyé à l'IA (Groq), sans rien "
-            "enregistrer. Tu peux reprendre la main à tout moment.",
+            "place. Ce qu'elle entend est transformé en texte sur ton PC, puis envoyé à l'IA "
+            "(Groq). L'appel n'est pas enregistré. Tu peux reprendre la main à tout moment.",
         ),
         (_COPY, "Confirmer et copier le texte", "Copie le message. Tu le colles où tu veux."),
     ],
@@ -1195,11 +1197,35 @@ def test_a_normal_call_only_waits_for_the_line(show: Show) -> None:
     assert not shown_button(screen, "Confirmer et appeler").isEnabled()
 
 
+def test_the_cable_can_be_reached_in_one_click(show: Show) -> None:
+    actions = FakeActions(_IRIS_TALKS)
+    actions.need = TalkNeed.CABLE
+    screen = show(actions)
+    links = [one for one in screen.findChildren(QLabel) if "https://www.vb-cable.com" in one.text()]
+    assert len(links) == 1 and links[0].isVisible() and links[0].openExternalLinks()
+    actions.need = TalkNeed.EAR
+    actions.changed.emit()
+    assert not links[0].isVisible()
+
+
+@pytest.mark.parametrize("action", [_TO_CALL, _CALL], ids=["appel", "réservation"])
+def test_a_second_call_waits_for_the_one_of_iris(show: Show, action: Action) -> None:
+    actions = FakeActions(action)
+    screen = show(actions)
+    actions.put(1, status=StepStatus.OPENED)
+    busy = actions_step_card.NEED_TEXTS[TalkNeed.BUSY]
+    name = "Appeler à nouveau" if isinstance(action, Message) else "Appeler le 0476000000"
+    assert shown_button(screen, name).isEnabled() and busy not in shown_text(screen)
+    actions.need = TalkNeed.BUSY
+    actions.changed.emit()
+    assert not shown_button(screen, name).isEnabled() and busy in shown_text(screen)
+
+
 def test_the_card_follows_a_call_led_by_iris(show: Show) -> None:
     actions = FakeActions(_IRIS_TALKS)
     screen = show(actions)
     actions.put(1, status=StepStatus.WORKING)
-    assert "Iris est au téléphone." in shown_text(screen)
+    assert "Iris s'occupe de l'appel." in shown_text(screen)
     actions.put(1, status=StepStatus.DONE, result="Il vient à 20 h.")
     assert "Il vient à 20 h." in shown_text(screen)
     # La personne a repris la main : Iris n'a rien à rapporter.
@@ -2846,7 +2872,7 @@ def test_the_name_for_bookings_is_kept(show: Show) -> None:
     actions = FakeActions()
     actions.booking_name = "Martin"
     screen = show(actions, "Réglages")
-    name = _named(screen, "Nom pour les réservations")
+    name = _named(screen, "Ton nom")
     assert name.text() == "Martin"
     _write(name, "  Marie   Martin ")
     # Un autre changement n'efface pas ce qui se tape.
@@ -3025,7 +3051,7 @@ def test_what_the_pc_refuses_is_said(show: Show, monkeypatch: pytest.MonkeyPatch
     assert refused not in shown_text(screen) and actions.contacts == ()
 
     actions.is_disk_full = True
-    name = _named(screen, "Nom pour les réservations")
+    name = _named(screen, "Ton nom")
     _write(name, "Durand")
     QTest.keyClick(name, Qt.Key.Key_Return)
     assert refused in shown_text(screen) and name.text() == "Durand"
@@ -3205,7 +3231,7 @@ def test_a_broken_memory_can_start_over(show: Show, monkeypatch: pytest.MonkeyPa
     actions.can_start_over = True
     _click(screen, "Repartir à zéro")
     assert "Rien ne peut être retenu" not in shown_text(screen)
-    assert actions.contacts == () and _named(screen, "Nom pour les réservations").text() == ""
+    assert actions.contacts == () and _named(screen, "Ton nom").text() == ""
 
 
 def test_a_memory_that_opens_again_has_not_failed(

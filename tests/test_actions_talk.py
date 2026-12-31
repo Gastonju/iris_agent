@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import time
 from pathlib import Path
 
 import pytest
@@ -14,14 +15,22 @@ from modules.autonomous_actions.use_cases.call_talk import Errand
 from modules.autonomous_actions.use_cases.hold_call import PROBLEMS, CallEnd
 from shared.actions import Booking, BookingKind, Contact, Message, StepProblem, StepStatus, Way
 from shared.launcher.actions_controls import TalkNeed
-from tests._actions import ActionsBench, FakeTalker
+from tests._actions import NOW, ActionsBench, FakeTalker
 
 NUMBER = "+33612345678"
 THOMAS = Contact("Thomas", NUMBER)
 ASK = "Demander s'il vient"
 CALL = Message("Thomas", way=Way.PHONE, phone=NUMBER, to_say=ASK)
 NORMAL = replace(CALL, to_say=" ")
-TABLE = Booking(BookingKind.TABLE, "", "Chez Ada", way=Way.PHONE, phone=NUMBER)
+TABLE = Booking(
+    BookingKind.TABLE,
+    place="Chez Ada",
+    day=NOW.date(),
+    time=time(20),
+    people=2,
+    way=Way.PHONE,
+    phone=NUMBER,
+)
 
 
 class Scene:
@@ -109,6 +118,11 @@ def test_one_call_at_a_time(scene: Scene) -> None:
     assert not actions.confirm(actions.add(NORMAL), NORMAL)
     actions.open_again(opened)
     assert not actions.call(THOMAS) and scene.bench.desktop.opened == []
+    # Une réservation par téléphone montre d'abord quoi dire : elle n'appelle pas encore.
+    booked = scene.bench.confirm(TABLE)
+    assert scene.bench.step(booked).status is StepStatus.OPENED
+    actions.open_again(booked)
+    assert scene.bench.desktop.opened == []
     # Un message, lui, s'ouvre quand même.
     written = replace(CALL, way=Way.WHATSAPP, text="Salut")
     scene.bench.confirm(written)
@@ -120,6 +134,14 @@ def test_one_call_at_a_time(scene: Scene) -> None:
 def test_turning_the_module_off_hangs_up(scene: Scene) -> None:
     step_id = scene.bench.confirm(CALL)
     scene.actions.set_enabled(False)
+    assert not scene.actions.is_talking
+    assert scene.bench.step(step_id).status is StepStatus.DRAFT
+
+
+def test_taking_the_ai_consent_back_hangs_up(scene: Scene) -> None:
+    """Sans l'IA, Iris ne ferait que déranger quelqu'un pour s'excuser."""
+    step_id = scene.bench.confirm(CALL)
+    scene.actions.set_ai_consent(False)
     assert not scene.actions.is_talking
     assert scene.bench.step(step_id).status is StepStatus.DRAFT
 

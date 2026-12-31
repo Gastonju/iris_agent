@@ -156,6 +156,27 @@ def test_someone_who_goes_on_is_not_interrupted() -> None:
     assert "Trop tôt." not in call.said and call.said[1:] == [ASK.say, BYE.say]
 
 
+def test_whoever_takes_the_call_is_told_it_is_an_ai() -> None:
+    """Une annonce d'attente parlait d'abord : la personne qui décroche n'a rien entendu."""
+    waiting, hello_ = "Veuillez patienter.", hello("Ada", "fr")
+    call = FakeCall(_TALK, [], _TALK, [], _TALK, words=[waiting, "Allô ?", "Oui."])
+    call.replies = [ASK, ASK, BYE]
+    assert call.hold().end is CallEnd.DONE
+    assert call.said == [hello_, ASK.say, hello_, ASK.say, BYE.say]
+    # Décroché pendant que l'IA réfléchissait.
+    call = FakeCall(_TALK, [SPEECH + SILENCE], [], _TALK, words=[waiting, "Oui, allô ?", "Oui."])
+    call.replies = [Reply("Trop tôt."), ASK, BYE]
+    assert call.hold().end is CallEnd.DONE
+    assert call.said == [hello_, hello_, ASK.say, BYE.say]
+
+
+def test_an_announcement_that_loops_does_not_empty_the_quota() -> None:
+    call = FakeCall(_TALK, [SPEECH + SILENCE] * 500, words=["Restez en ligne."] * 500)
+    call.replies = [ASK] * 14 + [BYE] + [ASK] * 500
+    call.hold()
+    assert len(call.asked) <= 20
+
+
 @pytest.mark.parametrize("after", [0, 1, 2])
 def test_the_other_can_hang_up_at_any_time(after: int) -> None:
     call = FakeCall(_TALK, [], _TALK, words=["Allô ?", "Oui."])

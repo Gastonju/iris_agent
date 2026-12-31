@@ -15,15 +15,21 @@ from contextlib import suppress
 from dataclasses import dataclass
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
+from typing import TYPE_CHECKING
 
 from modules.autonomous_actions.adapters.phone_link import AppNotReady, OngoingCall
 from shared.app_settings import SettingsStore
+from shared.launcher.actions_controls import TalkNeed
 from shared.voice.ear import BYTES_PER_S
+
+if TYPE_CHECKING:
+    from PySide6.QtMultimedia import QAudioDevice
 
 logger = logging.getLogger(__name__)
 
-# Les vrais micros, à remettre après l'appel. Sur le disque : Iris peut s'arrêter au milieu.
-_OWN_MICROPHONES = "actions_own_microphones"
+# Les vrais micros, à remettre après l'appel, et celui qui les remplace (`_LENT`). Sur le disque :
+# Iris peut s'arrêter au milieu.
+_OWN_MICROPHONES, _LENT = "actions_own_microphones", "lent"
 # Noms donnés par le câble à ses deux bouts, les mêmes dans toutes les langues.
 _CABLE, _CABLE_ENTRY, _CABLE_EXIT = "VB-Audio Virtual Cable", "CABLE Input", "CABLE Output"
 _HEAR_S = 0.2
@@ -47,49 +53,68 @@ class WindowsCall:
     """Voir `CallDevices`."""
 
     def __init__(self, settings: SettingsStore) -> None:
-        """Remet les vrais micros si Iris s'est arrêtée au milieu d'un appel.
+        """Ne touche à rien.
 
         Args:
-            settings: Où ils sont retenus pendant un appel.
+            settings: Où les vrais micros sont retenus pendant un appel.
         """
         self._settings = settings
         self._cable: _Cable | None = None
-        self.give_microphone_back()
 
     @property
-    def is_ready(self) -> bool:
-        """Voir `CallDevices.is_ready`."""
+    def need(self) -> TalkNeed | None:
+        """Voir `CallDevices.need`."""
+        from PySide6.QtMultimedia import QMediaDevices
+
         self._cable = _find_cable()
-        return self._cable is not None
+        if self._cable is None:
+            return TalkNeed.CABLE
+        used = QMediaDevices.defaultAudioOutput(), QMediaDevices.defaultAudioInput()
+        # En s'installant, le câble prend parfois leur place : la personne n'entendrait rien, et
+        # Iris s'écouterait elle-même.
+        is_taken = {_id_of(one) for one in used} & {self._cable.entry, self._cable.exit}
+        return TalkNeed.SOUND if is_taken else None
 
     def lend_microphone(self) -> None:
         """Voir `CallDevices.lend_microphone`."""
         from shared.voice.windows_sound import ROLES, default_microphones, set_default_microphone
 
         cable = self._found_cable()
-        own = {str(role): name for role, name in default_microphones().items()}
-        others = {role: name for role, name in own.items() if name != cable.exit}
-        self._settings.set(_OWN_MICROPHONES, {**self._kept(), **others})
+        now = default_microphones()
+        if set(now) != set(ROLES):
+            # Prêté sans savoir lequel rendre, il ne reviendrait jamais.
+            raise OSError("vrai micro illisible")
+        own = {str(role): name for role, name in now.items() if name != cable.exit}
+        self._keep({**self._kept(), **own}, cable.exit)
         for role in ROLES:
             set_default_microphone(role, cable.exit)
 
-    def give_microphone_back(self) -> None:
+    def give_microphone_back(self) -> bool:
         """Voir `CallDevices.give_microphone_back`."""
-        kept = self._kept()
+        kept, lent = self._kept(), self._lent()
         if not kept:
-            return
-        from shared.voice.windows_sound import default_microphones, set_default_microphone
+            return True
+        from shared.voice.windows_sound import set_default_microphone
 
-        cable = _find_cable()
-        try:
-            now = default_microphones()
-            for role, name in kept.items():
-                # Changé à la main pendant l'appel : c'est ce choix qui compte.
-                if cable is not None and now.get(int(role)) == cable.exit:
-                    set_default_microphone(int(role), name)
-        except OSError as error:
-            logger.warning("Micro non remis : %s.", error)
-        self._settings.set(_OWN_MICROPHONES, None)
+        for role, name in _still_lent(kept, lent).items():
+            # L'un peut être débranché : les autres reviennent quand même.
+            with suppress(OSError):
+                set_default_microphone(int(role), name)
+        left = _still_lent(kept, lent)
+        self._keep(left, lent)
+        if left:
+            logger.warning("Micro pas encore remis, pour %d usages.", len(left))
+        return not left
+
+    def is_on_call(self) -> bool:
+        """Voir `CallDevices.is_on_call`."""
+        end = time.monotonic() + _HANG_UP_S
+        call = OngoingCall()
+        while time.monotonic() < end:
+            with suppress(AppNotReady):
+                return call.is_on()
+            time.sleep(_RETRY_S)
+        raise OSError("appli muette")
 
     def open_line(self, stopped: Event) -> _Line:
         """Voir `CallDevices.open_line`."""
@@ -115,14 +140,25 @@ class WindowsCall:
             raise OSError("câble absent")
         return self._cable
 
+    def _keep(self, microphones: dict[str, str], lent: str) -> None:
+        kept = {**microphones, _LENT: lent} if microphones else None
+        self._settings.set(_OWN_MICROPHONES, kept)
+
     def _kept(self) -> dict[str, str]:
-        kept = self._settings.get(_OWN_MICROPHONES)
-        if not isinstance(kept, dict):
+        """Les vrais micros pas encore rendus, par usage."""
+        return {role: name for role, name in self._noted().items() if role != _LENT}
+
+    def _lent(self) -> str:
+        return self._noted().get(_LENT, "")
+
+    def _noted(self) -> dict[str, str]:
+        noted = self._settings.get(_OWN_MICROPHONES)
+        if not isinstance(noted, dict):
             return {}
         return {
-            role: name
-            for role, name in kept.items()
-            if role.isdecimal() and isinstance(name, str) and name
+            key: name
+            for key, name in noted.items()
+            if (key == _LENT or key.isdecimal()) and isinstance(name, str) and name
         }
 
 
@@ -205,13 +241,31 @@ def create_windows_call(settings: SettingsStore) -> WindowsCall | None:
     return WindowsCall(settings) if platform.system() == "Windows" else None
 
 
+def _still_lent(kept: dict[str, str], lent: str) -> dict[str, str]:
+    """Ceux que `lent` remplace encore, ou dont Windows ne dit rien.
+
+    Un micro choisi à la main pendant l'appel n'y est plus : c'est ce choix qui compte.
+    """
+    from shared.voice.windows_sound import default_microphones
+
+    try:
+        now = default_microphones()
+    except OSError:
+        return kept
+    return {role: name for role, name in kept.items() if now.get(int(role), lent) == lent}
+
+
+def _id_of(device: QAudioDevice) -> str:
+    return bytes(device.id().data()).decode()
+
+
 def _find_cable() -> _Cable | None:
-    from PySide6.QtMultimedia import QAudioDevice, QMediaDevices
+    from PySide6.QtMultimedia import QMediaDevices
 
     def end_named(name: str, devices: Iterable[QAudioDevice]) -> str:
         found = (one for one in devices if one.description().startswith(name))
         cable = next((one for one in found if _CABLE in one.description()), None)
-        return "" if cable is None else bytes(cable.id().data()).decode()
+        return "" if cable is None else _id_of(cable)
 
     entry = end_named(_CABLE_ENTRY, QMediaDevices.audioOutputs())
     exit_ = end_named(_CABLE_EXIT, QMediaDevices.audioInputs())
