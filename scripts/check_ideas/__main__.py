@@ -92,7 +92,7 @@ def _month_ends(first: date, last: date) -> Iterator[date]:
 
 
 def _show_trials(trials: Iterable[Trial]) -> None:
-    """Journalise un tableau, prêt pour `docs/ideas-replay.md`, sans oublier ce qui a échoué."""
+    """Journalise les tableaux de `docs/ideas-replay.md`, sans oublier ce qui a échoué."""
     titles = {hypothesis.signal.value: hypothesis.title for hypothesis in HYPOTHESES}
     titles |= {recipe.value: title.split(" :")[0] for recipe, title in RECIPES.items()}
     found = {trial.name: trial for trial in trials}
@@ -104,6 +104,14 @@ def _show_trials(trials: Iterable[Trial]) -> None:
     for name, title in titles.items():
         cells = _cells(found[name]) if name in found else ["pas mesuré"]
         logger.info("| %s |", " | ".join([name, title, *cells]))
+    # Une avance qui tient à une seule année se voit ici, pas dans la moyenne.
+    years = sorted({year for trial in found.values() for year in trial.whole.by_year})
+    logger.info("\n| | %s |", " | ".join(map(str, years)))
+    logger.info("|---%s|", "|---" * len(years))
+    for name, trial in found.items():
+        by_year = trial.whole.by_year
+        leads = [_points(by_year[year][0]) if year in by_year else "aucun" for year in years]
+        logger.info("| %s | %s |", name, " | ".join(leads))
     kept = [trial.name for trial in found.values() if trial.is_kept]
     logger.info("Gardés : %s", ", ".join(kept) or "aucun")
 
