@@ -11,12 +11,8 @@ import pytest
 
 from modules.planner.adapters.google_agenda import GOOGLE_API_URL, GoogleAgenda
 from modules.planner.adapters.outlook_agenda import OUTLOOK_API_URL, OutlookAgenda
-from modules.planner.adapters.web_api import WebApi
-from modules.planner.use_cases.sync_agenda import (
-    NotFoundError,
-    SignedOutError,
-    UnavailableError,
-)
+from shared.accounts.errors import NotFoundError, SignedOutError, UnavailableError
+from shared.accounts.web_api import WebApi
 from shared.agenda import MAX_TITLE_CHARS, Event, EventKey
 from shared.clean_text import clean_line
 from tests._fake_agendas import FakeServer

@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import Event, Thread
+from unittest.mock import Mock
 
 import numpy
 import pytest
@@ -32,6 +33,7 @@ from modules.autonomous_actions.use_cases.spoken_call import (
 )
 from modules.autonomous_actions.wake_word import WakeWord
 from shared.actions import MAX_CONTACTS, Contact
+from shared.contact_accounts import ContactAccount, ContactAccountStatus, ContactSource
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.iris_memory.entities.consent import ConsentFeature
@@ -1035,6 +1037,30 @@ def test_a_new_request_is_searched_in_all_the_contacts(tmp_path: Path) -> None:
     assert "Appeler Marc Adam ?" in scene.card
     scene.say("Hi Iris, appelle Marc")
     assert "Qui veux-tu appeler ?" in scene.card
+
+
+def test_someone_known_without_a_number_is_not_said_unknown(tmp_path: Path) -> None:
+    lea, leo = Contact("Léa Petit", email="lea@example.com"), Contact("Léo Petit", NUMBER)
+    scene = Scene(tmp_path, lea, leo)
+    scene.say("Hi Iris, appelle Léa Petit")
+    assert "« Léa Petit » n'a pas de numéro" in scene.card
+    # Le nom est sûr : personne d'autre n'est proposé.
+    assert "Léo" not in scene.card and "Léo Petit" not in scene.buttons
+
+
+@pytest.mark.parametrize(
+    ("status", "is_told"), [("absent", True), ("connected", False), ("expired", False)]
+)
+def test_an_unknown_name_says_how_to_bring_the_contacts(
+    tmp_path: Path, status: str, is_told: bool
+) -> None:
+    """Gaston ne veut pas écrire ses contacts lui-même : ils viennent de son compte."""
+    scene = Scene(tmp_path)
+    account = ContactAccount(ContactSource.GOOGLE, ContactAccountStatus(status))
+    scene.bench.actions._accounts = Mock(accounts=lambda: (account,))
+    scene.say("Hi Iris, appelle le plombier")
+    assert ("Connecte ton compte Google ou iCloud" in scene.card) is is_told
+    assert "ajoute son numéro" in scene.card.lower()
 
 
 def test_a_long_shared_name_leaves_room_for_the_number(tmp_path: Path) -> None:

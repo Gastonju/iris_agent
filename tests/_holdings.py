@@ -39,8 +39,10 @@ class FakeVault:
             self.secrets[name] = value
         return self.is_answering
 
-    def delete(self, name: str) -> None:
-        self.secrets.pop(name, None)
+    def delete(self, name: str) -> bool:
+        if self.is_answering:
+            self.secrets.pop(name, None)
+        return self.is_answering
 
 
 Closes = Sequence[float | None]

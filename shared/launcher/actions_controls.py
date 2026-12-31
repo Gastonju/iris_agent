@@ -7,6 +7,7 @@ from typing import Any, Protocol
 
 from shared.actions import Action, Contact, PastAction, Step
 from shared.ask_ai import AiProblem
+from shared.contact_accounts import ContactAccountControls
 from shared.launcher.module_screen import AiModuleControls
 
 
@@ -147,6 +148,11 @@ class ActionsControls(AiModuleControls, Protocol):
     @property
     def voice(self) -> VoiceControls | None:
         """Demande à la voix, `None` si elle n'existe pas ici."""
+        ...
+
+    @property
+    def accounts(self) -> ContactAccountControls | None:
+        """Comptes d'où viennent les contacts, `None` sans eux."""
         ...
 
     @property

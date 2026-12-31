@@ -117,14 +117,17 @@ def set_long_secret(name: str, value: str) -> bool:
     return True
 
 
-def delete_long_secret(name: str) -> None:
-    """Efface un secret rangé par `set_long_secret`, s'il existe."""
-    _delete_parts(name, 0)
+def delete_long_secret(name: str) -> bool:
+    """Efface un secret rangé par `set_long_secret`, s'il existe. Faux si le trousseau refuse."""
+    return _delete_parts(name, 0)
 
 
-def _delete_parts(name: str, index: int) -> None:
-    while _read(_part_name(name, index)) is not None and delete_api_key(_part_name(name, index)):
+def _delete_parts(name: str, index: int) -> bool:
+    while _read(_part_name(name, index)) is not None:
+        if not delete_api_key(_part_name(name, index)):
+            return False
         index += 1
+    return True
 
 
 def _part_name(name: str, index: int) -> str:

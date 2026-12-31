@@ -38,11 +38,13 @@ class _Content:
     @cached_property
     def people(self) -> tuple[Contact, ...]:
         """Chaque personne une fois, dans le même ordre."""
-        written = {one.name.casefold() for one in self.contacts if not one.source}
+        written = {one.name.casefold(): one for one in self.contacts if not one.source}
         found: dict[tuple[str, str], Contact] = {}
         for one in self.contacts:
             name = one.name.casefold()
-            if one.source and name in written:
+            mine = written.get(name) if one.source else None
+            # Sans numéro, celui que la personne a écrit ne cache pas celui qui en a un.
+            if mine is not None and (mine.phone or not one.phone):
                 continue
             # Le même nom et le même numéro, dans deux comptes : une seule personne.
             key = (name, (one.phone or one.email).casefold() if one.source else "")
@@ -84,7 +86,8 @@ class SealedNotebook:
     def contacts(self) -> tuple[Contact, ...]:
         """Contacts, par ordre alphabétique, sans regarder les accents ni les majuscules.
 
-        Écrit par la personne, un contact gagne sur ceux du même nom venus d'un compte.
+        Écrit par la personne, un contact gagne sur ceux du même nom venus d'un compte, sauf s'il
+        n'a pas de numéro et qu'eux en ont un.
         """
         return self._content.people
 

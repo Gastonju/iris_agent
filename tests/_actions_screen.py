@@ -27,6 +27,7 @@ from shared.actions import (
 )
 from shared.ask_ai import AiProblem
 from shared.clean_text import several_lines
+from shared.contact_accounts import ContactAccountControls
 from shared.launcher.actions_controls import VoiceState, WakeState
 from shared.module_status import ModuleStatus
 
@@ -113,6 +114,7 @@ class FakeActions(QObject):
         super().__init__()
         self._ids = count(1)
         self.voice = voice
+        self.accounts: ContactAccountControls | None = None
         self.hands_free: FakeHandsFree | None = None
         self.status, self.ai_consent_granted = ModuleStatus.RUNNING, True
         self.request, self.is_thinking = "", False

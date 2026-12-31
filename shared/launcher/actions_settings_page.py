@@ -12,6 +12,7 @@ from shared.actions import MAX_CONTACTS, MAX_SHORT_CHARS, Contact
 from shared.clean_text import clean_line
 from shared.email_address import is_email
 from shared.i18n import tr
+from shared.launcher.actions_accounts_card import ContactAccountsCard
 from shared.launcher.actions_ask_page import ACTIONS_AI_DESCRIPTION, ACTIONS_AI_TITLE
 from shared.launcher.actions_controls import ActionsControls, VoiceState, WakeState
 from shared.launcher.actions_fields import (
@@ -126,6 +127,8 @@ class SettingsPage(QWidget):
         self._layout.addWidget(self._general)
         self._layout.addWidget(build_settings_section(theme, tr("Réservations"), [name_row]))
         self._layout.addWidget(self._name_refused)
+        if actions.accounts is not None:
+            self._layout.addWidget(ContactAccountsCard(theme, actions.accounts))
         self._layout.addWidget(self._contacts)
         self._refresh()
         actions.changed.connect(self._refresh)

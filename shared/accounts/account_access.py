@@ -10,13 +10,9 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from modules.planner.adapters.provider import Identity, Provider
-from modules.planner.adapters.web_api import read_json
-from modules.planner.use_cases.sync_agenda import (
-    MissingAccessError,
-    SignedOutError,
-    UnavailableError,
-)
+from shared.accounts.errors import MissingAccessError, SignedOutError, UnavailableError
+from shared.accounts.provider import Identity, Provider
+from shared.accounts.web_api import read_json
 from shared.security.keyring_manager import (
     delete_long_secret,
     get_long_secret,
@@ -48,7 +44,7 @@ class AccountAccess:
         provider: Provider,
         identity: Identity,
         client: Callable[[], httpx.Client],
-        account: str,
+        secret_name: str,
     ) -> None:
         """Retrouve l'accès gardé, s'il y en a un.
 
@@ -56,11 +52,12 @@ class AccountAccess:
             provider: Service.
             identity: Iris auprès de ce service.
             client: Donne le client réseau.
-            account: Place du compte (« google », « google-2 »).
+            secret_name: Sous quel nom l'accès est gardé. Un par usage et par compte. En changer
+                déconnecterait tout le monde.
         """
         self._provider, self._identity, self._client = provider, identity, client
-        self._secret_name = f"agenda_{account}"
-        # La lecture des agendas et le bouton « Se déconnecter » sont sur deux fils.
+        self._secret_name = secret_name
+        # La lecture du compte et le bouton « Se déconnecter » sont sur deux fils.
         self._lock = threading.Lock()
         self._refresh_token = get_long_secret(self._secret_name)
         self._access_token = ""

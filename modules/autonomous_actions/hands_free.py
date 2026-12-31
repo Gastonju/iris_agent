@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
 from modules.autonomous_actions.autonomous_actions import AutonomousActions
-from modules.autonomous_actions.use_cases.recipient import MAX_CHOICES, closest, to_call
+from modules.autonomous_actions.use_cases.recipient import MAX_CHOICES, closest, named, to_call
 from modules.autonomous_actions.use_cases.spoken_call import (
     after_wake_word,
     is_no,
@@ -25,6 +25,7 @@ from modules.autonomous_actions.use_cases.spoken_call import (
 )
 from modules.autonomous_actions.wake_word import WakeWord
 from shared.actions import Contact
+from shared.contact_accounts import ContactAccountStatus
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.actions_controls import VoiceState, WakeState
@@ -57,6 +58,14 @@ TOO_MANY = (
     "{topic} contacts portent ce nom, en voici trois. Dis le nom entier, ou clique.",
 )
 NOT_FOUND = ("« {topic} » n'est pas dans tes contacts", "Ajoute son numéro, puis redemande-moi.")
+NOT_CONNECTED = (
+    "« {topic} » n'est pas dans tes contacts",
+    "Connecte ton compte Google ou iCloud dans les réglages d'Iris, ou ajoute son numéro.",
+)
+NO_NUMBER = (
+    "« {topic} » n'a pas de numéro",
+    "Ajoute-le à ce contact, puis redemande-moi.",
+)
 TO_FINISH = (
     "À toi de lancer l'appel",
     "Ton appli d'appels est ouverte. Appuie sur « Appeler », ou compose le numéro.",
@@ -67,7 +76,7 @@ NO_APP = (
 )
 CARD_TEXTS = (
     *(*LISTENING, *NOT_A_CALL, *CALLING, *IS_IT, *WHICH_ONE, *TOO_MANY),
-    *(*NOT_FOUND, *TO_FINISH, *NO_APP, _CLOSE, _STOP),
+    *(*NOT_FOUND, *NOT_CONNECTED, *NO_NUMBER, *TO_FINISH, *NO_APP, _CLOSE, _STOP),
 )
 # Au-delà, deux numéros côte à côte ne se liraient plus en entier sur leur bouton.
 _MAX_NAMESAKE_CHARS = 20
@@ -220,9 +229,12 @@ class HandsFree(QObject):
         if len(found) == 1:
             self._call_soon(found[0])
             return
+        if not found and named(name, contacts):
+            self._show(NO_NUMBER, _READING_MS, topic=name)
+            return
         choices = found or closest(name, contacts)
         if not choices:
-            self._show(NOT_FOUND, _READING_MS, topic=name)
+            self._show(NOT_FOUND if self._has_account() else NOT_CONNECTED, _READING_MS, topic=name)
             return
         shown = choices[:MAX_CHOICES]
         buttons = [(_label(one, choices), partial(self._call_soon, one)) for one in shown]
@@ -233,6 +245,11 @@ class HandsFree(QObject):
         else:
             self._show(WHICH_ONE, _CHOOSING_MS, buttons=buttons)
         self._choices = choices
+
+    def _has_account(self) -> bool:
+        accounts = self._actions.accounts
+        known = () if accounts is None else accounts.accounts()
+        return any(one.status is not ContactAccountStatus.ABSENT for one in known)
 
     # ─── L'appel ──────────────────────────────────────────────────────────────
 

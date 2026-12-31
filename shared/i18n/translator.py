@@ -899,6 +899,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "« {topic} » n'est pas dans tes contacts": "“{topic}” isn't in your contacts",
     "Ajoute son numéro, puis redemande-moi.": "Add their number, then ask me again.",
+    "Connecte ton compte Google ou iCloud dans les réglages d'Iris, ou ajoute son numéro.": (
+        "Connect your Google or iCloud account in Iris's settings, or add their number."
+    ),
+    "« {topic} » n'a pas de numéro": "“{topic}” has no number",
+    "Ajoute-le à ce contact, puis redemande-moi.": "Add one to this contact, then ask me again.",
     "À toi de lancer l'appel": "Your turn to start the call",
     "Ton appli d'appels est ouverte. Appuie sur « Appeler », ou compose le numéro.": (
         "Your calling app is open. Press “Call”, or dial the number."
@@ -1014,6 +1019,92 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Tes contacts ne s'ouvrent pas pour l'instant.": "Your contacts can't be opened right now.",
     "Chiffrés sur ce PC. Cette liste ne part jamais à l'IA.": (
         "Encrypted on this PC. This list never goes to the AI."
+    ),
+    # Autonomous Actions : comptes d'où viennent les contacts
+    # (shared/launcher/actions_accounts_card.py)
+    (
+        "Iris lit tes contacts, sans rien changer dans ton compte. La liste est chiffrée sur ce PC "
+        "et ne part jamais à l'IA."
+    ): (
+        "Iris reads your contacts and changes nothing in your account. The list is encrypted on "
+        "this PC and never goes to the AI."
+    ),
+    "Pour Gmail ou un téléphone Android.": "For Gmail or an Android phone.",
+    "Pour un iPhone.": "For an iPhone.",
+    "Connecter Google": "Connect Google",
+    "Connecter iCloud": "Connect iCloud",
+    "Se reconnecter": "Sign in again",
+    "Mettre à jour": "Update",
+    "Iris lit tes contacts…": "Iris is reading your contacts…",
+    "Connecté, contacts pas encore lus.": "Signed in, contacts not read yet.",
+    "Contacts : {n} · lus le {day} à {time}": "Contacts: {n} · read on {day} at {time}",
+    "Google n'a pas donné l'accès à tes contacts. Recommence, et accepte-le.": (
+        "Google did not give access to your contacts. Try again, and accept it."
+    ),
+    (
+        "Google ne laisse pas encore Iris lire tes contacts. Tu n'y es pour rien : réessaie dans "
+        "quelques jours."
+    ): (
+        "Google does not let Iris read your contacts yet. It is not your fault: try again in a "
+        "few days."
+    ),
+    "Pas de réponse pour l'instant. Vérifie ta connexion Internet, puis réessaie.": (
+        "No answer right now. Check your Internet connection, then try again."
+    ),
+    "Vérifie ton adresse Apple, comme prenom@icloud.com.": (
+        "Check your Apple address, like name@icloud.com."
+    ),
+    (
+        "Ce n'est pas un mot de passe pour application : Apple en donne un de seize lettres, comme "
+        "abcd-efgh-ijkl-mnop. N'écris jamais ici ton mot de passe habituel."
+    ): (
+        "This is not an app-specific password: Apple gives one made of sixteen letters, like "
+        "abcd-efgh-ijkl-mnop. Never type your usual password here."
+    ),
+    "Iris n'a pas pu enregistrer ces contacts sur ce PC. Réessaie.": (
+        "Iris could not save these contacts on this PC. Try again."
+    ),
+    "Iris n'a pas pu tout retirer de ce PC. Réessaie.": (
+        "Iris could not remove everything from this PC. Try again."
+    ),
+    (
+        "Apple refuse cette adresse ou ce mot de passe. Vérifie-les, ou crée un nouveau mot de "
+        "passe pour application."
+    ): (
+        "Apple refuses this address or this password. Check them, or create a new app-specific "
+        "password."
+    ),
+    "Apple demande un mot de passe à part, fait pour Iris. Il se crée en trois étapes :": (
+        "Apple asks for a separate password, made for Iris. Creating it takes three steps:"
+    ),
+    "Ouvre account.apple.com et connecte-toi.": "Open account.apple.com and sign in.",
+    (
+        "Dans « Connexion et sécurité », choisis « Mots de passe pour applications », puis génère "
+        "un mot de passe. Appelle-le Iris."
+    ): (
+        "In “Sign-In and Security”, choose “App-Specific Passwords”, then generate a password. "
+        "Name it Iris."
+    ),
+    "Copie ici les seize lettres qu'Apple affiche.": "Copy here the sixteen letters Apple shows.",
+    "Ouvrir account.apple.com": "Open account.apple.com",
+    "prenom@icloud.com": "name@icloud.com",
+    "Adresse de ton compte Apple": "Your Apple Account address",
+    "Mot de passe pour application": "App-specific password",
+    (
+        "Déconnecter Google ? Iris oublie cet accès, et retire de ce PC les contacts qui en "
+        "viennent. Dans ton compte, rien ne change."
+    ): (
+        "Sign out of Google? Iris forgets this access, and removes from this PC the contacts that "
+        "came from it. Nothing changes in your account."
+    ),
+    (
+        "Déconnecter iCloud ? Iris oublie cet accès, et retire de ce PC les contacts qui en "
+        "viennent. Dans ton compte, rien ne change. Tu peux aussi supprimer le mot de passe créé "
+        "pour Iris, sur account.apple.com."
+    ): (
+        "Sign out of iCloud? Iris forgets this access, and removes from this PC the contacts that "
+        "came from it. Nothing changes in your account. You can also delete the password made for "
+        "Iris, on account.apple.com."
     ),
     "Aucun contact. Ajoute les personnes à qui tu écris souvent.": (
         "No contacts yet. Add the people you often write to."
@@ -1542,7 +1633,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Sign out of {name}? Its events leave Iris. The “Iris” calendar stays in your account:"
         " you can delete it there."
     ),
-    # Page vue dans le navigateur à la fin de la connexion (modules/planner/adapters/sign_in.py)
+    # Page vue dans le navigateur à la fin de la connexion (shared/accounts/sign_in.py)
     "C'est fait. Tu peux fermer cette page et revenir dans Iris.": (
         "All done. You can close this page and go back to Iris."
     ),

@@ -59,6 +59,7 @@ from shared.agenda import Saved
 from shared.app_settings import SettingsStore
 from shared.ask_ai import PROBLEM_MESSAGES, AiError, AiProblem
 from shared.clean_text import clean_line, several_lines
+from shared.contact_accounts import ContactAccountControls
 from shared.i18n import tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -98,6 +99,7 @@ class AutonomousActions(QObject):
         *,
         settings: SettingsStore | None = None,
         voice: VoiceControls | None = None,
+        accounts: ContactAccountControls | None = None,
         country: str | None = None,
         now: Callable[[], datetime] = datetime.now,
         parent: QObject | None = None,
@@ -113,6 +115,7 @@ class AutonomousActions(QObject):
             settings: Réglages conservés d'un lancement à l'autre. Sans eux, le module est allumé
                 à chaque départ.
             voice: Demande à la voix, `None` si elle n'existe pas ici.
+            accounts: Comptes d'où viennent les contacts, `None` sans eux.
             country: Pays des numéros écrits sans indicatif, en deux lettres (celui du système par
                 défaut).
             now: Moment présent.
@@ -122,7 +125,7 @@ class AutonomousActions(QObject):
         self._consents, self._notebook = consents, notebook
         self._desktop, self._diary = desktop, diary
         self._create_interpreter = create_interpreter
-        self._settings, self._voice = settings, voice
+        self._settings, self._voice, self._accounts = settings, voice, accounts
         # Liée après coup par `attach_hands_free` : l'écoute a besoin du module, déjà construit.
         self._hands_free: HandsFreeControls | None = None
         self._country = country if country is not None else _system_country()
@@ -186,6 +189,11 @@ class AutonomousActions(QObject):
     def voice(self) -> VoiceControls | None:
         """Demande à la voix, `None` si elle n'existe pas ici."""
         return self._voice
+
+    @property
+    def accounts(self) -> ContactAccountControls | None:
+        """Comptes d'où viennent les contacts, `None` sans eux."""
+        return self._accounts
 
     @property
     def hands_free(self) -> HandsFreeControls | None:

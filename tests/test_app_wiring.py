@@ -39,6 +39,7 @@ from modules.article_reader.notebook import Notebook as ReadingNotebook
 from modules.article_reader.reading import ReadingMode
 from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
 from modules.autonomous_actions.autonomous_actions import AutonomousActions
+from modules.autonomous_actions.contact_accounts import ContactAccounts
 from modules.autonomous_actions.hands_free import HandsFree
 from modules.autonomous_actions.voice_request import VoiceRequest
 from modules.autonomous_actions.wake_word import WakeWord
@@ -48,7 +49,6 @@ from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
-from modules.planner.diary import PlannerDiary
 from modules.planner.planner_db import PlannerDb
 from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
@@ -230,10 +230,8 @@ def launch(
         )
         return portfolios[-1]
 
-    def _build_actions(
-        settings: SettingsStore, diary: PlannerDiary, ear: Ear
-    ) -> tuple[AutonomousActions, HandsFree]:
-        built = build_actions(settings, diary, ear)
+    def _build_actions(*parts: Any) -> tuple[AutonomousActions, HandsFree]:
+        built = build_actions(*parts)
         actions.append(built[0])
         hands_free.append(built[1])
         return built
@@ -1013,6 +1011,29 @@ def test_hi_iris_stays_silent_until_it_is_turned_on(
     # Fermer Iris ferme le micro.
     qt_app.aboutToQuit.emit()
     assert calls[-1] == "stop"
+
+
+def test_contacts_of_an_account_are_the_ones_iris_calls(
+    launch: _Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un seul carnet : ce que le compte y range, « Hi Iris » et la fenêtre le voient aussitôt."""
+    started = list[Callable[[], bool]]()
+    monkeypatch.setattr(ContactAccounts, "start", lambda _self, is_on: started.append(is_on))
+    _iris, window = launch()
+    actions = _actions(window)
+    (is_on,) = started
+    assert is_on() and isinstance(actions.accounts, ContactAccounts)
+    seen = list[bool]()
+    actions.changed.connect(lambda: seen.append(True))
+    accounts = actions.accounts
+    martial = Contact("Martial Dupont", "+33612345678", source="google")
+    assert accounts._keeper.keep_account_contacts("google", (martial,))
+    accounts.changed.emit()
+    assert seen and actions.contacts == (martial,)
+    assert actions.call(martial)
+    # Module éteint : le compte n'est plus relu.
+    actions.set_enabled(False)
+    assert not is_on()
 
 
 def test_a_tax_to_pay_is_announced_on_the_home_page_without_its_amount(
