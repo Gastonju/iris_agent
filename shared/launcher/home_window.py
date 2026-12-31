@@ -44,6 +44,14 @@ from PySide6.QtWidgets import (
 
 from shared.app_paths import app_data_dir
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
+from shared.launcher.actions_controls import ActionsControls, HandsFreeControls
+from shared.launcher.actions_screen import (
+    ACTIONS_AI_DESCRIPTION,
+    ACTIONS_AI_TITLE,
+    ActionsScreen,
+    UnsentRequest,
+)
+from shared.launcher.actions_settings_page import HANDS_FREE_MICROPHONE, HANDS_FREE_TITLE
 from shared.launcher.article_reader_screen import (
     READING_AI_DESCRIPTION,
     READING_AI_TITLE,
@@ -65,6 +73,7 @@ from shared.launcher.finance_words import (
 from shared.launcher.ideas_page import build_new_ideas_card, ideas_tile
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
+    AUTONOMOUS_ACTIONS_KEY,
     EMAIL_COACH_KEY,
     FINANCE_TRACKER_KEY,
     FOCUS_GUARD_KEY,
@@ -127,6 +136,7 @@ from shared.launcher.widgets import (
     make_paragraph,
     make_pill,
     make_status_pill,
+    scrollbar_style,
     style_frame,
 )
 from shared.launcher.writing_coach_screen import (
@@ -187,6 +197,7 @@ SCREEN_ARTICLE_READER_DETAIL = "article_reader_detail"
 SCREEN_TUTOR_DETAIL = "tutor_detail"
 SCREEN_EMAIL_COACH_DETAIL = "email_coach_detail"
 SCREEN_PORTFOLIO_DETAIL = "portfolio_detail"
+SCREEN_ACTIONS_DETAIL = "actions_detail"
 SCREEN_FINANCE_DETAIL = "finance_detail"
 # Page de réglages de chaque module décrit par `ModuleControls`.
 _MODULE_SCREENS = {
@@ -195,16 +206,18 @@ _MODULE_SCREENS = {
     ARTICLE_READER_KEY: SCREEN_ARTICLE_READER_DETAIL,
     TUTOR_KEY: SCREEN_TUTOR_DETAIL,
     PORTFOLIO_KEY: SCREEN_PORTFOLIO_DETAIL,
+    AUTONOMOUS_ACTIONS_KEY: SCREEN_ACTIONS_DETAIL,
     FINANCE_TRACKER_KEY: SCREEN_FINANCE_DETAIL,
 }
 # Leur page montre autre chose que des réglages, et se met à jour seule.
-_OWN_PAGES = (PORTFOLIO_KEY, FINANCE_TRACKER_KEY)
+_OWN_PAGES = (PORTFOLIO_KEY, AUTONOMOUS_ACTIONS_KEY, FINANCE_TRACKER_KEY)
 # Accord demandé par chacun : titre et description (textes sources en français). Email Coach
 # n'en a pas à lui : il partage celui de Writing Coach.
 _AI_CONSENTS = {
     WRITING_COACH_KEY: (WRITING_AI_TITLE, WRITING_AI_DESCRIPTION),
     ARTICLE_READER_KEY: (READING_AI_TITLE, READING_AI_DESCRIPTION),
     TUTOR_KEY: (TUTOR_AI_TITLE, TUTOR_AI_DESCRIPTION),
+    AUTONOMOUS_ACTIONS_KEY: (ACTIONS_AI_TITLE, ACTIONS_AI_DESCRIPTION),
 }
 MARKET_DATA_TITLE = "Cours et chiffres de la bourse"
 MARKET_DATA_DESCRIPTION = (
@@ -396,8 +409,22 @@ _PLACEHOLDER_RANGE_SUMMARY = RangeSummaryView(
 # "Consentements") : clé d'icône, nom du consentement, description, nom du
 # module demandeur, plan de ce module. Valeurs de présentation.
 _PLACEHOLDER_REQUESTED_CONSENTS: tuple[tuple[str, str, str, str, Plan], ...] = (
-    ("microphone", "Microphone", "Transcrire tes appels en direct.", "Call Assistant", Plan.PRO),
+    (
+        "microphone",
+        "Micro pendant tes appels",
+        "Transcrire tes appels en direct.",
+        "Call Assistant",
+        Plan.PRO,
+    ),
     ("meeting", "Calendrier", "Préparer les réunions à venir.", "Meeting Prep", Plan.PRO),
+)
+
+# Pages qui se mettent à jour seules, et ne montrent rien des bilans : les reconstruire ferait
+# perdre la tâche en cours d'écriture, ou le mois choisi.
+_SELF_UPDATING_SCREENS = (
+    SCREEN_TODO,
+    SCREEN_CALENDAR,
+    *(_MODULE_SCREENS[key] for key in _OWN_PAGES),
 )
 
 
@@ -457,14 +484,7 @@ def _scrollarea_stylesheet(theme: Theme) -> str:
     (aucun widget à bord pointu).
     """
     return (
-        f"QScrollArea {{ background-color: {theme.bg_app}; border: none; }}"
-        "QScrollBar:vertical { background: transparent; width: 8px; margin: 4px 2px 4px 0px; }"
-        f"QScrollBar::handle:vertical {{ background-color: {theme.scrollbar_thumb};"
-        " border-radius: 4px; min-height: 24px; }"
-        f"QScrollBar::handle:vertical:hover {{ background-color: {theme.scrollbar_thumb_hover}; }}"
-        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical"
-        " { height: 0px; background: none; border: none; }"
-        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+        f"QScrollArea {{ background-color: {theme.bg_app}; border: none; }}{scrollbar_style(theme)}"
     )
 
 
@@ -514,6 +534,7 @@ class HomeWindow(QMainWindow):
         tutor: TutorControls | None = None,
         email_coach: AiModuleControls | None = None,
         portfolio: PortfolioControls | None = None,
+        actions: ActionsControls | None = None,
         finance: FinanceControls | None = None,
         todo: TodoControls | None = None,
         calendar: CalendarControls | None = None,
@@ -633,6 +654,7 @@ class HomeWindow(QMainWindow):
             email_coach: Module Email Coach, idem.
             portfolio: Module Portfolio, idem. Sans lui, pas de pages « Idées » et « Actions et
                 ETF ».
+            actions: Module Autonomous Actions, idem.
             finance: Module Finance Tracker, idem.
             todo: Tâches, devoirs et examens. `None` : pas de page « À faire ».
             calendar: Agendas importés. `None`, ou pas de `todo` : pas de page « Calendrier ».
@@ -747,7 +769,7 @@ class HomeWindow(QMainWindow):
         # Jour choisi dans le calendrier pour la prochaine tâche.
         self._todo_start: date | TodoItem | None = None
         self._article_reader, self._tutor = article_reader, tutor
-        self._portfolio, self._finance = portfolio, finance
+        self._portfolio, self._actions, self._finance = portfolio, actions, finance
         # Avant tout écran : changer de page ou de thème n'efface pas ce qu'elle a répondu.
         self._statement_draft = None if finance is None else StatementDraft(finance)
         self._ai_modules: dict[str, AiModuleControls] = {}
@@ -759,6 +781,8 @@ class HomeWindow(QMainWindow):
             self._ai_modules[TUTOR_KEY] = tutor
         if email_coach is not None:
             self._ai_modules[EMAIL_COACH_KEY] = email_coach
+        if actions is not None:
+            self._ai_modules[AUTONOMOUS_ACTIONS_KEY] = actions
         self._modules: dict[str, ModuleControls] = {**self._ai_modules}
         if portfolio is not None:
             self._modules[PORTFOLIO_KEY] = portfolio
@@ -783,6 +807,9 @@ class HomeWindow(QMainWindow):
         # bas, ou un sursaut visible en bout de page pendant un défilement
         # actif (retour de Gaston, 2026-12-16).
         self._scroll_area: QScrollArea | None = None
+        # Demande tapée dans Autonomous Actions, pas encore envoyée : elle attend le retour.
+        self._actions_screen: ActionsScreen | None = None
+        self._actions_unsent = UnsentRequest()
         # État du filtre anti-sursaut de `eventFilter` (voir sa docstring) :
         # signe du dernier delta de molette appliqué, et signe d'un delta
         # inversé déjà ignoré une fois (en attente de confirmation).
@@ -850,6 +877,17 @@ class HomeWindow(QMainWindow):
         # Reconstruire pendant une saisie ferait perdre le champ en cours.
         if isinstance(QApplication.focusWidget(), QAbstractSpinBox):
             return
+        if self._active_screen not in _SELF_UPDATING_SCREENS:
+            self._read_live_data()
+            self._rebuild()
+            return
+        for todo in self.findChildren(TodoPage):
+            todo.follow_day()
+        for calendar in self.findChildren(CalendarPage):
+            calendar.follow_day()
+
+    def _read_live_data(self) -> None:
+        """Relit ce que montrent l'Accueil et le Bilan : lent si l'historique est long."""
         self._summary = self._fetch_summary()
         self._weekly_summary = self._fetch_weekly_summary()
         self._monthly_summary = self._fetch_monthly_summary()
@@ -867,17 +905,6 @@ class HomeWindow(QMainWindow):
             self._pomodoro_cycles = self._pomodoro_cycles_provider()
         if self._popup_auto_close_provider is not None:
             self._popup_auto_close_s = self._popup_auto_close_provider()
-        # Ces pages n'affichent rien de tout ça, et la tâche en cours d'écriture, ou le mois
-        # choisi, seraient perdus.
-        own_pages = (_MODULE_SCREENS[key] for key in _OWN_PAGES)
-        kept = (SCREEN_TODO, SCREEN_CALENDAR, *own_pages)
-        if self._active_screen not in kept:
-            self._rebuild()
-            return
-        for todo in self.findChildren(TodoPage):
-            todo.follow_day()
-        for calendar in self.findChildren(CalendarPage):
-            calendar.follow_day()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
         """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran."""
@@ -924,6 +951,10 @@ class HomeWindow(QMainWindow):
 
     def _on_module_ai_consent_toggled(self, module: AiModuleControls, granted: bool) -> None:
         module.set_ai_consent(granted)
+        self._rebuild()
+
+    def _on_hands_free_toggled(self, listening: HandsFreeControls, on: bool) -> None:
+        listening.set_on(on)
         self._rebuild()
 
     def _on_bank_consent_toggled(self, connection: BankControls, granted: bool) -> None:
@@ -1066,7 +1097,13 @@ class HomeWindow(QMainWindow):
         """Change l'écran actif (déclenché par un clic dans la `Sidebar`)."""
         if screen == self._active_screen:
             return
+        if self._active_screen in _SELF_UPDATING_SCREENS:
+            # Rien n'a été relu tant que cette page était ouverte.
+            self._read_live_data()
         self._active_screen = screen
+        if self._scroll_area is not None:
+            # Un écran s'ouvre par son début, et non à la hauteur de celui que l'on quitte.
+            self._scroll_area.verticalScrollBar().setValue(0)
         self._rebuild()
 
     def _navigate_from_qml(self, screen: str) -> None:
@@ -1208,6 +1245,8 @@ class HomeWindow(QMainWindow):
             self._scroll_area.verticalScrollBar() if self._scroll_area is not None else None
         )
         previous_scroll_value = old_scrollbar.value() if old_scrollbar is not None else None
+        if self._actions_screen is not None:
+            self._actions_unsent, self._actions_screen = self._actions_screen.unsent, None
         self._build_ui()
         new_scrollbar = (
             self._scroll_area.verticalScrollBar() if self._scroll_area is not None else None
@@ -1338,6 +1377,14 @@ class HomeWindow(QMainWindow):
             return PortfolioScreen(
                 theme, self._portfolio, on_back=lambda: self._navigate(SCREEN_MODULES)
             )
+        if self._active_screen == SCREEN_ACTIONS_DETAIL and self._actions is not None:
+            self._actions_screen = ActionsScreen(
+                theme,
+                self._actions,
+                on_back=lambda: self._navigate(SCREEN_MODULES),
+                unsent=self._actions_unsent,
+            )
+            return self._actions_screen
         if self._active_screen == SCREEN_FINANCE_DETAIL and self._finance is not None:
             return FinanceScreen(
                 theme,
@@ -1435,6 +1482,9 @@ class HomeWindow(QMainWindow):
         if len(locked_modules) < 2:
             return ""
         first, second, *rest = locked_modules
+        if len(rest) < 2:
+            names = ", ".join(module.name for module in locked_modules)
+            return tr("Plus tard, avec Pro et Premium : {modules}.").format(modules=names)
         return tr("Plus tard, avec Pro et Premium : {a}, {b} et {n} autres modules.").format(
             a=first.name, b=second.name, n=len(rest)
         )
@@ -2506,6 +2556,19 @@ class HomeWindow(QMainWindow):
                     meta=tr("Actif") if is_on else tr("Désactivé"),
                     checked=is_on,
                     on_toggled=partial(self._on_module_toggled, self._portfolio),
+                )
+            )
+        if self._actions is not None and (listening := self._actions.hands_free) is not None:
+            rows.append(
+                self._build_granted_consent_row(
+                    theme,
+                    icon_key="microphone",
+                    title=tr(HANDS_FREE_TITLE),
+                    module_label="Autonomous Actions",
+                    description=tr(HANDS_FREE_MICROPHONE),
+                    meta=tr("Actif") if listening.is_on else tr("Désactivé"),
+                    checked=listening.is_on,
+                    on_toggled=partial(self._on_hands_free_toggled, listening),
                 )
             )
         if self._finance is not None and self._finance.agreement is not None:

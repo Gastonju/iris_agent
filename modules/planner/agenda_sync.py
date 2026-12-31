@@ -11,33 +11,47 @@ import sqlite3
 import threading
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from functools import partial
 from itertools import groupby
 
 from PySide6.QtCore import QObject, QTimer, QTimeZone, Signal
 
-from modules.planner.adapters.account_access import AccountAccess, Grant
 from modules.planner.adapters.google_agenda import GOOGLE_API_URL, GoogleAgenda
 from modules.planner.adapters.outlook_agenda import OUTLOOK_API_URL, OutlookAgenda
-from modules.planner.adapters.provider import GOOGLE, OUTLOOK, Identity, Provider, read_identities
-from modules.planner.adapters.sign_in import SignInRefusedError, sign_in
-from modules.planner.adapters.web_api import WebApi, network
+from modules.planner.adapters.provider import GOOGLE, OUTLOOK
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.sync_memory import SyncMemory
 from modules.planner.task_list import TaskList
 from modules.planner.use_cases.sync_agenda import (
     AlreadyConnectedError,
-    MissingAccessError,
-    NotFoundError,
     OnlineAgenda,
-    SignedOutError,
     SyncResult,
+    add_event,
     sync,
 )
-from shared.agenda import Account, AccountStatus, Event, EventProblem
+from shared.accounts.account_access import AccountAccess, Grant
+from shared.accounts.errors import (
+    AccountError,
+    MissingAccessError,
+    NotFoundError,
+    SignedOutError,
+    SignInRefusedError,
+)
+from shared.accounts.provider import Identity, Provider, read_identities
+from shared.accounts.sign_in import sign_in
+from shared.accounts.web_api import WebApi, network
+from shared.agenda import (
+    MAX_TITLE_CHARS,
+    Account,
+    AccountStatus,
+    Event,
+    EventProblem,
+    Saved,
+)
+from shared.clean_text import clean_line
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +87,9 @@ class Link:
     turn: int = 0
     is_running: bool = False
     is_asked_again: bool = False
+    # Un ajout attend la fin d'une lecture : elle effacerait l'évènement du calendrier d'Iris, et
+    # deux agendas « Iris » pourraient naître dans le compte.
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 
 class AgendaSync(QObject):
@@ -217,6 +234,69 @@ class AgendaSync(QObject):
 
         self._run(_work)
 
+    def add_event(self, event: Event, on_saved: Callable[[Saved], None]) -> None:
+        """Ajoute un évènement dans Iris, puis au premier compte connecté, qui le garde à sa place.
+
+        À n'appeler que si l'utilisateur vient de le demander.
+
+        Args:
+            event: Évènement, sans invités.
+            on_saved: Appelé une fois, sur le fil Qt, aussitôt ou plus tard.
+        """
+        event = replace(
+            event,
+            # Nettoyés comme à la lecture d'un compte : `keep_account` y cherche les mêmes.
+            title=clean_line(event.title, MAX_TITLE_CHARS),
+            place=clean_line(event.place, MAX_TITLE_CHARS),
+            key=None,
+            tells_guests=False,
+        )
+        # D'abord dans Iris : elle peut être fermée avant que le compte réponde.
+        is_kept = self._add_here(event)
+        link = next((link for link in self._links.values() if link.access.is_signed_in), None)
+        if link is None:
+            on_saved(Saved.EVERYWHERE if is_kept else Saved.NOWHERE)
+            return
+        turn, kept = link.turn, Saved.ONLY_HERE if is_kept else Saved.NOWHERE
+
+        def _work() -> None:
+            added = None
+            try:
+                with link.lock:
+                    added = add_event(link.online, link.memory_of, event)
+            except Exception as error:
+                logger.warning("Évènement non ajouté à %s : %s.", link.key, _name(error))
+            self._next.emit(partial(self._event_added, link, turn, added, kept, on_saved))
+
+        self._run(_work)
+
+    def _event_added(
+        self,
+        link: Link,
+        turn: int,
+        added: Event | None,
+        kept: Saved,
+        on_saved: Callable[[Saved], None],
+    ) -> None:
+        # L'accès est peut-être perdu, ou le compte a changé entre-temps.
+        self._soon.start(_AFTER_TASK_MS)
+        if added is None or link.turn != turn:
+            on_saved(kept)
+            return
+        # Même refusé par le disque, il est dans le compte : la prochaine lecture le ramènera.
+        self._add_here(added, link.key)
+        on_saved(Saved.EVERYWHERE)
+
+    def _add_here(self, event: Event, account: str = "") -> bool:
+        """Range un évènement (voir `PlannerCalendar.add`). Rend faux si le disque refuse."""
+        try:
+            self._calendar.add(event, account)
+        except sqlite3.Error as error:
+            logger.warning("Évènement non enregistré : %s.", type(error).__name__)
+            return False
+        self.changed.emit()
+        return True
+
     def _event_sent(
         self,
         link: Link,
@@ -284,8 +364,9 @@ class AgendaSync(QObject):
         def _work() -> None:
             outcome: SyncResult | AccountStatus = AccountStatus.LATE
             try:
-                tasks = self._tasks.all() if has_tasks else ()
-                outcome = sync(link.online, link.memory_of, tasks, date.today(), others)
+                with link.lock:
+                    tasks = self._tasks.all() if has_tasks else ()
+                    outcome = sync(link.online, link.memory_of, tasks, date.today(), others)
             except SignedOutError:
                 outcome = AccountStatus.EXPIRED
             except MissingAccessError:
@@ -355,7 +436,7 @@ def create_agenda_sync(db: PlannerDb, calendar: PlannerCalendar, tasks: TaskList
 def _link(db: PlannerDb, provider: Provider, identity: Identity, number: int) -> Link:
     # La première place garde le nom d'avant : le compte déjà connecté est retrouvé.
     key = provider.key if number == 1 else f"{provider.key}-{number}"
-    access = AccountAccess(provider, identity, network, key)
+    access = AccountAccess(provider, identity, network, f"agenda_{key}")
     online: OnlineAgenda
     if provider is GOOGLE:
         online = GoogleAgenda(WebApi(GOOGLE_API_URL, network, access.token))
@@ -380,7 +461,7 @@ def _known_providers(identities: Mapping[str, Identity]) -> list[tuple[Provider,
 
 def _name(error: Exception) -> str:
     """Nom de l'erreur, et ses mots seulement quand ils viennent d'Iris."""
-    is_ours = type(error).__module__.startswith("modules.planner")
+    is_ours = isinstance(error, AccountError)
     return f"{type(error).__name__} ({error})" if is_ours else type(error).__name__
 
 

@@ -11,13 +11,10 @@ import pytest
 
 from modules.planner.adapters.google_agenda import GOOGLE_API_URL, GoogleAgenda
 from modules.planner.adapters.outlook_agenda import OUTLOOK_API_URL, OutlookAgenda
-from modules.planner.adapters.web_api import WebApi
-from modules.planner.use_cases.sync_agenda import (
-    NotFoundError,
-    SignedOutError,
-    UnavailableError,
-)
-from shared.agenda import Event, EventKey
+from shared.accounts.errors import NotFoundError, SignedOutError, UnavailableError
+from shared.accounts.web_api import WebApi
+from shared.agenda import MAX_TITLE_CHARS, Event, EventKey
+from shared.clean_text import clean_line
 from tests._fake_agendas import FakeServer
 
 G, M = "/calendar/v3", "/v1.0/me"
@@ -313,6 +310,84 @@ def test_google_saves_without_ever_making_a_double(
     server.answer(f"PUT {G}/calendars/iris/events/{number}")
     assert google.save("iris", number, UID, "Examen : Stats", DAY) == number
     assert [request.method for request in server.asked] == ["PUT", "POST", "PUT"]
+
+
+DINNER = Event("Table", "Lyon", datetime(2027, 1, 8, 20), datetime(2027, 1, 8, 22), False)
+HOLIDAY = Event("Congé", "", datetime(2027, 1, 8), datetime(2027, 1, 9), True)
+
+
+def test_google_creates_an_event(server: FakeServer, google: GoogleAgenda) -> None:
+    server.answer("POST /calendar/v3/calendars/iris@x/events", body={"id": "n1"})
+    assert google.create("iris@x", DINNER) == "n1"
+    assert google.create("iris@x", HOLIDAY) == "n1"
+    timed, whole_day = server.bodies("POST")
+    assert (timed["summary"], timed["location"]) == ("Table", "Lyon")
+    assert set(timed["start"]) == {"dateTime"}
+    assert datetime.fromisoformat(timed["start"]["dateTime"]) == DINNER.starts.astimezone()
+    assert datetime.fromisoformat(timed["end"]["dateTime"]) == DINNER.ends.astimezone()
+    assert whole_day == {
+        "summary": "Congé",
+        "start": {"date": "2027-01-08"},
+        "end": {"date": "2027-01-09"},
+    }
+    assert all(request.url.params["sendUpdates"] == "none" for request in server.asked)
+
+
+def test_outlook_creates_an_event(server: FakeServer, outlook: OutlookAgenda) -> None:
+    server.answer("POST /v1.0/me/calendars/iris/events", body={"id": "n1"})
+    assert outlook.create("iris", DINNER) == "n1"
+    assert outlook.create("iris", HOLIDAY) == "n1"
+    timed, whole_day = server.bodies("POST")
+    assert timed == {
+        "subject": "Table",
+        "location": {"displayName": "Lyon"},
+        "isAllDay": False,
+        "start": {"dateTime": "2027-01-08T20:00:00", "timeZone": "Europe/Paris"},
+        "end": {"dateTime": "2027-01-08T22:00:00", "timeZone": "Europe/Paris"},
+    }
+    assert whole_day["isAllDay"] is True and "location" not in whole_day
+
+
+@pytest.mark.parametrize("event", [DINNER, HOLIDAY])
+def test_an_event_comes_back_from_google_as_it_was_sent(
+    server: FakeServer, google: GoogleAgenda, event: Event
+) -> None:
+    """Sinon Iris n'y reconnaîtrait pas sa propre copie, et montrerait les deux."""
+    path = f"{G}/calendars/iris/events"
+    server.answer(f"POST {path}", body={"id": "n1"})
+    google.create("iris", event)
+    (sent,) = server.bodies("POST")
+    server.answer(f"GET {path}", body={"items": [{"id": "n1", **sent}]})
+    assert google.events("iris", FIRST, LAST, ()) == [replace(event, key=EventKey("iris", "n1"))]
+
+
+@pytest.mark.parametrize("event", [DINNER, HOLIDAY])
+def test_an_event_comes_back_from_outlook_as_it_was_sent(
+    server: FakeServer, outlook: OutlookAgenda, event: Event
+) -> None:
+    server.answer(f"POST {M}/calendars/iris/events", body={"id": "n1"})
+    outlook.create("iris", event)
+    (sent,) = server.bodies("POST")
+    for side in ("start", "end"):
+        # Envoyé à l'heure de l'ordinateur, rendu en temps universel.
+        moment = datetime.fromisoformat(sent[side]["dateTime"]).astimezone(UTC)
+        sent[side] = {"dateTime": f"{moment:%Y-%m-%dT%H:%M:%S}.0000000", "timeZone": "UTC"}
+    server.answer(f"GET {M}/calendars/iris/calendarView", body={"value": [{"id": "n1", **sent}]})
+    assert outlook.events("iris", FIRST, LAST, ()) == [replace(event, key=EventKey("iris", "n1"))]
+
+
+@pytest.mark.parametrize(
+    ("typed", "clean"),
+    [
+        (" Dentiste\n 9 h\t", "Dentiste 9 h"),
+        # Un signe invisible seul entre deux espaces, comme en laissent les pages web.
+        ("Chez \u200b Lina", "Chez Lina"),
+        ("a" * (MAX_TITLE_CHARS - 1) + " b", "a" * (MAX_TITLE_CHARS - 1)),
+        ("\u200b", ""),
+    ],
+)
+def test_a_title_cleaned_twice_stays_the_same(typed: str, clean: str) -> None:
+    assert clean_line(typed, MAX_TITLE_CHARS) == clean_line(clean, MAX_TITLE_CHARS) == clean
 
 
 def test_google_creates_a_calendar_it_can_recognise(

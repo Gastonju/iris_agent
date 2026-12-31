@@ -1,4 +1,4 @@
-"""Téléchargement de l'oreille d'Iris, une seule fois, au clic de l'élève."""
+"""Téléchargement de l'oreille d'Iris, une seule fois, au clic de la personne."""
 
 from __future__ import annotations
 
@@ -6,12 +6,12 @@ import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 
 import httpx
 from PySide6.QtCore import QObject, Signal
 
-from modules.tutor.ear import EAR_FILES, Ear
+from shared.voice.ear import EAR_FILES, Ear
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,9 @@ _TIMEOUT_S = 30.0
 _CHUNK_BYTES = 1 << 20
 _TOTAL_BYTES = sum(EAR_FILES.values())
 EAR_SIZE_MB = _TOTAL_BYTES // 1_000_000
+# Deux modules peuvent le demander : écrits à deux, les mêmes fichiers seraient abîmés.
+_ONE_AT_A_TIME = Lock()
+_LOOK_EVERY_S = 0.5
 
 
 @dataclass
@@ -47,7 +50,10 @@ class _Progress:
 
 
 class EarDownload(QObject):
-    """Avance en arrière-plan. Un téléchargement coupé reprend où il en était."""
+    """Avance en arrière-plan. Un téléchargement coupé reprend où il en était.
+
+    Si un autre est déjà en cours, celui-ci suit son avancée, et prend la suite s'il s'arrête.
+    """
 
     changed = Signal()
 
@@ -87,6 +93,21 @@ class EarDownload(QObject):
 
     def _run(self, cancelled: Event) -> None:
         """Hors du fil Qt."""
+        while not _ONE_AT_A_TIME.acquire(timeout=_LOOK_EVERY_S):
+            if cancelled.is_set():
+                return
+            self._advanced.emit(self._received() / _TOTAL_BYTES)
+        try:
+            self._download(cancelled)
+        finally:
+            _ONE_AT_A_TIME.release()
+
+    def _received(self) -> int:
+        """Ce qui est déjà sur le disque, fini ou en cours."""
+        files = (self._ear.directory / name for name in EAR_FILES)
+        return sum(_size_of(file) or _size_of(_partial(file)) for file in files)
+
+    def _download(self, cancelled: Event) -> None:
         progress = _Progress()
         try:
             self._ear.directory.mkdir(parents=True, exist_ok=True)
@@ -106,7 +127,7 @@ class EarDownload(QObject):
     ) -> None:
         target, size = self._ear.directory / name, EAR_FILES[name]
         if not (target.is_file() and target.stat().st_size == size):
-            partial = target.with_name(f"{name}.part")
+            partial = _partial(target)
             self._receive(client, name, partial, progress, cancelled)
             if cancelled.is_set():
                 return
@@ -163,6 +184,17 @@ class EarDownload(QObject):
             return
         self.share, self.has_failed = None, not succeeded
         self.changed.emit()
+
+
+def _partial(file: Path) -> Path:
+    return file.with_name(f"{file.name}.part")
+
+
+def _size_of(file: Path) -> int:
+    try:
+        return file.stat().st_size
+    except OSError:
+        return 0
 
 
 def _fingerprint(file: Path) -> str:

@@ -19,18 +19,14 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 
-from modules.planner.adapters.account_access import Grant, ask_for_grant
-from modules.planner.adapters.provider import Identity, Provider
-from modules.planner.use_cases.sync_agenda import AgendaError, MissingAccessError
+from shared.accounts.account_access import Grant, ask_for_grant
+from shared.accounts.errors import MissingAccessError, SignInRefusedError
+from shared.accounts.provider import Identity, Provider
 from shared.i18n import tr
 
 _TIME_LIMIT_S = 300
 _WAIT_S = 0.3
 _SECRET_BYTES = 48
-
-
-class SignInRefusedError(AgendaError):
-    """L'utilisateur a refusé, a annulé, ou n'a pas répondu."""
 
 
 def sign_in(
@@ -53,7 +49,7 @@ def sign_in(
         L'accès accordé.
 
     Raises:
-        AgendaError: Pas d'accès.
+        AccountError: Pas d'accès.
         OSError: Cet ordinateur refuse d'ouvrir l'adresse de retour.
     """
     verifier, state = secrets.token_urlsafe(_SECRET_BYTES), secrets.token_urlsafe(_SECRET_BYTES)

@@ -10,12 +10,12 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
 from modules.tutor.course_draft import CourseDraft
 from modules.tutor.draft_document_row import clock_label, notes_box, show_notes
-from modules.tutor.note_taker import NoteTaker
 from shared.i18n.translator import tr
 from shared.side_panel.parts import link_button, panel_button, text_label
 from shared.side_panel.side_panel import SidePanel, is_panel_open, panel_events
 from shared.side_panel.themed_view import ThemedView
 from shared.ui_theme.theme import theme_manager
+from shared.voice.note_taker import NoteTaker
 
 _TITLE = "Notes de cours"
 _FOOTER = (

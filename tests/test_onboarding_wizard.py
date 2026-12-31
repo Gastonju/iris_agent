@@ -29,6 +29,7 @@ from shared.launcher import onboarding_wizard
 from shared.launcher.ai_uses import AI_USES
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
+    AUTONOMOUS_ACTIONS_KEY,
     EMAIL_COACH_KEY,
     FINANCE_TRACKER_KEY,
     PORTFOLIO_KEY,
@@ -64,12 +65,13 @@ _QML_DIR = Path(onboarding_wizard.__file__).parent / "qml"
 _TRANSLATED = re.compile(r'Tr\.translate(?:Format)?\(\s*"([^"]+)"')
 # Une longue phrase est écrite en morceaux : "début " + "fin".
 _CUT_TEXT = re.compile(r'"\s*\+\s*"')
-# Ce qu'une autre app reliée à Iris peut lire : demandé là où elle se relie, dans « Plug-ins ».
-_ASKED_WHEN_LINKING = frozenset(
+# Demandés là où ils servent : « Plug-ins », la connexion à la banque, le réglage « Hi Iris ».
+_ASKED_ELSEWHERE = frozenset(
     {
         ConsentFeature.LINKED_APP_COMPANIES,
         ConsentFeature.LINKED_APP_PORTFOLIO_SHARES,
         ConsentFeature.BANK_CONNECTION,
+        ConsentFeature.HANDS_FREE_MICROPHONE,
     }
 )
 _EVERY_MODULE = frozenset(
@@ -79,6 +81,7 @@ _EVERY_MODULE = frozenset(
         ARTICLE_READER_KEY,
         TUTOR_KEY,
         PORTFOLIO_KEY,
+        AUTONOMOUS_ACTIONS_KEY,
         FINANCE_TRACKER_KEY,
     }
 )
@@ -151,6 +154,7 @@ class TestModulesPayload:
                     "tutor",
                     "article_reader",
                     "finance_tracker",
+                    "autonomous_actions",
                 ],
             ),
             (frozenset(), ["focus_guard"]),
@@ -595,25 +599,107 @@ def _click(wizard: OnboardingWizard, item: QQuickItem) -> None:
     )
 
 
+def _answer(wizard: OnboardingWizard, feature: ConsentFeature, name: str) -> None:
+    """Répond « yes » ou « no » à une question, amenée à l'écran comme avec la touche Tab."""
+    root = wizard._quick_widget.rootObject()
+    assert root is not None
+    choice = _visible_item(_find_use(root, feature), name)
+    wizard.show()
+    wizard.activateWindow()
+    wizard._quick_widget.setFocus()
+    choice.forceActiveFocus()
+    _click(wizard, choice)
+
+
+def _settle() -> None:
+    """Laisse les lignes prendre leur hauteur, puis la liste défiler."""
+    for _ in range(4):
+        QApplication.processEvents()
+
+
+def _is_in_view(root: QQuickItem, line: QQuickItem) -> bool:
+    """La question est tout entière dans la partie visible de la liste."""
+    view = _visible_item(root, "aiUses")
+    top = line.mapToItem(view, QPointF()).y()
+    return top >= 0 and top + line.height() <= view.height()
+
+
 class TestAiScreen:
     """Écran 3 : l'accord pour l'IA, demandé une fois pour tous les modules."""
 
     @pytest.fixture(autouse=True)
-    def _on_the_ai_screen(self, root: QQuickItem) -> None:
+    def _on_the_ai_screen(self, root: QQuickItem, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Sans animation : une question est à sa place dès qu'elle est demandée.
+        monkeypatch.setattr(onboarding_wizard, "animations_enabled", lambda: False)
+        root.setProperty("animationsEnabled", False)
         getattr(root, "goToStep")(AI_STEP)
+
+    @pytest.fixture
+    def _too_small(self, wizard: OnboardingWizard) -> None:
+        """La liste ne tient pas : un module de plus, ou des lettres plus larges."""
+        wizard.setFixedSize(wizard.width(), 420)
+        wizard.show()
+        _settle()
+
+    @pytest.mark.usefixtures("_too_small")
+    def test_each_question_comes_into_view_when_the_list_is_too_long(
+        self, wizard: OnboardingWizard, root: QQuickItem
+    ) -> None:
+        """Une question cachée laisserait « Continuer » éteint, sans dire pourquoi."""
+        button = _visible_item(root, "primaryButton")
+        asked = [one.feature for one in AI_USES if one.feature not in ENABLED_BY_DEFAULT]
+        last = _find_use(root, asked[-1])
+        assert len(asked) > 2 and not _is_in_view(root, last)
+        for feature in asked:
+            _settle()
+            line = _find_use(root, feature)
+            assert _is_in_view(root, line) and not button.isEnabled()
+            _click(wizard, _visible_item(line, "no"))
+            assert line.property("answer") == "no"
+        assert button.isEnabled()
+
+    @pytest.mark.usefixtures("_too_small")
+    def test_a_new_question_is_in_view_at_once(self, wizard: OnboardingWizard) -> None:
+        """Après une mise à jour, seule la dernière question est sans réponse."""
+        for one in AI_USES[:-1]:
+            wizard._consent_bridge.answer(one.feature.value, True)
+        wizard.apply_language(DEFAULT_LANGUAGE)
+        _settle()
+        root = wizard._quick_widget.rootObject()
+        assert root is not None
+        assert _is_in_view(root, _find_use(root, AI_USES[-1].feature))
+        assert not _is_in_view(root, _find_use(root, AI_USES[0].feature))
+
+    @pytest.mark.usefixtures("_too_small")
+    def test_the_tab_key_never_goes_to_a_hidden_question(
+        self, wizard: OnboardingWizard, root: QQuickItem
+    ) -> None:
+        wizard.activateWindow()
+        wizard._quick_widget.setFocus()
+        lines = [_find_use(root, one.feature) for one in AI_USES]
+        choices = {one: [_visible_item(one, "yes"), _visible_item(one, "no")] for one in lines}
+        reached = []
+        for _ in range(3 * len(lines)):
+            QTest.keyClick(wizard._quick_widget, Qt.Key.Key_Tab)
+            _settle()
+            for line, buttons in choices.items():
+                if any(button.hasActiveFocus() for button in buttons):
+                    assert _is_in_view(root, line)
+                    reached.append(line)
+        assert set(reached) == set(lines)
 
     def test_every_module_that_uses_the_ai_is_listed(self, wizard: OnboardingWizard) -> None:
         shown = wizard._consent_bridge.aiUses()
-        names = ["Focus Guard", "Writing Coach", "Tutor", "Article Reader"]
+        names = ["Focus Guard", "Writing Coach", "Tutor", "Article Reader", "Autonomous Actions"]
         assert [use["name"] for use in shown] == names
         assert all(use["sends"] and use["icon"] for use in shown)
 
     def test_every_consent_has_its_line(self) -> None:
         """Un module qui envoie des données sans le dire ici serait un oubli grave."""
         shown = {use.feature for use in AI_USES}
-        assert shown == set(ConsentFeature) - _ASKED_WHEN_LINKING
+        assert shown == set(ConsentFeature) - _ASKED_ELSEWHERE
         # Personne n'y a répondu : elles restent refusées.
-        assert _ASKED_WHEN_LINKING.isdisjoint(ENABLED_BY_DEFAULT)
+        assert _ASKED_ELSEWHERE.isdisjoint(ENABLED_BY_DEFAULT)
 
     def test_only_what_is_on_by_default_has_an_answer(self, root: QQuickItem) -> None:
         focus = _find_use(root, ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
@@ -632,10 +718,14 @@ class TestAiScreen:
         assert button.isEnabled()
 
         getattr(root, "goToStep")(AI_STEP)
-        for feature in (ConsentFeature.CLOUD_WRITING, ConsentFeature.CLOUD_TUTORING):
-            _click(wizard, _visible_item(_find_use(root, feature), "no"))
+        for feature in (
+            ConsentFeature.CLOUD_WRITING,
+            ConsentFeature.CLOUD_TUTORING,
+            ConsentFeature.CLOUD_ACTIONS,
+        ):
+            _answer(wizard, feature, "no")
             assert not button.isEnabled()
-        _click(wizard, _visible_item(_find_use(root, ConsentFeature.CLOUD_READING), "yes"))
+        _answer(wizard, ConsentFeature.CLOUD_READING, "yes")
         assert button.isEnabled()
         _click(wizard, button)
         assert root.property("currentStep") == 3
@@ -650,9 +740,8 @@ class TestAiScreen:
         feature: ConsentFeature,
         granted: bool,
     ) -> None:
-        line = _find_use(root, feature)
-        _click(wizard, _visible_item(line, "yes" if granted else "no"))
-        assert line.property("answer") == ("yes" if granted else "no")
+        _answer(wizard, feature, "yes" if granted else "no")
+        assert _find_use(root, feature).property("answer") == ("yes" if granted else "no")
 
         saved = _consents(tmp_path)
         assert saved.is_granted(feature) is granted
@@ -660,20 +749,18 @@ class TestAiScreen:
         assert {saved.status(other) for other in others} == {ConsentStatus.UNDECIDED}
 
     def test_each_answer_is_announced_even_after_a_change_of_language(
-        self, wizard: OnboardingWizard, root: QQuickItem
+        self, wizard: OnboardingWizard
     ) -> None:
         """Un module déjà en marche doit l'apprendre : lui seul peut arrêter ce qui est en route."""
         told: list[tuple[ConsentFeature, bool]] = []
         wizard.ai_consent_answered.connect(lambda *answer: told.append(answer))
         reading = ConsentFeature.CLOUD_READING
-        _click(wizard, _visible_item(_find_use(root, reading), "no"))
+        _answer(wizard, reading, "no")
         assert told == [(reading, False)]
 
         try:
             wizard.apply_language("en")
-            new_root = wizard._quick_widget.rootObject()
-            assert new_root is not None
-            _click(wizard, _visible_item(_find_use(new_root, reading), "yes"))
+            _answer(wizard, reading, "yes")
         finally:
             translator.set_language(DEFAULT_LANGUAGE)
         assert told == [(reading, False), (reading, True)]
@@ -749,6 +836,7 @@ class TestReadyScreen:
         answer = wizard._consent_bridge.answer
         answer(ConsentFeature.CLOUD_TUTORING.value, False)
         answer(ConsentFeature.CLOUD_READING.value, False)
+        answer(ConsentFeature.CLOUD_ACTIONS.value, False)
         answer(ConsentFeature.CLOUD_WRITING.value, writing)
         answer(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION.value, focus)
         getattr(root, "goToStep")(3)

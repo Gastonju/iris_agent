@@ -16,7 +16,6 @@ from modules.tutor.ai_desk import AiDesk
 from modules.tutor.course_draft import CourseDraft, DocumentState
 from modules.tutor.course_reading import CourseReading
 from modules.tutor.draft_document_row import clock_label
-from modules.tutor.ear_download import EAR_SIZE_MB
 from modules.tutor.notebook import Notebook
 from modules.tutor.study_room import StudyRoom
 from modules.tutor.teacher import Teacher
@@ -27,6 +26,7 @@ from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.side_panel.side_panel import SidePanel
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
+from shared.voice.ear_download import EAR_SIZE_MB
 from tests._pdf_files import sentence, write_pdf
 from tests._tutor_scene import FakeAi, deck
 from tests._tutor_sound import FakeEar, FakeSound, wait_for_threads

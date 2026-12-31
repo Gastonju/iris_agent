@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import StrEnum
+from enum import Enum, StrEnum, auto
 
 # Un titre ou un nom reçu d'ailleurs n'a pas de limite.
 MAX_TITLE_CHARS = 200
@@ -13,6 +13,10 @@ MAX_NAME_CHARS = 80
 
 # `EventKey.account` d'un évènement importé d'un fichier : il n'existe que dans Iris.
 FILE_ACCOUNT = "file"
+
+# Agenda des évènements ajoutés sans compte en ligne. Écrit dans la base : ne pas le changer.
+# À traduire avec `tr()`.
+OWN_AGENDA = "Ajoutés par Iris"
 
 
 @dataclass(frozen=True)
@@ -56,6 +60,16 @@ class Event:
     def span(self) -> tuple[datetime, datetime, bool]:
         """Quand il a lieu."""
         return self.starts, self.ends, self.is_all_day
+
+
+class Saved(Enum):
+    """Où un nouvel évènement a été enregistré."""
+
+    # Dans le compte connecté, ou dans Iris si aucun compte n'est connecté.
+    EVERYWHERE = auto()
+    # Un compte est connecté, mais n'a pas répondu : l'évènement n'est que dans Iris.
+    ONLY_HERE = auto()
+    NOWHERE = auto()
 
 
 @dataclass(frozen=True)

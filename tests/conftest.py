@@ -41,17 +41,19 @@ from typing import Any
 import httpx
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication
 
+from modules.autonomous_actions.adapters import icloud_contacts
 from modules.finance_tracker import bank_connection
 from modules.finance_tracker.adapters import bank_key, ledger_file
-from modules.planner.adapters import provider
 from modules.portfolio import claude_link, data_sources, methods
 from modules.portfolio.adapters import holdings_file, mcp_client, own_reports_file
-from modules.tutor import course, ear
+from modules.tutor import course
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
 from shared import ai_client, figure_explainer, web_figures, web_file
+from shared.accounts import provider
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n import DEFAULT_LANGUAGE, translator
@@ -63,6 +65,7 @@ from shared.module_status import ModuleStatus
 from shared.pdf_text import scanned_pages
 from shared.security import sealed_file, sealed_text
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
+from shared.voice import ear, microphone
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
 from tests._holdings import FakeVault
 from tests._writing_coach_scene import FakeSession, MakeCoach, never_ask
@@ -78,6 +81,15 @@ def _no_real_relay(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def _no_real_account(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Aucun test ne parle à Google ou Outlook, même quand Iris y est connectée sur ce PC."""
     monkeypatch.setattr(provider, "_IDENTITY_FILE", tmp_path / "no_identity.json")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_apple_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aucun test ne lit ni ne change l'accès iCloud rangé dans le trousseau de ce PC."""
+    vault = FakeVault()
+    monkeypatch.setattr(icloud_contacts, "get_long_secret", vault.read)
+    monkeypatch.setattr(icloud_contacts, "set_long_secret", vault.write)
+    monkeypatch.setattr(icloud_contacts, "delete_long_secret", vault.delete)
 
 
 @pytest.fixture(autouse=True)
@@ -139,6 +151,18 @@ def _no_real_look_at_figures(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_real_ear(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Un test commence sans l'oreille d'Iris, même quand elle est installée sur ce PC."""
     monkeypatch.setattr(ear, "ear_dir", lambda: tmp_path / "ear")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_microphone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aucun test n'ouvre le micro de ce PC."""
+    monkeypatch.setattr(microphone, "_default_microphone", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aucun test n'ouvre le navigateur, l'appli de mail ou un dossier sur ce PC."""
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda _url: False)
 
 
 @pytest.fixture(autouse=True)

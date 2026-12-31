@@ -15,6 +15,7 @@ from collections.abc import Collection, Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from datetime import time as day_time
 from pathlib import Path, PurePath
+from uuid import NAMESPACE_URL, uuid5
 
 from dateutil.rrule import rrulestr
 from icalendar import Calendar
@@ -23,7 +24,8 @@ from icalendar.prop import vRecur
 
 from modules.planner.task_list import Task
 from modules.planner.task_title import title_elsewhere
-from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Agenda, Event
+from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, OWN_AGENDA, Agenda, Event
+from shared.clean_text import clean_line
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +56,7 @@ def read_agendas(path: Path, today: date, own_uids: Collection[str] = ()) -> tup
     Args:
         path: Fichier .ics ou .zip.
         today: Date du jour. Les évènements de plus d'un an, ou dans plus de deux ans, sont laissés.
-        own_uids: Tâches d'Iris, déjà au calendrier : laissées aussi.
+        own_uids: Tâches et évènements d'Iris, déjà au calendrier : laissés aussi.
 
     Returns:
         Les agendas qui ont au moins un évènement.
@@ -68,6 +70,9 @@ def read_agendas(path: Path, today: date, own_uids: Collection[str] = ()) -> tup
     for file_name, text in _calendar_texts(path):
         for calendar in Calendar.from_ical(text, multiple=True):
             name = _clean(calendar.get("X-WR-CALNAME"), MAX_NAME_CHARS) or file_name
+            if name.strip().casefold() == OWN_AGENDA.casefold():
+                # Sous ce nom, il effacerait les évènements ajoutés par Iris.
+                name = f"{name.strip()} (2)"
             for event in _events(calendar, window, own_uids):
                 found[name].append(event)
                 if sum(map(len, found.values())) > _MAX_EVENTS:
@@ -75,18 +80,19 @@ def read_agendas(path: Path, today: date, own_uids: Collection[str] = ()) -> tup
     return tuple(Agenda(name, tuple(events)) for name, events in found.items())
 
 
-def write_tasks(path: Path, tasks: Iterable[Task], now: datetime) -> int:
-    """Écrit les tâches datées qui restent à faire, en journées entières.
+def write_dates(path: Path, tasks: Iterable[Task], events: Iterable[Event], now: datetime) -> int:
+    """Écrit les tâches datées qui restent à faire, et les évènements pas encore finis.
 
-    Google Agenda ignore les « tâches » de ce format : ce sont donc des évènements.
+    Google Agenda ignore les « tâches » de ce format : elles y sont des évènements d'une journée.
 
     Args:
         path: Fichier .ics à créer ou à remplacer.
         tasks: Toutes les tâches.
+        events: Évènements ajoutés dans Iris.
         now: Heure de l'export, avec son fuseau.
 
     Returns:
-        Le nombre de tâches écrites. À 0, aucun fichier n'est créé.
+        Le nombre de dates écrites. À 0, aucun fichier n'est créé.
 
     Raises:
         OSError: Le fichier ne peut pas être écrit.
@@ -95,24 +101,54 @@ def write_tasks(path: Path, tasks: Iterable[Task], now: datetime) -> int:
     calendar.add("prodid", _PRODUCT)
     calendar.add("version", "2.0")
     calendar.add("x-wr-calname", "Iris")
-    count = 0
     for task in tasks:
         if task.due is None or task.is_done:
             continue
-        event = FileEvent()
-        event.add("uid", task.uid)
-        event.add("dtstamp", now)
-        # Un export plus récent remplace le précédent au lieu de faire un doublon.
-        event.add("sequence", int((now - _VERSION_START).total_seconds() // 60))
-        event.add("summary", title_elsewhere(task))
-        event.add("dtstart", task.due)
-        event.add("dtend", task.due + _ONE_DAY)
-        event.add("transp", "TRANSPARENT")
-        calendar.add_component(event)
-        count += 1
+        day = _file_event(task.uid, title_elsewhere(task), task.due, task.due + _ONE_DAY, now)
+        day.add("transp", "TRANSPARENT")
+        calendar.add_component(day)
+    local_now = now.astimezone().replace(tzinfo=None)
+    for event in events:
+        if event.ends <= local_now:
+            continue
+        try:
+            # En temps universel : un téléphone réglé sur un autre fuseau montre le bon moment.
+            starts, ends = (
+                side.date() if event.is_all_day else side.astimezone(UTC)
+                for side in (event.starts, event.ends)
+            )
+        except (OSError, OverflowError):
+            # Une année mal tapée, comme 3027 : les autres dates sortent quand même.
+            continue
+        file_event = _file_event(uid_of(event), event.title, starts, ends, now)
+        if event.place:
+            file_event.add("location", event.place)
+        calendar.add_component(file_event)
+    count = len(calendar.subcomponents)
     if count:
         path.write_bytes(calendar.to_ical())
     return count
+
+
+def uid_of(event: Event) -> str:
+    """Nom unique d'un évènement ajouté dans Iris, tiré de son contenu.
+
+    Ne pas changer cette recette : un agenda qui l'a déjà importé en ferait un doublon.
+    """
+    content = "\n".join(map(str, (event.title, event.place, *event.span)))
+    return f"{uuid5(NAMESPACE_URL, content)}@iris-agent"
+
+
+def _file_event(uid: str, title: str, start: date, end: date, now: datetime) -> FileEvent:
+    event = FileEvent()
+    event.add("uid", uid)
+    event.add("dtstamp", now)
+    # Un export plus récent remplace le précédent au lieu de faire un doublon.
+    event.add("sequence", int((now - _VERSION_START).total_seconds() // 60))
+    event.add("summary", title)
+    event.add("dtstart", start)
+    event.add("dtend", end)
+    return event
 
 
 def _calendar_texts(path: Path) -> Iterator[tuple[str, str]]:
@@ -262,7 +298,5 @@ def _local_time(wall: datetime, zone: tzinfo | None) -> datetime:
 def _clean(value: object, max_chars: int) -> str:
     """Texte sur une ligne, sans caractère invisible. Vide si le fichier n'en donne pas."""
     first = value[0] if isinstance(value, list) else value
-    if first is None:
-        return ""
-    line = " ".join(str(first).split())
-    return "".join(char for char in line if char.isprintable())[:max_chars].strip()
+    # Comme un titre lu en ligne : le calendrier regroupe les copies d'un même évènement.
+    return "" if first is None else clean_line(str(first), max_chars)

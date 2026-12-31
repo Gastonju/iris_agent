@@ -20,12 +20,15 @@ class ConsentFeature(StrEnum):
     CLOUD_READING = "cloud_reading"
     CLOUD_WRITING = "cloud_writing"
     CLOUD_TUTORING = "cloud_tutoring"
+    CLOUD_ACTIONS = "cloud_actions"
     # Une app reliée à Iris (Claude Desktop) lit la fiche publique des sociétés.
     LINKED_APP_COMPANIES = "linked_app_companies"
     # Elle lit aussi la répartition du portefeuille : des pourcentages, jamais un montant.
     LINKED_APP_PORTFOLIO_SHARES = "linked_app_portfolio_shares"
     # Iris demande les comptes de la personne au service qui parle à sa banque (Enable Banking).
     BANK_CONNECTION = "bank_connection"
+    # Le micro reste ouvert pour entendre « Hi Iris ». Rien ne sort de la machine.
+    HANDS_FREE_MICROPHONE = "hands_free_microphone"
 
 
 # Actifs tant que l'utilisateur n'a rien décidé (demande de Gaston, 2026-12-22 :
