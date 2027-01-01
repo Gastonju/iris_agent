@@ -194,6 +194,42 @@ class TestReplay:
         (moment,) = _replayed(_page(), steady, is_control=True)
         assert (moment.fell, moment.grew, moment.is_idea) == (False, True, False)
 
+    def test_the_last_six_months_and_the_trade_are_kept(self) -> None:
+        """De 100 fin mars à 60 fin septembre."""
+        (moment,) = _replayed(_page(), _prices())
+        assert moment.half_year == pytest.approx(-0.4) and moment.sic == _FILER.sic
+        later = {day: price if day <= _DAY else 1.0 for day, price in _prices().items()}
+        assert _replayed(_page(), later)[0].half_year == moment.half_year
+
+    def test_a_jump_nobody_explains_gives_no_trend(self) -> None:
+        """Le cours de départ, un vendredi, est deux fois celui du lundi. Division ou chute ?"""
+        monday = date(2019, 4, 1)
+        halved = {day: price * (2 if day < monday else 1) for day, price in _prices().items()}
+        page = _page()
+        (fall,) = _replayed(page, halved)
+        assert fall.half_year == pytest.approx(-0.7)
+        del page["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]
+        (unsure,) = _replayed(page, halved)
+        assert unsure.half_year is None
+
+    def test_sound_accounts_do_not_need_a_fall(self) -> None:
+        (idea,) = _replayed(_page(), _prices())
+        steady = dict.fromkeys(_prices(), 100.0)
+        (calm,) = _replayed(_page(), steady, is_control=True)
+        assert idea.is_sound and calm.is_sound and not calm.is_idea
+        page = _page()
+        for rows in page["facts"]["us-gaap"]["OperatingIncomeLoss"]["units"].values():
+            for row in rows:
+                row["val"] = -row["val"]
+        (losing,) = _replayed(page, steady, is_control=True)
+        assert losing.is_sound is False and losing.obstacles == ()
+
+    def test_unclear_accounts_are_not_bad_accounts(self) -> None:
+        page = _page()
+        del page["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]
+        (moment,) = _replayed(page, dict.fromkeys(_prices(), 100.0), is_control=True)
+        assert moment.is_sound is None
+
     def test_without_recent_accounts_or_prices_there_is_nothing(self) -> None:
         assert _replayed(_page(until=2018), _prices()) == []
         assert _replayed(_page(), _prices(last=_DAY - timedelta(8))) == []
