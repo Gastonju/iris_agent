@@ -153,8 +153,8 @@ def _by_month(moments: Iterable[Moment]) -> list[_Month]:
         # Une banque compte dans la tendance de son secteur, mais ne s'achète pas.
         trends = sector_trends(found)
         sector = rank({m.cik: trends[m.cik] for m in compared if m.cik in trends})
-        ranks: dict[str, dict[int, float]] = {**rank_signals(compared)}
-        ranks[Choice.SECTOR_TREND] = sector
+        ranks = {name.value: found for name, found in rank_signals(compared).items()}
+        ranks[Choice.SECTOR_TREND.value] = sector
         months.append(_Month(day, compared, ranks, max(m.sold for m in compared)))
     return months
 
