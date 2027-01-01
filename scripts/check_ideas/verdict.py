@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import statistics
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ class Result:
         halved: Part de ceux qui ont perdu au moins la moitié.
         vanished: Part de ceux dont l'action a disparu avant un an.
         by_year: Avance moyenne et nombre d'achats, par année d'achat.
+        chance: Part des tirages de la marge d'erreur où l'avance disparaît.
     """
 
     count: int
@@ -47,6 +49,7 @@ class Result:
     halved: float
     vanished: float
     by_year: Mapping[int, tuple[float, int]]
+    chance: float
 
 
 def once_a_year(moments: Iterable[Moment]) -> list[Moment]:
@@ -122,7 +125,7 @@ def measure(
         vanished += moment.vanished
     if not gains:
         return None
-    low, high = _margin(list(by_year.values()))
+    low, high, chance = _margin(list(by_year.values()))
     return Result(
         len(gains),
         statistics.fmean(gains),
@@ -134,18 +137,20 @@ def measure(
         halved / len(gains),
         vanished / len(gains),
         {year: (statistics.fmean(found), len(found)) for year, found in sorted(by_year.items())},
+        chance,
     )
 
 
-def _margin(years: Sequence[Sequence[float]]) -> tuple[float, float]:
-    """Marge d'erreur d'une avance moyenne, en tirant des années entières au sort.
+def _margin(years: Sequence[Sequence[float]]) -> tuple[float, float, float]:
+    """Marge d'erreur d'une avance moyenne, et part des tirages où elle disparaît.
 
-    Deux achats de la même année subissent la même bourse : les tirer un par un ferait croire à une
-    précision qui n'existe pas.
+    Des années entières sont tirées au sort. Deux achats de la même année subissent la même
+    bourse : les tirer un par un ferait croire à une précision qui n'existe pas.
     """
     draw = random.Random(_SEED)  # noqa: S311  # Des tirages reproductibles, pas un secret.
     means = sorted(
         statistics.fmean(lead for year in draw.choices(years, k=len(years)) for lead in year)
         for _ in range(_DRAWS)
     )
-    return means[int(_LOW * _DRAWS)], means[int(_HIGH * _DRAWS)]
+    without_lead = bisect_right(means, 0.0) / _DRAWS
+    return means[int(_LOW * _DRAWS)], means[int(_HIGH * _DRAWS)], without_lead

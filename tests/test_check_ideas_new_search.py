@@ -151,7 +151,7 @@ def _result(
     lead: float = 0.05, low: float = 0.01, years: tuple[float, ...] = (0.05, 0.05), count: int = 100
 ) -> Result:
     by_year = {2015 + n: (share, count // len(years)) for n, share in enumerate(years)}
-    return Result(count, 0.0, 0.0, lead, low, 0.1, 0.5, 0.0, 0.0, by_year)
+    return Result(count, 0.0, 0.0, lead, low, 0.1, 0.5, 0.0, 0.0, by_year, 0.0)
 
 
 def _trial(judged: Result | None, *periods: Result | None) -> Trial:

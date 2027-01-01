@@ -1,4 +1,4 @@
-# « Sociétés à étudier » : ce que le passé dit du tri, de dix autres signaux et d'un nouveau tri
+# « Sociétés à étudier » : ce que le passé dit du tri, de dix autres signaux et de deux nouveaux tris
 
 Essai fait le 31 décembre 2026, avec `python -m scripts.check_ideas DOSSIER --signals`. Toutes les
 lignes sont ici, y compris celles qui échouent.
@@ -26,6 +26,11 @@ lignes sont ici, y compris celles qui échouent.
   sûre : +3,0 points, avec une marge d'erreur de −0,3 à +6,8. La même recette avec des ventes en
   hausse de 25 % échoue nettement. La tendance du secteur, seule, réussit, mais sans GameStop sa
   marge comprend zéro.
+- **Un tri qui n'apprend que du passé a été essayé le 1er janvier 2027 (partie 7). Il échoue aussi.**
+  Ses dix meilleures sociétés du mois ont 8 points d'avance, mais GameStop en fait plus de la moitié,
+  et sans lui elle n'est plus sûre.
+- **En comptant tous les essais faits sur ces années, rien n'est au-dessus de la chance**, pas même
+  S8, le meilleur signal, qui est derrière depuis 2021.
 - **Le tri de l'application n'a pas changé.** Il ne suit aucun de ces résultats. Une seule règle y a
   bougé : la croissance achetée (partie 2).
 
@@ -314,7 +319,112 @@ est sévère : n'importe quel groupe y perdrait.
 - **R4 retiendrait plus de sociétés que l'application n'en montre.** Aucune façon d'en choisir dix
   n'a été essayée.
 
-## 7. Refaire l'essai
+## 7. Un tri qui n'apprend que du passé
+
+Les essais d'avant choisissaient leurs critères une fois pour toutes. Celui-ci les choisit au 1er
+janvier de chaque année, d'après les seuls achats dont le résultat était déjà connu ce jour-là, puis
+s'en sert pendant un an. L'année jugée n'a donc jamais servi à choisir les critères de cette
+année-là. Les règles sont dans [`walk_forward.py`](../scripts/check_ideas/walk_forward.py),
+enregistré (`7ef7da2`) avant le premier essai.
+
+**Ce n'est pourtant pas un essai neuf.** La liste des critères possibles, elle, a été écrite en
+connaissant leurs résultats de 2012 à 2025. Les deux meilleurs, S8 et S11, comptent beaucoup : après
+coup, R6 tombe à +4,2 points sans S8 (−0,6 à +9,1) et à +2,4 sans S11 (−2,6 à +7,3). Comme dans la
+partie 6, le métier d'une société est le dernier connu, pas celui du jour.
+
+- **Critères possibles** : les huit signaux qu'une étude indépendante a retrouvés, et la tendance du
+  secteur (S11). Un critère est gardé s'il était en avance jusque-là, à armes égales.
+- **Note** : la moyenne des rangs d'une société pour les critères gardés. Un rang inconnu compte
+  comme celui du milieu, et il en faut au moins la moitié de connus.
+- **R5** achète le meilleur cinquième des notes du mois. **R6** achète les dix meilleures : c'est ce
+  que l'application pourrait montrer.
+- **Années jugées** : 2016 à 2025, pour avoir de quoi apprendre avant.
+
+Une cinquième condition s'ajoute aux quatre de la partie 6. Plus on essaie de recettes sur les mêmes
+années, plus l'une d'elles paraît bonne par chance : avec sept recettes sans aucun effet, cela arrive
+près d'une fois sur trois. La part des tirages au sort où l'avance disparaît est donc multipliée par
+le nombre d'essais de sa sorte, et il faut rester sous 5 %.
+
+| | | Achats | Avance à armes égales (marge) | 2016-2018 | 2019-2025 | Sans la meilleure année | Cinquième condition | Réussi |
+|---|---|---|---|---|---|---|---|---|
+| R5 | Meilleur cinquième | 3 466 | +0,9 (−3,7 à +5,6) | −1,2 | +2,5 | −0,7 | 100 % | non |
+| R6 | Dix sociétés par mois | 538 | +8,2 (+2,7 à +13,9) | +0,7 | +12,1 | +6,2 | 5,2 % | **non** |
+
+Avance en points sur toutes les sociétés comparées, et pas à armes égales, par année d'achat :
+
+| | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| R5 | −2,2 | −2,0 | +2,0 | +6,4 | −17,5 | +15,2 | +6,4 | +7,4 | −7,4 | +5,0 |
+| R6 | −1,6 | +0,3 | +5,0 | +6,2 | +15,1 | +12,0 | +17,0 | +17,4 | −11,5 | +31,9 |
+| Achats de R6 | 75 | 57 | 54 | 41 | 56 | 63 | 54 | 45 | 50 | 43 |
+
+S1, S7, S8, S10 et S11 sont gardés tous les ans. S6 l'est aussi, sauf en 2017 et en 2021. S3 et S5
+arrivent en 2022. S4 n'est jamais gardé.
+
+**R6 échoue, et plus nettement que ce 5,2 % ne le dit.** Ce qui suit est calculé après coup et ne
+décide de rien :
+
+- **La cinquième condition est trop indulgente.** Avec dix années seulement, la part des tirages où
+  l'avance disparaît est plus petite que la vraie chance. Un tri sans aucun effet paraîtrait aussi
+  bon que R6 dans 2 % des cas, et non 0,7 % : 14 % en comptant les sept recettes. La règle reste celle
+  qui a été enregistrée, et elle disait déjà non.
+- **Un seul achat fait plus de la moitié de l'avance** : GameStop, acheté au tri du 30 avril 2020 et
+  multiplié par 29 en un an. Sans lui, il reste +3,2 points, avec une marge de −5,6 à +11,4, et
+  l'année 2020 passe de +15 à −33 à armes égales.
+- **Sans ses cinq meilleurs achats sur 538, R6 n'a plus d'avance** : −0,7 point. Les quatre autres
+  sont Western Digital, Micron, Viasat et Abercrombie & Fitch.
+- **Face au S&P 500**, son avance de 8,5 points n'est pas sûre non plus : la marge va de −0,7 à +20,4.
+- **Ce n'est pas le hasard du tirage** : avec 200 000 tirages au lieu de 5 000, la cinquième
+  condition donne 5,1 %.
+- **Ce qui est encourageant** : 323 achats sur 538 ont gagné de l'argent, 60 %, contre 52 % des
+  sociétés jugées les mêmes mois ; 4 % ont perdu la moitié ou plus.
+
+### Les essais d'avant, avec la même correction
+
+Chance de paraître aussi bon sans aucun effet, à armes égales. Sans effet, chaque année aurait pu
+donner aussi bien l'avance contraire : toutes ces combinaisons sont comptées.
+
+| | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S10 | S11 | R0 | R1 | R2 | R3 | R4 | R5 | R6 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Un seul essai | 24 % | 60 % | 46 % | 87 % | 44 % | 33 % | 11 % | 1,0 % | 67 % | 8 % | 3,2 % | 99 % | 35 % | 88 % | 31 % | 8 % | 38 % | 2,0 % |
+| Tous essais comptés | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 11 % | 100 % | 90 % | 35 % | 100 % | 100 % | 100 % | 100 % | 54 % | 100 % | 14 % |
+
+Aucun ne reste sous 5 %. Multiplier est sévère : cela fait comme si les essais n'avaient rien en
+commun, alors que R1, R4, R5 et R6 se servent des mêmes signaux. Mais les signaux et les recettes sont
+comptés à part, 11 et 7, ce qui l'est moins. Ce tableau ne change aucun des verdicts déjà donnés plus
+haut, qui suivaient leurs propres règles.
+
+### D'où viennent ces deux idées
+
+Apprendre seulement du passé et compter tous les essais sont des méthodes connues (Bailey et López de
+Prado, « The Deflated Sharpe Ratio », 2014 ; Harvey et Liu, « Backtesting », 2015). Elles sont
+rappelées par deux recueils d'outils pour assistants, [LLMQuant/skills](https://github.com/LLMQuant/skills)
+et [quantskills](https://github.com/quantskills), lus le 1er janvier 2027. Aucun code n'en a été
+repris : celui du second est sous licence GPL. Les recettes vues dans ces recueils n'ont pas de
+résultat vérifiable pour des actions américaines gardées un an, ou demandent des données payantes ou
+réservées à un compte.
+
+### Et en direct, à partir de 2027 ?
+
+Écrit le 1er janvier 2027, avant le premier achat concerné. Les règles de R6 sont figées, et la
+commande de la partie 8 refait le tri d'un jour passé avec les seuls comptes déposés ce jour-là. Les
+achats de 2027 et d'après pourront donc être jugés plus tard sans rien noter d'ici là, à condition de
+reprendre le code d'aujourd'hui, que l'historique du projet garde.
+
+- **Premier tri jugé** : le 31 janvier 2027. Son résultat sera connu en février 2028.
+- **Critères de 2027** : la règle garde tout sauf S4. Aucun des autres n'est près d'être écarté :
+  leur avance passée va de 1,3 à 3,8 points.
+- **Une année ne dira presque rien.** En tirant au sort des années parmi celles de 2016 à 2025, un
+  tri sans aucun effet est en avance une fois sur deux après un an ; R6, s'il vaut vraiment ce qu'il
+  a montré, deux fois sur trois.
+- **Il faudrait une dizaine d'années pour trancher** : la marge d'erreur de R6 serait alors au-dessus
+  de zéro huit fois sur dix. Si GameStop était un coup de chance, ce ne serait que trois fois sur dix.
+
+D'ici là, une bonne année ne prouve rien et une mauvaise ne condamne rien. Les dix sociétés du mois ne
+sont publiées nulle part : une liste ressemblerait à une recommandation. Le tri montré dans
+l'application, lui, est déjà suivi en direct par son bilan public.
+
+## 8. Refaire l'essai
 
 Dans un même dossier, avec les fichiers gratuits de la SEC :
 
@@ -329,8 +439,8 @@ python -m scripts.check_ideas DOSSIER --signals --workers 3
 ```
 
 Une demi-heure environ. La commande affiche tous les tableaux, sauf « Sans 2020 », « Sans le plus
-gros gain », les 44 %, les chiffres « depuis 2021 », les parts d'achats gagnants et « À quoi
-tiennent ces avances », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
+gros gain », les 44 %, les chiffres « depuis 2021 », les parts d'achats gagnants, « À quoi
+tiennent ces avances » et « Et en direct », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
 refaits. Rien n'est téléchargé, rien n'est publié.
 
 Iris n'est pas un conseiller financier. Ces résultats portent sur le passé et ne disent pas ce que
