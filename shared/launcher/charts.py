@@ -45,7 +45,7 @@ _FILL_PARTIAL = 50
 # juste au-dessus.
 _HEADROOM = 1.25
 _GAP_PX = 2.0
-_BAR_PX, _COLUMN_PX = 8, 34
+_BAR_PX, _COLUMN_PX, _PAIR_PX = 8, 34, 22
 _RING_PX = 0.17
 
 
@@ -81,6 +81,9 @@ class Column:
         color: Sa couleur.
         note: Un détail, sous le nom.
         is_partial: Vrai si cette valeur est incomplète : la barre est en pointillés.
+        beside: Une seconde barre, juste à droite : sa valeur et sa couleur. Le texte vaut alors
+            pour les deux.
+        detail: Tout ce qu'il y a à en dire, au survol et pour un lecteur d'écran.
     """
 
     name: str
@@ -89,6 +92,8 @@ class Column:
     color: str
     note: str = ""
     is_partial: bool = False
+    beside: tuple[float, str] | None = None
+    detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -641,6 +646,8 @@ class Columns(_Drawing):
         highest: float = 0.0,
         lowest: float = 0.0,
         level: Level | None = None,
+        chosen: int | None = None,
+        on_choose: Callable[[int], None] | None = None,
     ) -> None:
         """Prépare le dessin.
 
@@ -652,18 +659,43 @@ class Columns(_Drawing):
                 grande des barres par défaut.
             lowest: Valeur tout en bas, de la même façon.
             level: Ligne à montrer en travers.
+            chosen: Rang de la barre à faire ressortir.
+            on_choose: Appelé avec le rang de la barre cliquée.
         """
-        spoken = ", ".join(" ".join((c.name, c.text, c.note)).strip() for c in columns)
+        spoken = ", ".join(c.detail or f"{c.name} {c.text} {c.note}".strip() for c in columns)
         super().__init__(theme, height, spoken)
         self._columns, self._level = columns, level
         self._highest, self._lowest = highest, lowest
+        self._chosen, self._on_choose = chosen, on_choose
+        # Largeur que les barres se partagent, connue une fois dessinée.
+        self._across = 0.0
         self.setMinimumWidth(40 * len(columns))
+        self.setMouseTracking(any(column.detail for column in columns))
+        if on_choose is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def _rank_at(self, x: float) -> int:
+        last = len(self._columns) - 1
+        return min(last, max(0, int(x / (self._across or self.width()) * (last + 1))))
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        """Dit tout de la barre survolée."""
+        detail = self._columns[self._rank_at(event.position().x())].detail
+        QToolTip.showText(event.globalPosition().toPoint(), detail, self)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        """Choisit la barre cliquée, ou sa place si elle est trop courte pour la viser."""
+        if self._on_choose is not None and event.button() is Qt.MouseButton.LeftButton:
+            self._on_choose(self._rank_at(event.position().x()))
+        else:
+            super().mousePressEvent(event)
 
     def paintEvent(self, event: QPaintEvent | None) -> None:
         """Dessine les barres à partir de zéro, vers le haut ou vers le bas."""
         del event
         theme, painter = self._theme, self._painter()
         known = [column.value for column in self._columns if column.value is not None]
+        known += [column.beside[0] for column in self._columns if column.beside]
         limit = self._level.value if self._level else 0.0
         high = max((0.0, self._highest, limit, *known))
         low = min((0.0, self._lowest, *known))
@@ -678,31 +710,33 @@ class Columns(_Drawing):
         if self._level is not None:
             self._write_in(painter, _TEXT_PX)
             side = painter.fontMetrics().horizontalAdvance(self._level.name) + 10.0
-        across = self.width() - side
+        across = self._across = self.width() - side
         slot = across / max(1, len(self._columns))
-        wide = min(_COLUMN_PX, slot * 0.6)
         centre = Qt.AlignmentFlag.AlignCenter
+        values: list[tuple[QRectF, str, str]] = []
         for index, column in enumerate(self._columns):
-            x, value = slot * index, column.value or 0.0
-            tall = abs(value) * scale
-            top = zero - tall if value >= 0 else zero
-            if tall:
-                color = QColor(column.color)
+            x, is_chosen = slot * index, index == self._chosen
+            if is_chosen:
                 painter.setPen(Qt.PenStyle.NoPen)
-                bar = QRectF(x + (slot - wide) / 2, top, wide, max(tall, 2.0))
-                if column.is_partial:
-                    painter.setPen(_make_dashes(column.color))
-                    # Le trait déborde des deux côtés : la barre garde ainsi sa largeur.
-                    bar.adjust(_LINE_PX / 2, _LINE_PX / 2, -_LINE_PX / 2, 0)
-                    color.setAlpha(_FILL_PARTIAL)
-                painter.setBrush(color)
-                painter.drawPath(_open_bar(bar, is_up=value >= 0))
-            above = top - text_px if value >= 0 else top + tall
-            self._write_in(painter, 12, is_bold=True)
-            painter.setPen(QColor(theme.slate_900))
-            painter.drawText(QRectF(x, above, slot, text_px), centre, column.text)
-            self._write_in(painter, _TEXT_PX)
-            painter.setPen(QColor(theme.slate_600))
+                painter.setBrush(QColor(theme.slate_100))
+                painter.drawRoundedRect(QRectF(x + 1, 0, slot - 2, self.height()), 8, 8)
+            bars = [(column.value or 0.0, column.color)]
+            if column.beside:
+                bars.append(column.beside)
+            wide = min(_COLUMN_PX, slot * 0.6) if len(bars) == 1 else min(_PAIR_PX, slot * 0.34)
+            left = x + (slot - len(bars) * wide - (len(bars) - 1) * _GAP_PX) / 2
+            for rank, (value, color) in enumerate(bars):
+                tall = abs(value) * scale
+                top = zero - tall if value >= 0 else zero
+                bar = QRectF(left + rank * (wide + _GAP_PX), top, wide, max(tall, 2.0))
+                if tall:
+                    _draw_bar(painter, bar, color, is_up=value >= 0, is_partial=column.is_partial)
+            value = max(value for value, _color in bars)
+            above = zero - value * scale - text_px if value >= 0 else zero - value * scale
+            behind = theme.slate_100 if is_chosen else theme.bg_card
+            values.append((QRectF(x, above, slot, text_px), column.text, behind))
+            self._write_in(painter, _TEXT_PX, is_bold=is_chosen)
+            painter.setPen(QColor(theme.slate_900 if is_chosen else theme.slate_600))
             name, note = (
                 painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(slot) - 4)
                 for text in (column.name, column.note)
@@ -718,7 +752,16 @@ class Columns(_Drawing):
             painter.setPen(QPen(QColor(theme.slate_600), 1, Qt.PenStyle.DashLine))
             painter.drawLine(QPointF(0, y), QPointF(across, y))
             aside = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            self._write_in(painter, _TEXT_PX)
             painter.drawText(QRectF(across, y - 8, side, 16), aside, self._level.name)
+        self._write_in(painter, 12, is_bold=True)
+        painter.setPen(QColor(theme.slate_900))
+        for place, text, behind in values:
+            if self._level is not None:
+                # La ligne s'arrête de part et d'autre d'un montant, au lieu de le barrer.
+                taken = painter.boundingRect(place, centre, text).adjusted(-3, 1, 3, -1)
+                painter.fillRect(taken, QColor(behind))
+            painter.drawText(place, centre, text)
         painter.end()
 
 
@@ -775,6 +818,19 @@ def _ring_piece(ring: QRectF, hole: QRectF, start: float, span: float) -> QPaint
     piece.arcTo(hole, start - span, span)
     piece.closeSubpath()
     return piece
+
+
+def _draw_bar(painter: QPainter, bar: QRectF, color: str, *, is_up: bool, is_partial: bool) -> None:
+    """Barre pleine, ou en pointillés si sa valeur est incomplète."""
+    fill = QColor(color)
+    painter.setPen(Qt.PenStyle.NoPen)
+    if is_partial:
+        painter.setPen(_make_dashes(color))
+        # Le trait déborde des deux côtés : la barre garde ainsi sa largeur.
+        bar = bar.adjusted(_LINE_PX / 2, _LINE_PX / 2, -_LINE_PX / 2, 0)
+        fill.setAlpha(_FILL_PARTIAL)
+    painter.setBrush(fill)
+    painter.drawPath(_open_bar(bar, is_up=is_up))
 
 
 def _open_bar(bar: QRectF, *, is_up: bool) -> QPainterPath:

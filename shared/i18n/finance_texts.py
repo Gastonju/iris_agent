@@ -125,7 +125,9 @@ FINANCE_TEXTS: dict[str, str] = {
         "Your figures stop in {month}. Import the next statement to be up to date."
     ),
     "En pointillés : mois incomplet.": "Dotted: incomplete month.",
-    "Un tiret : mois sans relevé.": "A dash: month without a statement.",
+    "Un tiret : il manque un relevé.": "A dash: a statement is missing.",
+    "mois incomplet": "incomplete month",
+    "En rouge : budget dépassé.": "Red: budget exceeded.",
     "Où part ton argent": "Where your money goes",
     "Aucune dépense connue pour ce mois.": "No known spending for this month.",
     "Plus remboursé que payé, donc absent du dessin : {names}.": (
@@ -136,7 +138,11 @@ FINANCE_TEXTS: dict[str, str] = {
     "{spent} sur {budget}": "{spent} out of {budget}",
     "dépassé de {amount}": "over by {amount}",
     "Voir le budget": "See the budget",
-    "Dépensé chaque mois, en {currency}": "Spent each month, in {currency}",
+    "Mois par mois, en {currency}": "Month by month, in {currency}",
+    "Reçu et dépensé": "Received and spent",
+    "À suivre mois par mois": "To follow month by month",
+    "Au-dessus de chaque mois, ce qu'il en reste.": "Above each month, what is left of it.",
+    "Clique sur un mois pour l'ouvrir.": "Click a month to open it.",
     "{n} M": "{n}m",
     "À payer bientôt": "Due soon",
     "Aucun paiement attendu dans les 60 jours.": "No payment expected in the next 60 days.",

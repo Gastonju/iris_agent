@@ -196,9 +196,14 @@ def total_months(
     history = []
     for number in range(max(min(months), last - _MONTHS_SHOWN + 1), last + 1):
         income, spent = shares.get(number, _NOTHING)
-        is_complete = not any(_find_gaps(uses, number, today))
         history.append(
-            MonthTotal(day_in_month(number, 1), income, _sum(spent.values()), is_complete)
+            MonthTotal(
+                month=day_in_month(number, 1),
+                income=income,
+                spent=_sum(spent.values()),
+                is_complete=not any(_find_gaps(uses, number, today)),
+                totals=_totals(spent, ledger.budgets, currency),
+            )
         )
     return tuple(history)
 
