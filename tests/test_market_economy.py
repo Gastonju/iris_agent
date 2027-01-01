@@ -154,6 +154,20 @@ _TREASURY = {
 }
 
 
+def _site_without(
+    answers: Answers, year: int, error: web.DownloadError | None = None
+) -> Callable[..., io.BytesIO]:
+    """Faux Internet où le fichier d'une année n'existe pas, ou donne une autre erreur."""
+    known = _site(answers)
+
+    def download(url: str, host: str, max_bytes: int, **options: Any) -> io.BytesIO:
+        if f"/{year}/all" in url:
+            raise error or web.MissingFileError("réponse 404")
+        return known(url, host, max_bytes, **options)
+
+    return download
+
+
 class TestDollarRates:
     def test_both_curves(self, monkeypatch: pytest.MonkeyPatch, report: SourceReport) -> None:
         monkeypatch.setattr(state_rates, "download", _site(_TREASURY))
@@ -173,6 +187,35 @@ class TestDollarRates:
         monkeypatch.setattr(state_rates, "download", _site({"treasury": "<html>\n</html>"}))
         with pytest.raises(ValueError, match="colonnes"):
             state_rates.read_dollar_rates(TODAY, report)
+
+    def test_the_first_days_of_a_year_have_no_file_yet(
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport
+    ) -> None:
+        monkeypatch.setattr(state_rates, "download", _site_without(_TREASURY, 2027))
+        # Le taux d'il y a un an vient alors d'un troisième fichier, celui de 2025.
+        assert state_rates.read_dollar_rates(date(2027, 1, 3), report) == rates()
+
+    def test_a_year_still_without_any_file_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport
+    ) -> None:
+        monkeypatch.setattr(state_rates, "download", _site_without(_TREASURY, 2027))
+        with pytest.raises(ValueError, match="trop anciens : 2026-12-24"):
+            state_rates.read_dollar_rates(date(2027, 1, 4), report)
+
+    def test_a_past_year_without_its_file_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport
+    ) -> None:
+        monkeypatch.setattr(state_rates, "download", _site_without(_TREASURY, 2025))
+        with pytest.raises(web.MissingFileError):
+            state_rates.read_dollar_rates(TODAY, report)
+
+    def test_a_breakdown_is_not_a_missing_file(
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport
+    ) -> None:
+        broken = _site_without(_TREASURY, 2027, web.DownloadError("réponse 503"))
+        monkeypatch.setattr(state_rates, "download", broken)
+        with pytest.raises(web.DownloadError, match="503"):
+            state_rates.read_dollar_rates(date(2027, 1, 3), report)
 
 
 # ─── Prix et croissance ───────────────────────────────────────────────────────

@@ -16,7 +16,7 @@ from decimal import Decimal
 from modules.portfolio.entities.economy import Level, Rates, Zone
 from modules.portfolio.use_cases.follow_prices import known_day
 from scripts.market_data.run_report import SourceReport
-from scripts.market_data.web import download
+from scripts.market_data.web import MissingFileError, download
 
 ECB_NOTICE = "Source: ECB statistics."
 TREASURY_NOTICE = "Yield curve: U.S. Department of the Treasury."
@@ -112,11 +112,18 @@ def read_dollar_rates(today: date, report: SourceReport) -> Rates:
 
 
 def _read_treasury(curve: str, today: date) -> dict[date, dict[str, float]]:
-    """Taux de chaque jour depuis le début de l'année d'avant, par durée en minuscules."""
+    """Taux de chaque jour depuis plus d'un an, par durée en minuscules."""
     found: dict[date, dict[str, float]] = {}
-    for year in (today.year - 1, today.year):
+    # Début janvier, le taux d'il y a un an est encore dans le fichier de l'année d'avant.
+    for year in range((today - _YEAR - _MARGIN).year, today.year + 1):
         url = _TREASURY.format(year=year, curve=curve)
-        text = download(url, _TREASURY_HOST, _MAX_BYTES).read().decode("utf-8-sig")
+        try:
+            text = download(url, _TREASURY_HOST, _MAX_BYTES).read().decode("utf-8-sig")
+        except MissingFileError:
+            if year < today.year:
+                raise
+            # Il naît avec le premier taux de l'année. `_level` refuse un taux trop ancien.
+            continue
         rows = csv.DictReader(io.StringIO(text))
         if "Date" not in (rows.fieldnames or ()):
             raise ValueError("colonnes du Trésor américain inattendues")
