@@ -63,8 +63,10 @@ _OF_ONE_ACCOUNT = (
     BankProblem.PERIOD,
     BankProblem.UNREADABLE,
 )
-# Ce qui a empêché une déconnexion : encore vrai une fois le module éteint.
+# Ce qui a empêché une déconnexion.
 _OF_CLOSING = (BankProblem.NOT_CLOSED, BankProblem.NO_KEY)
+# Un accès peut rester ouvert à la banque : encore vrai une fois le module éteint.
+_LEFT_OPEN = (*_OF_CLOSING, BankProblem.MAYBE_OPEN)
 
 Run = Callable[[Callable[[], None]], None]
 Edit = Callable[[Ledger], Ledger]
@@ -184,7 +186,7 @@ class BankConnection(QObject):
         self._is_on = False
         self._leave()
         self._banks = ()
-        if self.problem not in _OF_CLOSING:
+        if self.problem not in _LEFT_OPEN:
             self.problem = None
         self._waiting.clear()
         self._problems.clear()
@@ -208,7 +210,10 @@ class BankConnection(QObject):
         self._consents.set_consent(ConsentFeature.BANK_CONNECTION, granted=allowed)
         if not allowed:
             self._leave()
-            self._banks, self.problem = (), None
+            self._banks = ()
+            if self.problem is not BankProblem.MAYBE_OPEN:
+                # Cet accès-là, Iris ne peut pas le fermer : la personne doit le savoir.
+                self.problem = None
             self.is_leaving = True
             self.close_left()
         self.changed.emit()
@@ -657,6 +662,9 @@ class BankConnection(QObject):
         if request is not self._current:
             if not is_problem:
                 request.lost(answer)
+            elif answer is BankProblem.MAYBE_OPEN:
+                self.problem = answer
+                self.changed.emit()
             return
         self._current, self.step = None, BankStep.IDLE
         if not is_problem:

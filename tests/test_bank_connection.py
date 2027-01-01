@@ -380,6 +380,52 @@ def test_a_connection_nobody_would_know_is_closed_later_if_need_be(site: _Site) 
     assert (site.bank.names(), connection.links) == ([_CLOSE_SESSION], ())
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [refusal(500), _raising(httpx.ReadTimeout("trop tard")), {"accounts": []}],
+    ids=["en panne", "coupée", "sans numéro"],
+)
+def test_an_access_that_may_be_open_is_said_until_a_new_try(site: _Site, answer: object) -> None:
+    finance, connection = site.open()
+    site.ask(connection)
+    site.bank.answers["POST /sessions"] = answer  # type: ignore[assignment]
+    connection.finish(site.back())
+    site.go()
+    assert (connection.links, connection.problem) == ((), BankProblem.MAYBE_OPEN)
+    # Ni éteindre le module ni retirer l'accord ne le ferme : cela reste dit.
+    finance.set_enabled(False)
+    connection.set_allowed(False)
+    site.go()
+    assert finance.agreement is connection and connection.problem is BankProblem.MAYBE_OPEN
+    finance.set_enabled(True)
+    connection.set_allowed(True)
+    connection.look_up("FR")
+    assert connection.problem is None
+
+
+def test_an_access_that_may_be_open_is_said_even_once_given_up(site: _Site) -> None:
+    _, connection = site.open()
+
+    def give_up(_request: httpx.Request) -> object:
+        connection.cancel()
+        return refusal(500)
+
+    site.ask(connection)
+    site.bank.answers["POST /sessions"] = give_up  # type: ignore[assignment]
+    connection.finish(site.back())
+    site.go()
+    assert (connection.step, connection.problem) == ("idle", BankProblem.MAYBE_OPEN)
+
+
+def test_without_internet_nothing_may_be_open(site: _Site) -> None:
+    _, connection = site.open()
+    site.ask(connection)
+    site.bank.answers["POST /sessions"] = _raising(httpx.ConnectError("hors ligne"))
+    connection.finish(site.back())
+    site.go()
+    assert connection.problem is BankProblem.UNREACHABLE
+
+
 def test_a_connection_given_up_in_time_is_never_opened(site: _Site) -> None:
     _, connection = site.open()
     site.ask(connection)
@@ -1584,6 +1630,12 @@ def test_erasing_everything_without_the_key_still_closes_the_banks_later(site: _
     assert finance.erase_all()
     assert (finance.accounts, finance.ledger.links) == ((), ())
     assert finance.agreement is not None and finance.agreement.problem == BankProblem.NO_KEY
+    # Sans clé, la carte du module n'existe pas : la page des accords le dit, l'accord encore donné.
+    window = HomeWindow(finance=finance)
+    window._navigate(SCREEN_CONSENTS)
+    settle()
+    assert finance.agreement.is_allowed
+    assert BANK_PROBLEM_TEXTS["no_key"] in shown_text(window)
     # La clé revient pendant qu'Iris tourne : il la relit en rallumant le module.
     site.has_key = True
     finance.set_enabled(False)

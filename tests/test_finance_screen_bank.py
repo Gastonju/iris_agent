@@ -27,6 +27,7 @@ from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.finance_words import (
     ACCOUNTS,
     BANK_AGREEMENT,
+    BANK_LEFT_OPEN,
     BANK_PROBLEM_TEXTS,
     BANK_TITLE,
     CHECK_TEXTS,
@@ -426,6 +427,12 @@ class TestConnected:
             screen, _finance, _connection = _open(*links)
             _press(screen, "Tout effacer")
         assert ["déconnectées" in text for text in asked] == [False, True]
+        # Sans la clé, Iris ne peut plus le faire : il ne le promet pas.
+        finance = two_months()
+        FakeConnection(finance, connected())
+        finance.connection = None
+        _press(open_screen(finance, ACCOUNTS), "Tout effacer")
+        assert BANK_PROBLEM_TEXTS["no_key"] in asked[2] and "déconnectées" not in asked[2]
 
     def test_starting_over_tells_that_a_bank_may_stay_connected(
         self, monkeypatch: pytest.MonkeyPatch
@@ -756,7 +763,7 @@ class TestConsents:
         _switches(window)[-1].toggled.emit(False)
         assert finance.asked == [("set_allowed", False)]
 
-    @pytest.mark.parametrize("problem", ["not_closed", "no_key"])
+    @pytest.mark.parametrize("problem", BANK_LEFT_OPEN)
     def test_a_disconnection_left_to_finish_is_said_where_it_was_asked(self, problem: str) -> None:
         finance = two_months()
         connection = FakeConnection(finance)
@@ -766,9 +773,10 @@ class TestConsents:
         connection.answer(problem="wrong_address")
         settle()
         assert BANK_PROBLEM_TEXTS["wrong_address"] not in shown_text(window)
-        connection.answer(problem=problem, is_allowed=False)
-        settle()
-        assert BANK_PROBLEM_TEXTS[problem] in shown_text(window)
+        for is_allowed in (True, False):
+            connection.answer(problem=problem, is_allowed=is_allowed)
+            settle()
+            assert BANK_PROBLEM_TEXTS[problem] in shown_text(window)
         connection.answer(problem=None)
         settle()
         assert BANK_PROBLEM_TEXTS[problem] not in shown_text(window)

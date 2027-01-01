@@ -66,6 +66,7 @@ from shared.launcher.finance_draft import StatementDraft
 from shared.launcher.finance_screen import FinanceScreen, build_due_card, finance_tile
 from shared.launcher.finance_words import (
     BANK_AGREEMENT,
+    BANK_LEFT_OPEN,
     BANK_PROBLEM_TEXTS,
     BANK_TITLE,
     BANK_WITHDRAWAL,
@@ -2574,8 +2575,8 @@ class HomeWindow(QMainWindow):
         if self._finance is not None and self._finance.agreement is not None:
             connection = self._finance.agreement
             is_on = connection.is_allowed
-            # Une fois l'accord retiré, il ne reste à dire qu'une déconnexion pas encore finie.
-            problem = None if is_on else connection.problem
+            # Le reste se dit dans le module. Mais sans la clé, sa carte n'y est plus.
+            problem = connection.problem if connection.problem in BANK_LEFT_OPEN else None
             rows.append(
                 self._build_granted_consent_row(
                     theme,

@@ -44,6 +44,9 @@ class BankProblem(StrEnum):
     NOT_ALLOWED = "not_allowed"
     # Le PC a refusé d'enregistrer la réponse.
     NOT_SAVED = "not_saved"
+    # La réponse à l'ouverture s'est perdue : l'accès est peut-être ouvert, et Iris n'a pas son
+    # numéro pour le fermer.
+    MAYBE_OPEN = "maybe_open"
     # La déconnexion n'est pas finie : Iris recommencera.
     NOT_CLOSED = "not_closed"
     # Elle est impossible : la clé n'est plus sur ce PC.

@@ -221,6 +221,10 @@ BANK_PROBLEM_TEXTS = {
     ),
     "not_allowed": "Iris n'a pas ton accord pour passer par ce service.",
     "not_saved": "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.",
+    "maybe_open": (
+        "La réponse s'est perdue en route. L'accès à ta banque est peut-être ouvert quand même : "
+        "retire ton accord sur son site, puis recommence la connexion."
+    ),
     "not_closed": (
         "Iris n'a pas pu finir la déconnexion : il réessaiera tout seul. Pour ne pas attendre, "
         "retire aussi ton accord sur le site de ta banque."
@@ -231,6 +235,9 @@ BANK_PROBLEM_TEXTS = {
     ),
     "unreadable": "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.",
 }
+
+# Un accès peut rester ouvert à la banque : se dit aussi là où l'accord se donne et se retire.
+BANK_LEFT_OPEN = ("maybe_open", "not_closed", "no_key")
 
 # Pourquoi un montant tapé est refusé.
 NO_AMOUNT = "Écris un montant au-dessus de zéro, comme 250 ou 49,90."

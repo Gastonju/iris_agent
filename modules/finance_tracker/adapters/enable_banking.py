@@ -237,9 +237,15 @@ class EnableBanking:
         Args:
             code: Celui de l'adresse de retour (`read_return`). Il ne sert qu'une fois.
         """
-        answer = self._call("POST", "/sessions", body={"code": code})
-        key, accounts = _identifier(answer.get("session_id")), _accounts(answer, "accounts")
-        return BankSession(key, accounts, self._end_of(answer))
+        try:
+            answer = self._call("POST", "/sessions", body={"code": code})
+            key = _identifier(answer.get("session_id"))
+        except BankError as error:
+            if error.problem in (BankProblem.SERVICE_DOWN, BankProblem.UNREADABLE):
+                # La demande est partie : le service l'a peut-être acceptée.
+                raise BankError(BankProblem.MAYBE_OPEN) from None
+            raise
+        return BankSession(key, _accounts(answer, "accounts"), self._end_of(answer))
 
     def session(self, key: str) -> BankSession:
         """Retrouve une connexion et ses comptes, sans leur nom.

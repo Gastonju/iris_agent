@@ -26,7 +26,7 @@ from shared.launcher.finance_page import (
     make_titled,
     quiet_button,
 )
-from shared.launcher.finance_words import amount_text, currency_text
+from shared.launcher.finance_words import BANK_PROBLEM_TEXTS, amount_text, currency_text
 from shared.launcher.widgets import make_button, make_line, make_text_field
 from shared.ui_theme.theme import Theme
 
@@ -129,7 +129,7 @@ class AccountsPage(FinancePage):
             self._change(lambda: self._finance.remove_account(account.key))
 
     def _has_banks(self) -> bool:
-        connection = self._finance.connection
+        connection = self._finance.agreement
         return connection is not None and bool(connection.links)
 
     def _erase(self) -> QWidget:
@@ -146,7 +146,14 @@ class AccountsPage(FinancePage):
             "Tu ne pourras pas revenir en arrière. Rien ne change dans ta banque."
         )
         if self._has_banks():
-            question = f"{question} {tr('Tes banques seront aussi déconnectées.')}"
+            # Sans la clé, Iris ne peut pas les déconnecter, et rien d'autre ici ne le dirait.
+            has_key = self._finance.connection is not None
+            end = (
+                "Tes banques seront aussi déconnectées."
+                if has_key
+                else BANK_PROBLEM_TEXTS["no_key"]
+            )
+            question = f"{question} {tr(end)}"
         is_agreed = confirm(self, tr("Tout effacer ?"), question, tr("Tout effacer"), is_final=True)
         if is_agreed and self._change(self._finance.erase_all):
             self._on_erased()
