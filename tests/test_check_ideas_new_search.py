@@ -10,10 +10,15 @@ import pytest
 
 from scripts.check_ideas.hypotheses import Signal
 from scripts.check_ideas.new_search import CHOICES, Choice
-from scripts.check_ideas.new_trial import sector_trends, try_new_search, without_best_year
+from scripts.check_ideas.new_trial import (
+    sector_trends,
+    succeeds,
+    try_new_search,
+    without_best_year,
+)
 from scripts.check_ideas.replay import Moment
 from scripts.check_ideas.trial import Trial
-from scripts.check_ideas.verdict import measure
+from scripts.check_ideas.verdict import Result, measure
 
 _DAY = date(2015, 3, 28)
 _MONTHS = [date(year, month, 28) for year in range(2012, 2026) for month in (3, 9)]
@@ -44,6 +49,11 @@ class TestSectorTrend:
         assert trends[0] == pytest.approx(0.5) and trends[10] == pytest.approx(0.1)
         # Quatre autres en 283, et pas une de plus en 28 : inconnu, jamais zéro.
         assert 20 not in trends
+
+    def test_the_closest_trade_answers_first(self) -> None:
+        near = [_moment(n, sic="3571", half_year=0.1) for n in range(6)]
+        far = [_moment(10 + n, sic="3590", half_year=0.5) for n in range(9)]
+        assert sector_trends([*near, *far])[0] == pytest.approx(0.1)
 
     def test_an_unsure_price_or_an_unknown_trade_does_not_count(self) -> None:
         found = [_moment(n, half_year=0.1) for n in range(5)]
@@ -120,31 +130,76 @@ class TestChoices:
         assert trial.judged is not None and trial.judged.lead == pytest.approx(0)
         assert not trial.is_kept
 
+    def test_unclear_accounts_are_neither_chosen_nor_a_benchmark(self) -> None:
+        """Comptes illisibles pour la 0, qui a tout perdu ; obstacle visible pour la 1."""
+
+        def change(sector: int, n: int, moment: Moment) -> Moment:
+            sound = None if n == 0 else n != 1
+            return replace(moment, signals={_RESULTS: 1.0}, is_sound=sound, gain=0.0 if n else -1.0)
+
+        found = _found(_history(change))
+        for name in ("R3", "R4"):
+            assert found[name].known == pytest.approx(5 / 6)
+            judged = found[name].judged
+            assert judged is not None and judged.lead == pytest.approx(0)
+
     def test_every_choice_is_explained(self) -> None:
         assert set(CHOICES) == set(Choice)
 
 
+def _result(
+    lead: float = 0.05, low: float = 0.01, years: tuple[float, ...] = (0.05, 0.05), count: int = 100
+) -> Result:
+    by_year = {2015 + n: (share, count // len(years)) for n, share in enumerate(years)}
+    return Result(count, 0.0, 0.0, lead, low, 0.1, 0.5, 0.0, 0.0, by_year)
+
+
+def _trial(judged: Result | None, *periods: Result | None) -> Trial:
+    """Face au hasard, tout va bien : seul le résultat à armes égales peut faire échouer."""
+    good = _result()
+    return Trial("R4", 1.0, good, (good, good), judged, periods or (good, good), good)
+
+
 class TestSuccess:
-    """Le meilleur cinquième des secteurs, avec une avance différente selon l'année."""
+    def test_the_four_conditions_together(self) -> None:
+        assert succeeds(_trial(_result()))
 
     @pytest.mark.parametrize(
-        ("gain", "is_kept"),
+        "trial",
         [
-            (lambda year: 0.2, True),
-            # En retard sur la seconde période seulement.
-            (lambda year: 0.5 if year < 2019 else -0.02, False),
-            # Toute l'avance vient de 2020.
-            (lambda year: 9.0 if year == 2020 else -0.01, False),
-            # En avance en moyenne, mais une année sur deux perd : la marge comprend zéro.
-            (lambda year: 0.5 if year % 2 else -0.45, False),
+            _trial(None),
+            _trial(_result(count=98)),
+            _trial(_result(low=0.0)),
+            _trial(_result(), _result(), _result(lead=-0.01)),
+            _trial(_result(), None, _result()),
+            _trial(_result(years=(0.2, -0.01))),
+            _trial(_result(years=(0.2,))),
+        ],
+        ids=[
+            "rien de comparable",
+            "trop peu d'achats",
+            "marge qui touche zéro",
+            "période en retard",
+            "période sans achat",
+            "une seule bonne année",
+            "une seule année",
         ],
     )
-    def test_each_condition_can_refuse(self, gain: Callable[[int], float], is_kept: bool) -> None:
+    def test_each_condition_refuses_alone(self, trial: Trial) -> None:
+        assert not succeeds(trial)
+
+    def test_years_that_win_and_lose_in_turn_prove_nothing(self) -> None:
+        """En avance sur les deux périodes et sans la meilleure année, mais quatre ans sur 14."""
+        good = {2013, 2015, 2020, 2022}
         moments = _history(
-            lambda sector, _, m: replace(m, gain=gain(m.day.year) if sector >= 8 else 0.0)
+            lambda sector, _, m: replace(
+                m, gain=(0.9 if m.day.year in good else -0.25) if sector >= 8 else 0.0
+            )
         )
         trial = _found(moments)["S11"]
-        assert trial.whole.lead > 0 and trial.is_kept is is_kept
+        assert trial.judged is not None and all(p and p.lead > 0 for p in trial.judged_periods)
+        assert (without_best_year(trial.judged) or 0) > 0 and trial.judged.low < 0
+        assert not trial.is_kept
 
     @pytest.mark.parametrize(("companies", "is_kept"), [(4, True), (3, False)])
     def test_below_a_hundred_purchases_nothing_succeeds(

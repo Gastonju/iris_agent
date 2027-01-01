@@ -222,7 +222,13 @@ class TestReplay:
             for row in rows:
                 row["val"] = -row["val"]
         (losing,) = _replayed(page, steady, is_control=True)
-        assert not losing.is_sound and losing.obstacles == ()
+        assert losing.is_sound is False and losing.obstacles == ()
+
+    def test_unclear_accounts_are_not_bad_accounts(self) -> None:
+        page = _page()
+        del page["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]
+        (moment,) = _replayed(page, dict.fromkeys(_prices(), 100.0), is_control=True)
+        assert moment.is_sound is None
 
     def test_without_recent_accounts_or_prices_there_is_nothing(self) -> None:
         assert _replayed(_page(until=2018), _prices()) == []

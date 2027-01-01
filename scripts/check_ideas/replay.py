@@ -98,7 +98,7 @@ class Moment:
         sic: Code de son métier à la SEC.
         half_year: Évolution de l'action sur les six derniers mois, `None` si elle n'est pas sûre.
         is_sound: Aucun obstacle du tri, que l'action ait chuté ou non et quelles que soient ses
-            ventes.
+            ventes. `None` si ses comptes ne sont pas assez clairs pour le dire.
     """
 
     cik: int
@@ -117,7 +117,7 @@ class Moment:
     signals: Mapping[Signal, float] | None = None
     sic: str = ""
     half_year: float | None = None
-    is_sound: bool = False
+    is_sound: bool | None = None
 
 
 def read_filers(files: Iterable[Path]) -> dict[int, Filer]:
@@ -248,9 +248,10 @@ def _half_year(listing: Listing, day: date) -> float | None:
     return None if gain is None or gain.is_worst_case else gain.value
 
 
-def _is_sound(candidate: Candidate) -> bool:
+def _is_sound(candidate: Candidate) -> bool | None:
     quarters = candidate.history.quarters
-    return not find_obstacles(quarters, _business(candidate), candidate.announcements)
+    found = find_obstacles(quarters, _business(candidate), candidate.announcements)
+    return None if Obstacle.UNCLEAR_ACCOUNTS in found else not found
 
 
 def _business(candidate: Candidate) -> BusinessType:

@@ -46,7 +46,8 @@ def try_new_search(moments: Sequence[Moment], fund: Mapping[date, float]) -> lis
         )
         compared += month
         followed = [m for m in month if m.cik in sector]
-        both = [m for m in followed if m.cik in reaction]
+        # « Les mêmes chiffres connus » : secteur, réaction, et des comptes assez clairs.
+        both = [m for m in followed if m.cik in reaction and m.is_sound is not None]
         confirmed = [
             m
             for m in both
@@ -59,7 +60,7 @@ def try_new_search(moments: Sequence[Moment], fund: Mapping[date, float]) -> lis
         known[Choice.CONFIRMED_GROWTH] += both
         chosen[Choice.CONFIRMED_GROWTH] += [m for m in confirmed if m.grew]
     trials = (weigh(choice, chosen[choice], known[choice], compared, fund) for choice in Choice)
-    return [replace(trial, is_kept=_succeeds(trial)) for trial in trials if trial]
+    return [replace(trial, is_kept=succeeds(trial)) for trial in trials if trial]
 
 
 def sector_trends(moments: Iterable[Moment]) -> dict[int, float]:
@@ -100,8 +101,12 @@ def without_best_year(result: Result) -> float | None:
     return (sum(brought.values()) - brought[best]) / count if count else None
 
 
-def _succeeds(trial: Trial) -> bool:
-    """Vrai si les quatre conditions de `new_search.py` sont réunies."""
+def succeeds(trial: Trial) -> bool:
+    """Vrai si les quatre conditions de `new_search.py` sont réunies.
+
+    Args:
+        trial: L'essai. Seul compte son résultat face aux sociétés jugées sur les mêmes chiffres.
+    """
     judged = trial.judged
     if judged is None or judged.count < FEWEST_PURCHASES or judged.low <= 0:
         return False
