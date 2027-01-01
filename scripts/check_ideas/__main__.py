@@ -36,7 +36,13 @@ from scripts.check_ideas.past_prices import read_past_prices
 from scripts.check_ideas.replay import Moment, read_filers
 from scripts.check_ideas.trial import Trial, try_all
 from scripts.check_ideas.verdict import Result, judge
-from scripts.check_ideas.walk_forward import LEARNED, after_all_tries, learn, try_walk_forward
+from scripts.check_ideas.walk_forward import (
+    LEARNED,
+    after_all_tries,
+    learn,
+    luck,
+    try_walk_forward,
+)
 from scripts.check_ideas.workers import Task, open_accounts, run
 
 logger = logging.getLogger("check_ideas")
@@ -107,11 +113,14 @@ def main() -> None:
         learned = try_walk_forward(moments, america)
         _show_recipes(learned, LEARNED, moments)
         logger.info("\nChance de paraître aussi bon sans aucun effet")
-        logger.info("| | Un seul essai | En comptant tous les essais |\n|---|---|---|")
+        logger.info("| | Un seul essai | En comptant tous les essais | Cinquième condition |")
+        logger.info("|---|---|---|---|")
         for trial in (*trials, *new, *learned):
             if trial.judged:
-                alone, among_all = trial.judged.chance, after_all_tries(trial)
-                logger.info("| %s | %.1f %% | %.1f %% |", trial.name, alone * 100, among_all * 100)
+                alone, draws = luck(trial.judged), trial.judged.chance
+                shares = (alone, *(after_all_tries(trial.name, share) for share in (alone, draws)))
+                cells = " | ".join(f"{share:.1%}" for share in shares)
+                logger.info("| %s | %s |", trial.name, cells)
 
 
 def _with_declarations(tasks: Iterable[Task], folder: Path, workers: int) -> list[Task]:

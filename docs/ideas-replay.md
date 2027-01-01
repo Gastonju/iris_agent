@@ -27,10 +27,10 @@ lignes sont ici, y compris celles qui échouent.
   hausse de 25 % échoue nettement. La tendance du secteur, seule, réussit, mais sans GameStop sa
   marge comprend zéro.
 - **Un tri qui n'apprend que du passé a été essayé le 1er janvier 2027 (partie 7). Il échoue aussi.**
-  Ses dix meilleures sociétés du mois ont 8 points d'avance, mais cette avance tient à un seul achat,
-  GameStop.
-- **En comptant tous les essais faits sur ces années, un seul signal reste au-dessus de la chance** :
-  S8, qui est derrière depuis 2021.
+  Ses dix meilleures sociétés du mois ont 8 points d'avance, mais GameStop en fait plus de la moitié,
+  et sans lui elle n'est plus sûre.
+- **En comptant tous les essais faits sur ces années, rien n'est au-dessus de la chance**, pas même
+  S8, le meilleur signal, qui est derrière depuis 2021.
 - **Le tri de l'application n'a pas changé.** Il ne suit aucun de ces résultats. Une seule règle y a
   bougé : la croissance achetée (partie 2).
 
@@ -323,9 +323,14 @@ est sévère : n'importe quel groupe y perdrait.
 
 Les essais d'avant choisissaient leurs critères une fois pour toutes. Celui-ci les choisit au 1er
 janvier de chaque année, d'après les seuls achats dont le résultat était déjà connu ce jour-là, puis
-s'en sert pendant un an. L'année jugée n'a donc jamais servi à choisir. Les règles sont dans
-[`walk_forward.py`](../scripts/check_ideas/walk_forward.py), enregistré (`7ef7da2`) avant le premier
-essai.
+s'en sert pendant un an. L'année jugée n'a donc jamais servi à choisir les critères de cette
+année-là. Les règles sont dans [`walk_forward.py`](../scripts/check_ideas/walk_forward.py),
+enregistré (`7ef7da2`) avant le premier essai.
+
+**Ce n'est pourtant pas un essai neuf.** La liste des critères possibles, elle, a été écrite en
+connaissant leurs résultats de 2012 à 2025. Les deux meilleurs, S8 et S11, comptent beaucoup : après
+coup, R6 tombe à +4,2 points sans S8 (−0,6 à +9,1) et à +2,4 sans S11 (−2,6 à +7,3). Comme dans la
+partie 6, le métier d'une société est le dernier connu, pas celui du jour.
 
 - **Critères possibles** : les huit signaux qu'une étude indépendante a retrouvés, et la tendance du
   secteur (S11). Un critère est gardé s'il était en avance jusque-là, à armes égales.
@@ -337,15 +342,15 @@ essai.
 
 Une cinquième condition s'ajoute aux quatre de la partie 6. Plus on essaie de recettes sur les mêmes
 années, plus l'une d'elles paraît bonne par chance : avec sept recettes sans aucun effet, cela arrive
-près d'une fois sur trois. La chance de chaque essai est donc multipliée par le nombre d'essais de sa
-sorte, et il faut rester sous 5 %.
+près d'une fois sur trois. La part des tirages au sort où l'avance disparaît est donc multipliée par
+le nombre d'essais de sa sorte, et il faut rester sous 5 %.
 
-| | | Achats | Avance à armes égales (marge) | 2016-2018 | 2019-2025 | Sans la meilleure année | Chance, tous essais comptés | Réussi |
+| | | Achats | Avance à armes égales (marge) | 2016-2018 | 2019-2025 | Sans la meilleure année | Cinquième condition | Réussi |
 |---|---|---|---|---|---|---|---|---|
 | R5 | Meilleur cinquième | 3 466 | +0,9 (−3,7 à +5,6) | −1,2 | +2,5 | −0,7 | 100 % | non |
 | R6 | Dix sociétés par mois | 538 | +8,2 (+2,7 à +13,9) | +0,7 | +12,1 | +6,2 | 5,2 % | **non** |
 
-Avance en points sur des sociétés prises au hasard, par année d'achat, et critères gardés :
+Avance en points sur toutes les sociétés comparées, et pas à armes égales, par année d'achat :
 
 | | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -356,29 +361,38 @@ Avance en points sur des sociétés prises au hasard, par année d'achat, et cri
 S1, S7, S8, S10 et S11 sont gardés tous les ans. S6 l'est aussi, sauf en 2017 et en 2021. S3 et S5
 arrivent en 2022. S4 n'est jamais gardé.
 
-**R6 échoue d'un cheveu, et c'est mérité.** Ce qui suit est calculé après coup et ne décide de rien :
+**R6 échoue, et plus nettement que ce 5,2 % ne le dit.** Ce qui suit est calculé après coup et ne
+décide de rien :
 
-- **Un seul achat fait l'avance** : GameStop, acheté au tri du 30 avril 2020 et multiplié par 29 en
-  un an. Sans lui, il reste +3,2 points, avec une marge de −5,6 à +11,4, et l'année 2020 passe à −33.
+- **La cinquième condition est trop indulgente.** Avec dix années seulement, la part des tirages où
+  l'avance disparaît est plus petite que la vraie chance. Un tri sans aucun effet paraîtrait aussi
+  bon que R6 dans 2 % des cas, et non 0,7 % : 14 % en comptant les sept recettes. La règle reste celle
+  qui a été enregistrée, et elle disait déjà non.
+- **Un seul achat fait plus de la moitié de l'avance** : GameStop, acheté au tri du 30 avril 2020 et
+  multiplié par 29 en un an. Sans lui, il reste +3,2 points, avec une marge de −5,6 à +11,4, et
+  l'année 2020 passe de +15 à −33 à armes égales.
 - **Sans ses cinq meilleurs achats sur 538, R6 n'a plus d'avance** : −0,7 point. Les quatre autres
   sont Western Digital, Micron, Viasat et Abercrombie & Fitch.
 - **Face au S&P 500**, son avance de 8,5 points n'est pas sûre non plus : la marge va de −0,7 à +20,4.
-- **Ce n'est pas le tirage au sort** : avec 200 000 tirages au lieu de 5 000, la chance est de 5,1 %.
+- **Ce n'est pas le hasard du tirage** : avec 200 000 tirages au lieu de 5 000, la cinquième
+  condition donne 5,1 %.
 - **Ce qui est encourageant** : 323 achats sur 538 ont gagné de l'argent, 60 %, contre 52 % des
   sociétés jugées les mêmes mois ; 4 % ont perdu la moitié ou plus.
 
 ### Les essais d'avant, avec la même correction
 
-Chance de paraître aussi bon sans aucun effet, à armes égales :
+Chance de paraître aussi bon sans aucun effet, à armes égales. Sans effet, chaque année aurait pu
+donner aussi bien l'avance contraire : toutes ces combinaisons sont comptées.
 
-| | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S10 | S11 | R0 | R1 | R2 | R3 | R4 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Un seul essai | 20 % | 60 % | 40 % | 88 % | 36 % | 29 % | 8 % | 0,1 % | 71 % | 6 % | 1,6 % | 100 % | 36 % | 93 % | 25 % | 7 % |
-| Tous essais comptés | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 88 % | 1,3 % | 100 % | 67 % | 18 % | 100 % | 100 % | 100 % | 100 % | 46 % |
+| | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S10 | S11 | R0 | R1 | R2 | R3 | R4 | R5 | R6 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Un seul essai | 24 % | 60 % | 46 % | 87 % | 44 % | 33 % | 11 % | 1,0 % | 67 % | 8 % | 3,2 % | 99 % | 35 % | 88 % | 31 % | 8 % | 38 % | 2,0 % |
+| Tous essais comptés | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 11 % | 100 % | 90 % | 35 % | 100 % | 100 % | 100 % | 100 % | 54 % | 100 % | 14 % |
 
-Seul S8 reste sous 5 %. Cette correction est sévère : elle fait comme si les essais n'avaient rien en
-commun, alors que R1, R4, R5 et R6 se servent des mêmes signaux. Elle ne change aucun des verdicts
-déjà donnés plus haut, qui suivaient leurs propres règles.
+Aucun ne reste sous 5 %. Multiplier est sévère : cela fait comme si les essais n'avaient rien en
+commun, alors que R1, R4, R5 et R6 se servent des mêmes signaux. Mais les signaux et les recettes sont
+comptés à part, 11 et 7, ce qui l'est moins. Ce tableau ne change aucun des verdicts déjà donnés plus
+haut, qui suivaient leurs propres règles.
 
 ### D'où viennent ces deux idées
 

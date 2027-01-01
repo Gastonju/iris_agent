@@ -27,6 +27,10 @@ sur trois. La chance mesurée est donc multipliée par `RECIPES_TRIED`.
 Ce qui était déjà connu ce jour-là, et qui rend l'essai moins sévère qu'il n'en a l'air : ce que
 chaque critère a donné sur ces années. Le choix de chaque année n'en sait rien, mais la personne qui
 a écrit les règles, si.
+
+Relu après l'essai : la cinquième condition est trop indulgente. La part des tirages où l'avance
+disparaît est plus petite que la vraie chance, mesurée par `luck`. La règle n'a pas été changée, et
+aucun verdict ne changerait : R5 et R6 échouent des deux façons.
 """
 
 from __future__ import annotations
@@ -37,13 +41,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
+from itertools import product
 
 from scripts.check_ideas.hypotheses import BEST_FIFTH, BEST_HALF, HYPOTHESES
 from scripts.check_ideas.new_search import Choice
 from scripts.check_ideas.new_trial import sector_trends, succeeds
 from scripts.check_ideas.replay import Moment
 from scripts.check_ideas.trial import Trial, at_random, rank, rank_signals, weigh
-from scripts.check_ideas.verdict import COSTS, once_a_year
+from scripts.check_ideas.verdict import COSTS, Result, once_a_year
 
 FIRST_YEAR = 2016
 SHOWN = 10
@@ -126,19 +131,35 @@ def is_beyond_luck(trial: Trial) -> bool:
     Args:
         trial: L'essai d'une recette.
     """
-    return succeeds(trial) and after_all_tries(trial) < _LUCK_ALLOWED
+    return (
+        trial.judged is not None
+        and succeeds(trial)
+        and after_all_tries(trial.name, trial.judged.chance) < _LUCK_ALLOWED
+    )
 
 
-def after_all_tries(trial: Trial) -> float:
-    """Chance qu'un essai sans effet paraisse aussi bon, en comptant tous ceux de sa sorte.
+def after_all_tries(name: str, share: float) -> float:
+    """La même part, en comptant tous les essais de cette sorte.
 
     Args:
-        trial: L'essai d'un signal (« S… ») ou d'une recette (« R… »).
+        name: Un signal (« S… ») ou une recette (« R… »).
+        share: Sa part, mesurée comme s'il était le seul essayé.
     """
-    if trial.judged is None:
-        return 1.0
-    tries = SIGNALS_TRIED if trial.name.startswith("S") else RECIPES_TRIED
-    return min(1.0, trial.judged.chance * tries)
+    return min(1.0, share * (SIGNALS_TRIED if name.startswith("S") else RECIPES_TRIED))
+
+
+def luck(result: Result) -> float:
+    """Chance qu'un essai sans aucun effet paraisse aussi bon.
+
+    Sans effet, chaque année aurait pu donner aussi bien l'avance contraire. Toutes les combinaisons
+    sont comptées.
+
+    Args:
+        result: Résultat de l'essai.
+    """
+    brought = [lead * count for lead, count in result.by_year.values()]
+    others = [sum(signed) for signed in product(*((lead, -lead) for lead in brought))]
+    return statistics.fmean(total >= sum(brought) for total in others)
 
 
 def _by_month(moments: Iterable[Moment]) -> list[_Month]:
