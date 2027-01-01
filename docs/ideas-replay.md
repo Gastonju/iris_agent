@@ -390,6 +390,26 @@ repris : celui du second est sous licence GPL. Les recettes vues dans ces recuei
 résultat vérifiable pour des actions américaines gardées un an, ou demandent des données payantes ou
 réservées à un compte.
 
+### Et en direct, à partir de 2027 ?
+
+Écrit le 1er janvier 2027, avant le premier achat concerné. Les règles de R6 sont figées, et la
+commande de la partie 8 refait le tri d'un jour passé avec les seuls comptes déposés ce jour-là. Les
+achats de 2027 et d'après pourront donc être jugés plus tard sans rien noter d'ici là, à condition de
+reprendre le code d'aujourd'hui, que l'historique du projet garde.
+
+- **Premier tri jugé** : le 31 janvier 2027. Son résultat sera connu en février 2028.
+- **Critères de 2027** : la règle garde tout sauf S4. Aucun des autres n'est près d'être écarté :
+  leur avance passée va de 1,3 à 3,8 points.
+- **Une année ne dira presque rien.** En tirant au sort des années parmi celles de 2016 à 2025, un
+  tri sans aucun effet est en avance une fois sur deux après un an ; R6, s'il vaut vraiment ce qu'il
+  a montré, deux fois sur trois.
+- **Il faudrait une dizaine d'années pour trancher** : la marge d'erreur de R6 serait alors au-dessus
+  de zéro huit fois sur dix. Si GameStop était un coup de chance, ce ne serait que trois fois sur dix.
+
+D'ici là, une bonne année ne prouve rien et une mauvaise ne condamne rien. Les dix sociétés du mois ne
+sont publiées nulle part : une liste ressemblerait à une recommandation. Le tri montré dans
+l'application, lui, est déjà suivi en direct par son bilan public.
+
 ## 8. Refaire l'essai
 
 Dans un même dossier, avec les fichiers gratuits de la SEC :
@@ -405,8 +425,8 @@ python -m scripts.check_ideas DOSSIER --signals --workers 3
 ```
 
 Une demi-heure environ. La commande affiche tous les tableaux, sauf « Sans 2020 », « Sans le plus
-gros gain », les 44 %, les chiffres « depuis 2021 », les parts d'achats gagnants et « À quoi
-tiennent ces avances », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
+gros gain », les 44 %, les chiffres « depuis 2021 », les parts d'achats gagnants, « À quoi
+tiennent ces avances » et « Et en direct », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
 refaits. Rien n'est téléchargé, rien n'est publié.
 
 Iris n'est pas un conseiller financier. Ces résultats portent sur le passé et ne disent pas ce que
