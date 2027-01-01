@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from functools import partial
 
@@ -22,8 +23,10 @@ from shared.launcher.dashboard import (
 from shared.launcher.finance_controls import CategoryTotalItem, FinanceControls, MonthReportItem
 from shared.launcher.finance_page import (
     FinancePage,
+    MonthBar,
     build_no_operation_card,
     make_amount_field,
+    month_to_show,
     typed_amount,
 )
 from shared.launcher.finance_words import (
@@ -36,10 +39,8 @@ from shared.launcher.finance_words import (
     counted,
     currency_unit,
     missing_text,
-    month_title,
     over_text,
     refused_amount_text,
-    until_text,
 )
 from shared.launcher.holdings_form import plain_number
 from shared.launcher.widgets import make_label, make_line, make_paragraph, swap_widget
@@ -63,8 +64,12 @@ class BudgetPage(FinancePage):
             on_open: Appelé avec le titre d'un onglet à ouvrir, et la seule catégorie à y montrer.
         """
         super().__init__(theme, finance)
+        # `None` suit le dernier mois connu.
+        self._month: date | None = None
         # Rien de ce qui se clique n'est refait : cliquer fait d'abord quitter le champ, dont le
         # budget s'enregistre, et la page change avant la fin du clic.
+        self._months = MonthBar(theme, self._open_month)
+        self._layout.insertWidget(0, self._months)
         see = make_more_button(theme, category_name(TO_SORT), tr("Les classer"))
         see.clicked.connect(lambda: self._sort(on_open))
         self._unsorted, layout = make_chart_card(theme, category_name(TO_SORT), action=see)
@@ -80,6 +85,14 @@ class BudgetPage(FinancePage):
         for card in (self._unsorted, self._card):
             self._layout.addWidget(card)
         self.refresh()
+
+    def _open_month(self, month: date) -> None:
+        self._month = month
+        self.refresh()
+
+    def _report(self) -> MonthReportItem | None:
+        finance = self._finance
+        return finance.report(month_to_show(finance, self._month)) if finance.months else None
 
     def _sort(self, on_open: Callable[[str, str], None]) -> None:
         """Là où un clic suffit pour plusieurs opérations, tant qu'Iris en propose."""
@@ -116,12 +129,13 @@ class BudgetPage(FinancePage):
     def refresh(self) -> None:
         """Met à jour les lignes sur place, sans toucher à un champ en cours de saisie."""
         super().refresh()
-        months = self._finance.months
-        report = self._finance.report(months[-1]) if months else None
+        report = self._report()
+        self._months.setVisible(report is not None)
         self._card.setVisible(report is not None)
         self._unsorted.setVisible(report is not None and report.unsorted > 0)
         if report is None:
             return
+        self._months.show_month(self._finance.months, report)
         self._unsorted_text.setText(
             counted(
                 report.unsorted,
@@ -136,16 +150,13 @@ class BudgetPage(FinancePage):
             line.show_total(totals.get(category), report.currency)
 
     def _content(self) -> list[QWidget]:
-        theme, finance = self._theme, self._finance
-        if not finance.months:
-            return [build_no_operation_card(theme, finance)]
-        report = finance.report(finance.months[-1])
-        days = until_text(report.until, report.since)
-        title = " · ".join(filter(None, (month_title(report.month), days)))
-        widgets: list[QWidget] = [make_paragraph(title, theme.slate_900, size=16, bold=True)]
-        if report.missing:
-            widgets.append(make_paragraph(missing_text(report.missing), theme.amber_dark))
-        return [*widgets, self._figures(report)]
+        report = self._report()
+        if report is None:
+            return [build_no_operation_card(self._theme, self._finance)]
+        figures = self._figures(report)
+        if not report.missing:
+            return [figures]
+        return [make_paragraph(missing_text(report.missing), self._theme.amber_dark), figures]
 
     def _figures(self, report: MonthReportItem) -> QWidget:
         """Ce qui reste, ou de combien c'est dépassé. Sans aucun budget, la dépense du mois."""

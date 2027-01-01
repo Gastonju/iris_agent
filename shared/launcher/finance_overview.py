@@ -1,24 +1,26 @@
-"""Onglet « Vue d'ensemble » du Finance Tracker : un mois à la fois, et où part l'argent."""
+"""Onglet « Vue d'ensemble » du Finance Tracker : un mois, tous les autres, où part l'argent."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from functools import partial
 
 from PySide6.QtCore import QLocale, Qt, QTimer
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from shared.bookkeeping import UnsortedMerchant
 from shared.i18n import month_and_year, tr, translator
-from shared.launcher.charts import Column, Columns, Part
+from shared.launcher.charts import Column, Columns, Level, Part
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.dashboard import (
     Figure,
     make_chart_card,
     make_figure_card,
+    make_legend,
     make_more_button,
     make_row,
     make_shares,
@@ -33,10 +35,12 @@ from shared.launcher.finance_controls import (
 from shared.launcher.finance_dues import is_late, make_due_notes
 from shared.launcher.finance_page import (
     FinancePage,
+    MonthBar,
     build_no_operation_card,
     label_text,
     make_category_button,
     make_entry,
+    month_to_show,
     quiet_button,
 )
 from shared.launcher.finance_words import (
@@ -53,11 +57,16 @@ from shared.launcher.finance_words import (
     missing_text,
     month_title,
     over_text,
-    until_text,
     when_text,
 )
 from shared.launcher.ideas_page import number, short_money
-from shared.launcher.widgets import make_button, make_label, make_line, make_paragraph
+from shared.launcher.widgets import (
+    make_button,
+    make_choice_button,
+    make_label,
+    make_line,
+    make_paragraph,
+)
 from shared.ui_theme.theme import Theme
 
 _DUES_SHOWN = 3
@@ -65,8 +74,8 @@ _MERCHANTS_SHOWN = 5
 # Marchands ajoutés à chaque « Voir plus ».
 _MORE_MERCHANTS = 20
 _MILLION = 1_000_000
-# De la place pour « Septembre 2026 » : la flèche ne bouge pas d'un mois à l'autre.
-_MONTH_PX = 150
+# Ce que montre « Mois par mois » tant qu'aucune catégorie n'est choisie.
+_EVERYTHING = ""
 # Les trois cartes d'un mois : titre, explication, et chiffre.
 _FIGURES: tuple[tuple[str, str, Callable[[MonthTotalItem], Decimal]], ...] = (
     (
@@ -108,6 +117,7 @@ class OverviewPage(FinancePage):
         self._on_open = on_open
         # `None` suit le dernier mois connu, même quand un relevé en apporte un plus récent.
         self._month: date | None = None
+        self._followed = _EVERYTHING
         # Par carte, combien de marchands y sont montrés.
         self._merchants_shown: defaultdict[str, int] = defaultdict(lambda: _MERCHANTS_SHOWN)
         self._has_just_accepted = False
@@ -124,9 +134,10 @@ class OverviewPage(FinancePage):
         if not finance.months:
             return [*widgets, build_no_operation_card(self._theme, finance), self._dues()]
         last = finance.months[-1]
-        chosen = self._month if self._month in finance.months else None
-        report = finance.report(chosen or last)
-        widgets.append(self._month_bar(report))
+        report = finance.report(month_to_show(finance, self._month))
+        bar = MonthBar(self._theme, self._open_month)
+        bar.show_month(finance.months, report)
+        widgets.append(bar)
         if report.missing:
             widgets.append(make_paragraph(missing_text(report.missing), self._theme.amber_dark))
         if is_late(finance):
@@ -135,6 +146,8 @@ class OverviewPage(FinancePage):
             ).format(month=month_and_year(last))
             widgets.append(make_paragraph(text, self._theme.amber_dark))
         widgets += self._figures(report)
+        if len(finance.months) > 1:
+            widgets.append(self._month_by_month(report.month))
         if over := [total for total in report.totals if total.excess]:
             widgets.append(self._over_budget(over, report.currency))
         widgets.append(make_row(self._spending(report), self._dues(), stretches=(3, 2)))
@@ -144,43 +157,12 @@ class OverviewPage(FinancePage):
             widgets.append(self._proposed())
         if finance.unsorted:
             widgets.append(self._to_sort())
-        if len(finance.history(last)) > 1:
-            widgets.append(self._year(finance.report(last)))
         return widgets
 
     # ─── Le mois ──────────────────────────────────────────────────────────────
 
-    def _month_bar(self, report: MonthReportItem) -> QWidget:
-        """Le mois, de quoi en changer, et les jours connus s'il n'est pas complet."""
-        theme, rank = self._theme, self._finance.months.index(report.month)
-        bar = QWidget()
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(10)
-        title = make_label(month_title(report.month), color=theme.slate_900, size=16, bold=True)
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setMinimumWidth(_MONTH_PX)
-        row.addWidget(self._arrow("‹", tr("Mois précédent"), rank - 1))
-        row.addWidget(title)
-        row.addWidget(self._arrow("›", tr("Mois suivant"), rank + 1))
-        days = until_text(report.until, report.since)
-        row.addWidget(make_paragraph(days, theme.amber_dark, size=12, bold=True), 1)
-        return bar
-
-    def _arrow(self, text: str, name: str, rank: int) -> QPushButton:
-        """Flèche vers le mois de ce rang, pâle, sans bord et sans effet s'il n'y en a pas."""
-        theme, exists = self._theme, 0 <= rank < len(self._finance.months)
-        ink = theme.slate_700 if exists else theme.slate_400
-        border = theme.slate_200 if exists else theme.bg_card
-        arrow = make_button(text, bg=theme.bg_card, fg=ink, border=border)
-        arrow.setAccessibleName(name)
-        arrow.setToolTip(name)
-        arrow.setEnabled(exists)
-        arrow.clicked.connect(lambda: self._go_to(rank))
-        return arrow
-
-    def _go_to(self, rank: int) -> None:
-        self._month = self._finance.months[rank]
+    def _open_month(self, month: date) -> None:
+        self._month = month
         self.refresh()
 
     def _figures(self, report: MonthReportItem) -> list[QWidget]:
@@ -224,6 +206,95 @@ class OverviewPage(FinancePage):
         before = self._finance.report(self._finance.months[rank - 1])
         return before if before.is_complete else None
 
+    # ─── Mois par mois ────────────────────────────────────────────────────────
+
+    def _month_by_month(self, shown: date) -> QWidget:
+        """Reçu et dépensé, ou une seule catégorie. Un clic sur un mois l'ouvre."""
+        theme, finance = self._theme, self._finance
+        history = finance.history(finance.months[-1])
+        if shown < history[0].month:
+            # Les douze derniers, sinon ceux qui mènent au mois montré.
+            history = finance.history(shown)
+        sums: defaultdict[str, Decimal] = defaultdict(Decimal)
+        for total in (total for month in history for total in month.totals):
+            sums[total.category] += total.spent
+        spent = [code for code in sorted(sums, key=lambda code: -sums[code]) if sums[code]]
+        names = {_EVERYTHING: tr("Reçu et dépensé"), **{c: category_name(c) for c in spent}}
+        followed = self._followed if self._followed in names else _EVERYTHING
+        choice = make_choice_button(theme, names, followed, self._follow)
+        choice.setAccessibleName(tr("À suivre mois par mois"))
+        title = tr("Mois par mois, en {currency}").format(
+            currency=currency_unit(finance.chosen_currency)
+        )
+        open_it = tr("Clique sur un mois pour l'ouvrir.")
+        level, columns = None, [self._column(month, followed) for month in history]
+        if followed:
+            card, layout = make_chart_card(theme, title, note=open_it, action=choice)
+            # Le budget est le même pour tous les mois.
+            latest = _total_of(history[-1], followed)
+            if latest and latest.budget:
+                level = Level(float(latest.budget), tr(BUDGET))
+        else:
+            left = tr("Au-dessus de chaque mois, ce qu'il en reste.")
+            card, layout = make_chart_card(theme, title, note=f"{left} {open_it}", action=choice)
+            colors = ((tr("Reçu"), theme.chart[1]), (tr("Dépensé"), theme.chart[0]))
+            layout.addWidget(make_legend(theme, colors))
+        layout.addWidget(
+            Columns(
+                theme,
+                columns,
+                level=level,
+                chosen=[month.month for month in history].index(shown),
+                on_choose=lambda rank: self._open_month(history[rank].month),
+            )
+        )
+        has_partial = any(column.is_partial for column in columns)
+        has_unknown = any(column.value is None for column in columns)
+        for legend in self._legend(has_partial=has_partial, has_unknown=has_unknown):
+            layout.addWidget(legend)
+        return card
+
+    def _follow(self, category: str) -> None:
+        self._followed = category
+        self.refresh()
+
+    def _column(self, month: MonthTotalItem, followed: str) -> Column:
+        """Un mois. Sans relevé, ses montants sont inconnus : ce n'est pas zéro."""
+        theme, currency = self._theme, self._finance.chosen_currency
+        locale, title = QLocale(translator.language), month_title(month.month)
+        unknown = Column(
+            name=locale.standaloneMonthName(month.month.month, QLocale.FormatType.ShortFormat),
+            value=None,
+            text="–",
+            color=theme.chart[0],
+            note=str(month.month.year),
+            detail=f"{title} : –",
+        )
+        if not self._knows(month):
+            return unknown
+        known = replace(unknown, is_partial=not month.is_complete)
+        if followed:
+            total = _total_of(month, followed)
+            spent = total.spent if total else Decimal(0)
+            return replace(
+                known,
+                value=float(spent),
+                text=_bar_text(spent),
+                color=theme.red if total and total.excess else theme.chart[0],
+                detail=f"{title} : {amount_text(spent, currency)}",
+            )
+        left = month.income - month.spent
+        parts = ((name, value(month)) for name, _info, value in _FIGURES)
+        told = " · ".join(f"{tr(name)} {amount_text(amount, currency)}" for name, amount in parts)
+        return replace(
+            known,
+            value=float(month.income),
+            text=f"{'+' if left > 0 else ''}{_bar_text(left)}",
+            color=theme.chart[1],
+            beside=(float(month.spent), theme.chart[0]),
+            detail=f"{title} : {told}",
+        )
+
     # ─── Les dépenses ─────────────────────────────────────────────────────────
 
     def _spending(self, report: MonthReportItem) -> QWidget:
@@ -264,33 +335,6 @@ class OverviewPage(FinancePage):
             name = category_name(total.category)
             layout.addWidget(make_entry(theme, name, text, actions=[excess]))
         return card
-
-    def _year(self, last: MonthReportItem) -> QWidget:
-        """Les douze derniers mois. Le dernier est souvent incomplet : c'est écrit sous le titre."""
-        title = tr("Dépensé chaque mois, en {currency}").format(
-            currency=currency_unit(last.currency)
-        )
-        note = until_text(last.until, last.since)
-        card, layout = make_chart_card(self._theme, title, note=note)
-        columns = [self._column(month) for month in self._finance.history(last.month)]
-        layout.addWidget(Columns(self._theme, columns))
-        has_partial = any(column.is_partial for column in columns)
-        has_unknown = any(column.value is None for column in columns)
-        for legend in self._legend(has_partial=has_partial, has_unknown=has_unknown):
-            layout.addWidget(legend)
-        return card
-
-    def _column(self, month: MonthTotalItem) -> Column:
-        """Barre d'un mois. Sans relevé, sa dépense est inconnue : ce n'est pas zéro."""
-        is_known, locale = self._knows(month), QLocale(translator.language)
-        return Column(
-            name=locale.standaloneMonthName(month.month.month, QLocale.FormatType.ShortFormat),
-            value=float(month.spent) if is_known else None,
-            text=_bar_text(month.spent) if is_known else "–",
-            color=self._theme.chart[0],
-            note=str(month.month.year),
-            is_partial=is_known and not month.is_complete,
-        )
 
     # ─── À payer, à classer ───────────────────────────────────────────────────
 
@@ -466,6 +510,11 @@ def _parts(theme: Theme, report: MonthReportItem) -> list[Part]:
         for (name, color), amount in zip(drawn, amounts, strict=True)
         if amount
     ]
+
+
+def _total_of(month: MonthTotalItem, category: str) -> CategoryTotalItem | None:
+    """Ce qu'une catégorie a coûté ce mois-là, `None` si elle n'a ni opération ni budget."""
+    return next((total for total in month.totals if total.category == category), None)
 
 
 def _bar_text(spent: Decimal) -> str:

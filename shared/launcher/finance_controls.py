@@ -129,7 +129,7 @@ class MonthReportItem(Protocol):
 
 
 class MonthTotalItem(Protocol):
-    """Un mois, en deux chiffres."""
+    """Un mois dans l'historique."""
 
     @property
     def month(self) -> date:
@@ -144,6 +144,11 @@ class MonthTotalItem(Protocol):
     @property
     def spent(self) -> Decimal:
         """Argent sorti."""
+        ...
+
+    @property
+    def totals(self) -> Sequence[CategoryTotalItem]:
+        """Une par catégorie qui a une opération ou un budget, la plus grande en premier."""
         ...
 
     @property

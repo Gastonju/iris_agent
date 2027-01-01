@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from datetime import date
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +23,8 @@ from PySide6.QtWidgets import (
 
 from shared.i18n import tr
 from shared.launcher.dashboard import GAP_PX
-from shared.launcher.finance_controls import FinanceControls
-from shared.launcher.finance_words import CHOICES, category_name
+from shared.launcher.finance_controls import FinanceControls, MonthReportItem
+from shared.launcher.finance_words import CHOICES, category_name, month_title, until_text
 from shared.launcher.fit_row import FitRow
 from shared.launcher.holdings_form import REFUSED, plain_number, typed_number
 from shared.launcher.ideas_page import number
@@ -55,11 +57,94 @@ KEPT_HERE = (
 _BUTTON_GAP_PX = 8
 _FIELD_PX = 37
 _CATEGORY_PX = 184
+# De la place pour « Septembre 2026 » : la flèche ne bouge pas d'un mois à l'autre.
+_MONTH_PX = 150
 # « 999999999,99 » : assez court pour être exact en `float`, et sous la limite du module.
 _LONGEST_AMOUNT = 12
 _AMOUNT_PX = 96
 # Une référence de virement n'a pas d'espace : elle élargirait la page au lieu de passer à la ligne.
 _LONG_WORD = re.compile(r"(\S{24})(?=\S)")
+
+
+class MonthBar(QWidget):
+    """Le mois montré, de quoi en changer, et les jours connus s'il n'est pas complet."""
+
+    def __init__(self, theme: Theme, on_choose: Callable[[date], None]) -> None:
+        """Prépare la barre, vide : `show_month` la remplit, autant de fois qu'il faut.
+
+        Args:
+            theme: Thème actif.
+            on_choose: Appelé avec le premier jour du mois choisi.
+        """
+        super().__init__()
+        self._on_choose = on_choose
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        self._title = make_label("", color=theme.slate_900, size=16, bold=True)
+        self._title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._title.setMinimumWidth(_MONTH_PX)
+        self._days = make_paragraph("", theme.amber_dark, size=12, bold=True)
+        self._before, self._after = _MonthArrow(theme, "‹"), _MonthArrow(theme, "›")
+        for arrow, name in (
+            (self._before, tr("Mois précédent")),
+            (self._after, tr("Mois suivant")),
+        ):
+            arrow.setAccessibleName(name)
+            arrow.setToolTip(name)
+            arrow.clicked.connect(partial(self._open, arrow))
+        row.addWidget(self._before)
+        row.addWidget(self._title)
+        row.addWidget(self._after)
+        row.addWidget(self._days, 1)
+
+    def show_month(self, months: Sequence[date], report: MonthReportItem) -> None:
+        """Montre un mois.
+
+        Args:
+            months: Premier jour de chaque mois connu, dans l'ordre.
+            report: Le mois à montrer, l'un d'eux.
+        """
+        rank = months.index(report.month)
+        self._title.setText(month_title(report.month))
+        self._days.setText(until_text(report.until, report.since))
+        self._before.lead_to(months[rank - 1] if rank else None)
+        self._after.lead_to(months[rank + 1] if rank + 1 < len(months) else None)
+
+    def _open(self, arrow: _MonthArrow) -> None:
+        if arrow.month is not None:
+            self._on_choose(arrow.month)
+
+
+class _MonthArrow(QPushButton):
+    """Flèche vers un mois, pâle, sans bord et sans effet s'il n'y en a pas."""
+
+    def __init__(self, theme: Theme, text: str) -> None:
+        super().__init__(text)
+        self.month: date | None = None
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._styles = [
+            make_button(text, bg=theme.bg_card, fg=ink, border=border).styleSheet()
+            for ink, border in (
+                (theme.slate_400, theme.bg_card),
+                (theme.slate_700, theme.slate_200),
+            )
+        ]
+
+    def lead_to(self, month: date | None) -> None:
+        self.month = month
+        self.setEnabled(month is not None)
+        self.setStyleSheet(self._styles[month is not None])
+
+
+def month_to_show(finance: FinanceControls, chosen: date | None) -> date:
+    """Le mois choisi, ou le dernier connu, même quand un relevé en apporte un plus récent.
+
+    Args:
+        finance: Le module, qui connaît au moins un mois.
+        chosen: Premier jour du mois choisi, `None` tant que la personne n'a rien choisi.
+    """
+    return chosen if chosen and chosen in finance.months else finance.months[-1]
 
 
 class FinancePage(QWidget):

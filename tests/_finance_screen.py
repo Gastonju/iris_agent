@@ -180,7 +180,7 @@ class FakeFinance(QObject):
     def history(self, until: date) -> Sequence[MonthTotal]:
         reports = [self.report(month) for month in self.months if month <= until][-12:]
         return [
-            MonthTotal(report.month, report.income, report.spent, report.is_complete)
+            MonthTotal(report.month, report.income, report.spent, report.is_complete, report.totals)
             for report in reports
         ]
 
