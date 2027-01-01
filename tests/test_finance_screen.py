@@ -610,17 +610,91 @@ class TestSpending:
         pick(screen, "Catégorie de QUINCAILLERIE BONVIS", "Logement")
         assert REFUSED not in shown_text(screen)
 
-    def test_five_merchants_then_the_others_in_the_operations(self) -> None:
+    def test_five_merchants_then_the_others_on_demand(self) -> None:
         finance = two_months()
         finance.lines += [
             line(date(2026, 12, 9), f"MARCHAND {rank}", f"-{rank}.00") for rank in range(1, 7)
         ]
         screen = open_screen(finance)
         said = shown_text(screen)
-        assert "MARCHAND 3" in said and "MARCHAND 2" not in said and "et 2 de plus" in said
+        assert "MARCHAND 3" in said and "MARCHAND 2" not in said
+        _press(shown_button(screen, "Voir plus (2)"))
+        assert "MARCHAND 1" in shown_text(screen)
         _press(named(screen, QPushButton, "Tout voir : Opérations"))
         assert "8 opérations · Argent entré moins argent sorti : −171,00 €" in shown_text(screen)
         assert named(screen, QPushButton, "Catégorie").text().startswith("À classer")
+
+    def test_what_iris_guessed_is_accepted_in_one_click(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 12, 9), "ZORGLUBAR", "-21.00", "outings", is_guessed=True),
+            line(date(2026, 12, 3), "ZORGLUBAR", "-9.00", "outings", is_guessed=True),
+            line(date(2026, 12, 4), "MIRLITON", "-12.00", "shopping", is_guessed=True),
+        ]
+        screen = open_screen(finance)
+        said = shown_text(screen)
+        assert "2 commerces classés par Iris" in said and "se trompe environ une fois sur" in said
+        assert "ZORGLUBAR\n2 opérations\n−30,00 €" in said
+        guess = named(screen, QPushButton, "Catégorie de ZORGLUBAR")
+        assert guess.text().startswith("Sorties et restaurants")
+        # Une erreur se corrige sur place, puis tout le reste s'accepte d'un clic.
+        pick(screen, "Catégorie de MIRLITON", "Études")
+        assert "1 commerce classé par Iris" in shown_text(screen)
+        _press(shown_button(screen, "Tout accepter"))
+        assert [asked[0] for asked in finance.asked] == ["choose_category", "accept_guesses"]
+        said = shown_text(screen)
+        assert "classé par Iris" not in said and "À classer\nTous mois confondus" in said
+
+    def test_what_iris_proposes_waits_for_one_click(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 12, 9), "ZORGLUBAR", "-21.00", idea="outings"),
+            line(date(2026, 12, 4), "DURAND PAUL", "-80.00", idea="transfers"),
+            line(date(2026, 12, 4), "MIRLITON", "-12.00", "shopping", is_guessed=True),
+        ]
+        screen = open_screen(finance)
+        said = shown_text(screen)
+        assert "2 propositions d'Iris" in said and "ces montants restent dans « À classer »" in said
+        # Ce dont Iris est sûr, ce qu'il propose, puis ce dont il ne sait rien.
+        last = said.index("Tous mois confondus. Ton choix")
+        assert said.index("classé par Iris") < said.index("propositions") < last
+        assert "ZORGLUBAR" not in said[last:]
+        idea = named(screen, QPushButton, "Catégorie de DURAND PAUL")
+        assert idea.text().startswith("Virements")
+        pick(screen, "Catégorie de ZORGLUBAR", "Études")
+        assert "1 proposition d'Iris" in shown_text(screen)
+        _press(named(screen, QPushButton, "Tout accepter : 1 proposition d'Iris"))
+        assert [asked[0] for asked in finance.asked] == ["choose_category", "accept_proposals"]
+        said = shown_text(screen)
+        assert "proposition" not in said and "1 commerce classé par Iris" in said
+
+    def test_a_double_click_accepts_only_one_card(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 12, 9), "ZORGLUBAR", "-21.00", "outings", is_guessed=True),
+            line(date(2026, 12, 4), "DURAND PAUL", "-80.00", idea="transfers"),
+        ]
+        screen = open_screen(finance)
+        _press(named(screen, QPushButton, "Tout accepter : 1 commerce classé par Iris"))
+        # La carte des propositions vient de prendre sa place, sous la souris.
+        proposed = "Tout accepter : 1 proposition d'Iris"
+        _press(named(screen, QPushButton, proposed))
+        assert finance.asked == [("accept_guesses",)]
+        QTest.qWait(QApplication.doubleClickInterval() + 50)
+        _press(named(screen, QPushButton, proposed))
+        assert finance.asked == [("accept_guesses",), ("accept_proposals",)]
+
+    def test_guesses_are_shown_a_few_at_a_time(self) -> None:
+        finance = FakeFinance(
+            [
+                line(date(2026, 12, 9), f"MARCHAND {rank}", f"-{rank}.00", "other", is_guessed=True)
+                for rank in range(1, 9)
+            ]
+        )
+        screen = open_screen(finance)
+        assert "MARCHAND 4" in shown_text(screen) and "MARCHAND 3" not in shown_text(screen)
+        _press(shown_button(screen, "Voir plus (3)"))
+        assert "MARCHAND 1" in shown_text(screen) and "Voir plus" not in shown_text(screen)
 
     def test_the_last_statement_can_be_undone(self, questions: Questions) -> None:
         finance = two_months()
@@ -800,6 +874,16 @@ class TestOperations:
         # Le choix vaut aussi pour les suivantes, comme dans la vue d'ensemble.
         key = "2026-12-02-PISCINE--4.00"
         assert finance.asked == [("choose_category", key, "health", True)]
+
+    def test_a_guessed_category_says_so_and_is_corrected_at_once(self) -> None:
+        finance = FakeFinance(
+            [line(date(2026, 12, 2), "MIRLITON", "-4.00", "other", is_guessed=True)]
+        )
+        screen = open_screen(finance, "Opérations")
+        assert "Compte courant · Catégorie devinée par Iris\n−4,00 €" in shown_text(screen)
+        pick(screen, "Catégorie de MIRLITON", "Santé")
+        assert finance.asked == [("choose_category", "2026-12-02-MIRLITON--4.00", "health", True)]
+        assert "devinée par Iris" not in shown_text(screen)
 
     @pytest.mark.parametrize(
         ("answer", "for_all"), [("Celle-ci et les suivantes", True), ("Seulement celle-ci", False)]
@@ -1017,6 +1101,16 @@ class TestBudget:
         assert _labels(screen) == ["QUINCAILLERIE BONVIS"]
         finance.lines.pop()
         assert "Les classer →" not in button_texts(open_screen(finance, "Budget"))
+
+    def test_sorting_starts_with_what_iris_proposes(self) -> None:
+        finance = two_months()
+        finance.lines.append(line(date(2026, 12, 4), "DURAND PAUL", "-80.00", idea="transfers"))
+        screen = open_screen(finance, "Budget")
+        _press(shown_button(screen, "Les classer →"))
+        assert "1 proposition d'Iris" in shown_text(screen)
+        assert "Iris propose : Virements à quelqu'un" in shown_text(
+            open_screen(finance, "Opérations")
+        )
 
     def test_an_incomplete_month_is_said(self) -> None:
         finance = two_months()

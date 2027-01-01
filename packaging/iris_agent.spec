@@ -101,7 +101,12 @@ iris = freeze(
     [
         (str(PROJECT_ROOT / "assets" / "icon" / "icon.png"), "assets/icon"),
         (str(PROJECT_ROOT / "shared" / "launcher" / "qml"), "shared/launcher/qml"),
+        (
+            str(PROJECT_ROOT / "modules" / "finance_tracker" / "shops.bin"),
+            "modules/finance_tracker",
+        ),
         (str(PROJECT_ROOT / "packaging" / "THIRD_PARTY_NOTICES.txt"), "."),
+        (str(PROJECT_ROOT / "packaging" / "APACHE-2.0.txt"), "."),
         *private_datas,
     ],
 )

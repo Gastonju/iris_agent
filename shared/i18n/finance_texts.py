@@ -74,6 +74,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "Impôts": "Taxes",
     "Frais bancaires": "Bank fees",
     "Retraits d'espèces": "Cash withdrawals",
+    "Virements à quelqu'un": "Transfers to someone",
     "Divers": "Miscellaneous",
     "Revenus": "Income",
     "Entre tes comptes": "Between your accounts",
@@ -148,6 +149,25 @@ FINANCE_TEXTS: dict[str, str] = {
     "Il manque à Iris un relevé récent pour repérer tes prélèvements.": (
         "Iris lacks a recent statement to spot your direct debits."
     ),
+    "{n} commerce classé par Iris": "{n} shop sorted by Iris",
+    "{n} commerces classés par Iris": "{n} shops sorted by Iris",
+    "Tous mois confondus, et déjà comptés. Iris se trompe environ une fois sur dix : corrige ce "
+    "qui est faux, puis accepte le reste d'un clic.": (
+        "All months together, and already counted. Iris is wrong about one time in ten: correct "
+        "what is wrong, then accept the rest in one click."
+    ),
+    "{n} proposition d'Iris": "{n} suggestion from Iris",
+    "{n} propositions d'Iris": "{n} suggestions from Iris",
+    "Tous mois confondus. À vérifier : Iris se trompe sur un commerce sur trois, et ne sait pas si "
+    "un virement va vers un autre compte à toi. Corrige ce qui est faux, puis accepte le reste "
+    "d'un clic. En attendant, ces montants restent dans « À classer ».": (
+        "All months together. Please check: Iris is wrong on one shop in three, and cannot tell "
+        "whether a transfer goes to another account of yours. Correct what is wrong, then accept "
+        "the rest in one click. Until then, these amounts stay under “To sort”."
+    ),
+    "Tout accepter": "Accept all",
+    "Catégorie devinée par Iris": "Category guessed by Iris",
+    "Iris propose : {category}": "Iris suggests: {category}",
     "Tous mois confondus. Ton choix vaut pour toutes les opérations du marchand, et pour les "
     "suivantes. « Revenus » ne vaut que pour l'argent reçu.": (
         "All months together. Your choice applies to all the merchant's transactions, and to the "

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from datetime import date
 from decimal import Decimal
 from functools import partial
 
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+from PySide6.QtCore import QLocale, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
+from shared.bookkeeping import UnsortedMerchant
 from shared.i18n import month_and_year, tr, translator
 from shared.launcher.charts import Column, Columns, Part
 from shared.launcher.confirm_dialog import confirm
@@ -60,6 +62,8 @@ from shared.ui_theme.theme import Theme
 
 _DUES_SHOWN = 3
 _MERCHANTS_SHOWN = 5
+# Marchands ajoutés à chaque « Voir plus ».
+_MORE_MERCHANTS = 20
 _MILLION = 1_000_000
 # De la place pour « Septembre 2026 » : la flèche ne bouge pas d'un mois à l'autre.
 _MONTH_PX = 150
@@ -104,6 +108,9 @@ class OverviewPage(FinancePage):
         self._on_open = on_open
         # `None` suit le dernier mois connu, même quand un relevé en apporte un plus récent.
         self._month: date | None = None
+        # Par carte, combien de marchands y sont montrés.
+        self._merchants_shown: defaultdict[str, int] = defaultdict(lambda: _MERCHANTS_SHOWN)
+        self._has_just_accepted = False
         self.refresh()
 
     def _content(self) -> list[QWidget]:
@@ -131,6 +138,10 @@ class OverviewPage(FinancePage):
         if over := [total for total in report.totals if total.excess]:
             widgets.append(self._over_budget(over, report.currency))
         widgets.append(make_row(self._spending(report), self._dues(), stretches=(3, 2)))
+        if finance.guessed:
+            widgets.append(self._guessed())
+        if finance.proposed:
+            widgets.append(self._proposed())
         if finance.unsorted:
             widgets.append(self._to_sort())
         if len(finance.history(last)) > 1:
@@ -308,22 +319,89 @@ class OverviewPage(FinancePage):
             "les suivantes. « Revenus » ne vaut que pour l'argent reçu."
         )
         card, layout = make_chart_card(theme, category_name(TO_SORT), note=note, action=see)
-        for merchant in merchants[:_MERCHANTS_SHOWN]:
-            label = label_text(merchant.label)
-            choice = make_category_button(
-                theme,
-                TO_SORT,
-                label,
-                partial(self._classify, merchant.key),
-            )
-            count = counted(merchant.count, "{n} opération", "{n} opérations")
-            amount = amount_text(merchant.amount, merchant.currency, signed=True)
-            layout.addWidget(make_line(theme))
-            layout.addWidget(make_entry(theme, label, count, amount, [choice]))
-        if (rest := len(merchants) - _MERCHANTS_SHOWN) > 0:
-            text = tr("et {n} de plus").format(n=number(rest, 0))
-            layout.addWidget(make_paragraph(text, theme.slate_500, size=12))
+        self._add_merchants(layout, "unsorted", merchants)
         return card
+
+    def _guessed(self) -> QWidget:
+        """Ce qu'Iris a deviné, déjà compté : à accepter d'un coup, ou à corriger."""
+        merchants = self._finance.guessed
+        title = counted(
+            len(merchants), "{n} commerce classé par Iris", "{n} commerces classés par Iris"
+        )
+        note = tr(
+            "Tous mois confondus, et déjà comptés. Iris se trompe environ une fois sur dix : "
+            "corrige ce qui est faux, puis accepte le reste d'un clic."
+        )
+        return self._to_accept("guessed", title, note, merchants, self._finance.accept_guesses)
+
+    def _proposed(self) -> QWidget:
+        """Ce dont Iris n'est pas sûr, pas encore compté : à corriger, puis à accepter d'un coup."""
+        merchants = self._finance.proposed
+        title = counted(len(merchants), "{n} proposition d'Iris", "{n} propositions d'Iris")
+        note = tr(
+            "Tous mois confondus. À vérifier : Iris se trompe sur un commerce sur trois, et ne "
+            "sait pas si un virement va vers un autre compte à toi. Corrige ce qui est faux, puis "
+            "accepte le reste d'un clic. En attendant, ces montants restent dans « À classer »."
+        )
+        return self._to_accept("proposed", title, note, merchants, self._finance.accept_proposals)
+
+    def _to_accept(
+        self,
+        name: str,
+        title: str,
+        note: str,
+        merchants: Sequence[UnsortedMerchant],
+        accept: Callable[[], bool],
+    ) -> QWidget:
+        """Des marchands et leur catégorie, avec un seul bouton pour dire oui à tous."""
+        theme = self._theme
+        button = make_button(tr("Tout accepter"), bg=theme.teal, fg=theme.white)
+        button.setAccessibleName(f"{button.text()} : {title}")
+        button.clicked.connect(lambda: self._accept(accept))
+        if self._has_just_accepted:
+            # La carte d'au-dessus vient de partir, et ce bouton arrive sous la souris : un
+            # double-clic dirait oui aux deux.
+            button.setEnabled(False)
+            wait = QApplication.doubleClickInterval()
+            QTimer.singleShot(wait, button, lambda: button.setEnabled(True))
+        card, layout = make_chart_card(theme, title, note=note, action=button)
+        self._add_merchants(layout, name, merchants)
+        return card
+
+    def _accept(self, accept: Callable[[], bool]) -> None:
+        self._has_just_accepted = True
+        self._change(accept)
+        self._has_just_accepted = False
+
+    def _add_merchants(
+        self, layout: QVBoxLayout, name: str, merchants: Sequence[UnsortedMerchant]
+    ) -> None:
+        """Les premiers marchands d'une carte, et de quoi voir les suivants."""
+        shown = self._merchants_shown[name]
+        for merchant in merchants[:shown]:
+            layout.addWidget(make_line(self._theme))
+            layout.addWidget(self._merchant(merchant))
+        if (rest := len(merchants) - shown) > 0:
+            more = quiet_button(self._theme, tr("Voir plus ({n})").format(n=number(rest, 0)))
+            more.clicked.connect(lambda: self._show_more(name))
+            layout.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def _show_more(self, name: str) -> None:
+        self._merchants_shown[name] += _MORE_MERCHANTS
+        self.refresh()
+
+    def _merchant(self, merchant: UnsortedMerchant) -> QWidget:
+        """Un marchand, et le bouton de sa catégorie : elle vaut pour toutes ses opérations."""
+        label = label_text(merchant.label)
+        choice = make_category_button(
+            self._theme,
+            merchant.guess or TO_SORT,
+            label,
+            partial(self._classify, merchant.key),
+        )
+        count = counted(merchant.count, "{n} opération", "{n} opérations")
+        amount = amount_text(merchant.amount, merchant.currency, signed=True)
+        return make_entry(self._theme, label, count, amount, [choice])
 
     def _classify(self, key: str, category: str) -> None:
         self._change(lambda: self._finance.choose_category(key, category, for_all=True))

@@ -45,6 +45,7 @@ from modules.autonomous_actions.voice_request import VoiceRequest
 from modules.autonomous_actions.wake_word import WakeWord
 from modules.email_coach.email_coach import EmailCoach
 from modules.finance_tracker.adapters.ledger_file import LedgerFile
+from modules.finance_tracker.adapters.shop_guide import load_shop_guide
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
@@ -236,7 +237,9 @@ def launch(
         hands_free.append(built[1])
         return built
 
-    def _build_finance(settings: SettingsStore) -> FinanceTracker:
+    def _build_finance(settings: SettingsStore, *, load_guide: object) -> FinanceTracker:
+        # Le vrai guide prend une seconde à lire : ici, seul compte qu'Iris donne le bon.
+        assert load_guide is load_shop_guide
         file = LedgerFile(tmp_path / "finance", vault)
         finances.append(FinanceTracker(settings, file, lambda work: work(), lambda: TODAY))
         return finances[-1]
