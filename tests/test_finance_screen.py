@@ -509,7 +509,7 @@ class TestMonth:
         (year,) = _drawings(screen, Columns)
         assert isinstance(year, Columns)
         drawn = [(column.value, column.beside, column.text) for column in year._columns]
-        spent = THEMES["light"].chart[0]
+        spent = theme_manager.current.chart[0]
         assert [(got, paid, _plain(left)) for got, paid, left in drawn] == [
             (2000, (850, spent), "+1 150"),
             (2000, (1018, spent), "+982"),
@@ -530,7 +530,7 @@ class TestMonth:
         assert _plain(year.accessibleName()) == (
             "Novembre 2026 : 200,00 € sur 200,00 €, Décembre 2026 : 218,00 € sur 200,00 €"
         )
-        theme = THEMES["light"]
+        theme = theme_manager.current
         # Le budget de 200 € est atteint en novembre, dépassé en décembre.
         assert (year._level.value, year._level.name) == (200, "Budget 200")
         assert [column.color for column in year._columns] == [theme.chart[0], theme.red]

@@ -35,7 +35,7 @@ from shared.launcher.holdings_form import REFUSED
 from shared.launcher.home_window import SCREEN_HOME, HomeWindow
 from shared.launcher.module_catalog import FINANCE_TRACKER_KEY
 from shared.launcher.widgets import ToggleSwitch, scroll_area_of
-from shared.ui_theme.theme import theme_manager
+from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 from tests._finance import TODAY, found, ledger, operation
 from tests._finance_desk import Desk
 from tests._finance_screen import named, skip_without_letters, type_in
@@ -325,7 +325,9 @@ class TestAnswersLast:
         assert _save_text(window) == "Enregistrer 0 opérations"
 
     @pytest.mark.parametrize("detour", ["page", "theme", "language"])
-    def test_a_detour_loses_nothing(self, desk: Desk, detour: str) -> None:
+    def test_a_detour_loses_nothing(
+        self, desk: Desk, detour: str, request: pytest.FixtureRequest
+    ) -> None:
         finance = desk.open()
         window = _open(finance)
         desk.give(finance, NO_SIGNS)
@@ -339,6 +341,8 @@ class TestAnswersLast:
             window._navigate(SCREEN_HOME)
             window.open_module_settings(FINANCE_TRACKER_KEY)
         elif detour == "theme":
+            # Remis en clair à la fin de l'essai : les suivants partagent ce thème.
+            request.addfinalizer(lambda: theme_manager.set_theme(DEFAULT_THEME_NAME))
             theme_manager.set_theme("dark")
         else:
             translator.set_language("en")
