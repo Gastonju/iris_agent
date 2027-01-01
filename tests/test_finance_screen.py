@@ -447,7 +447,7 @@ class TestMonth:
             "Novembre 2026 : –, "
             "Décembre 2026 : Dépensé 1 018,00 € · Reçu 2 000,00 € · Reste du mois 982,00 €"
         )
-        assert "Un tiret : mois sans relevé." in shown_text(screen)
+        assert "Un tiret : il manque un relevé." in shown_text(screen)
         _press(named(screen, QPushButton, "Mois précédent"))
         said = shown_text(screen)
         assert "Novembre 2026" in said and "Dépensé\n–\nReçu\n–\nReste du mois\n–" in said
@@ -527,22 +527,100 @@ class TestMonth:
         pick(screen, "À suivre mois par mois", "Courses")
         (year,) = _drawings(screen, Columns)
         assert isinstance(year, Columns) and year._level is not None
-        assert _plain(year.accessibleName()) == "Novembre 2026 : 200,00 €, Décembre 2026 : 218,00 €"
+        assert _plain(year.accessibleName()) == (
+            "Novembre 2026 : 200,00 € sur 200,00 €, Décembre 2026 : 218,00 € sur 200,00 €"
+        )
         theme = THEMES["light"]
         # Le budget de 200 € est atteint en novembre, dépassé en décembre.
-        assert (year._level.value, year._level.name) == (200, "Budget")
+        assert (year._level.value, year._level.name) == (200, "Budget 200")
         assert [column.color for column in year._columns] == [theme.chart[0], theme.red]
+        assert "En rouge : budget dépassé." in shown_text(screen)
         # Le choix tient quand on change de mois.
         _press(named(screen, QPushButton, "Mois précédent"))
         assert named(screen, QPushButton, "À suivre mois par mois").text().startswith("Courses")
-        # Un mois sans dépense vaut zéro, et une catégorie disparue rend la vue d'ensemble.
+        # Un mois sans dépense vaut zéro. Une catégorie suivie le reste, même vidée.
         pick(screen, "À suivre mois par mois", "Santé")
         (year,) = _drawings(screen, Columns)
         assert _plain(year.accessibleName()) == "Novembre 2026 : 12,00 €, Décembre 2026 : 0,00 €"
         finance.lines.pop()
         finance.changed.emit()
         choice = named(screen, QPushButton, "À suivre mois par mois")
-        assert choice.text().startswith("Reçu et dépensé")
+        assert choice.text().startswith("Santé")
+        (year,) = _drawings(screen, Columns)
+        assert _plain(year.accessibleName()) == "Novembre 2026 : 0,00 €, Décembre 2026 : 0,00 €"
+
+    def test_a_category_paid_back_in_full_can_be_followed(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 11, 20), "MANTEAU", "-120.00", "shopping"),
+            line(date(2026, 12, 20), "MANTEAU", "120.00", "shopping"),
+        ]
+        screen = open_screen(finance)
+        pick(screen, "À suivre mois par mois", "Shopping")
+        (year,) = _drawings(screen, Columns)
+        assert isinstance(year, Columns)
+        assert [column.value for column in year._columns] == [120, -120]
+
+    def test_a_category_is_not_zero_while_a_statement_is_missing(self) -> None:
+        finance = two_months()
+        # Le livret a son relevé d'octobre, pas le compte courant.
+        finance.lines.append(line(date(2026, 10, 31), "INTERETS", "1.20", "income"))
+        finance.missing = {date(2026, 10, 1): ("Compte courant",)}
+        finance.since = {date(2026, 10, 1): date(2026, 10, 31)}
+        screen = open_screen(finance)
+        (year,) = _drawings(screen, Columns)
+        assert _plain(year.accessibleName()).startswith("Octobre 2026 (mois incomplet) : Dépensé")
+        pick(screen, "À suivre mois par mois", "Courses")
+        (year,) = _drawings(screen, Columns)
+        assert _plain(year.accessibleName()).startswith("Octobre 2026 : –, Novembre 2026 : 200")
+        assert "Un tiret : il manque un relevé." in shown_text(screen)
+
+    def test_back_on_the_last_month_a_newer_one_is_shown(self) -> None:
+        finance = two_months()
+        screen = open_screen(finance, "Budget")
+        _press(named(screen, QPushButton, "Mois précédent"))
+        _press(named(screen, QPushButton, "Mois suivant"))
+        finance.lines.append(line(date(2027, 1, 2), "LOYER", "-650.00", "housing"))
+        finance.changed.emit()
+        assert "Janvier 2027" in shown_text(screen)
+
+    def test_the_last_arrow_never_hands_the_keyboard_to_a_budget(self) -> None:
+        screen = open_screen(two_months(), "Budget")
+        screen.show()
+        screen.activateWindow()
+        settle()
+        before = named(screen, QPushButton, "Mois précédent")
+        after = named(screen, QPushButton, "Mois suivant")
+        before.setFocus()
+        for pressed, other in ((before, after), (after, before)):
+            assert pressed.hasFocus()
+            QTest.keyClick(pressed, Qt.Key.Key_Space)
+            assert not pressed.isEnabled() and other.hasFocus()
+        screen.close()
+
+    def test_a_small_amount_keeps_its_cents(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 11, 20), "FRAIS DE TENUE", "-2.50", "bank_fees"),
+            line(date(2026, 12, 20), "FRAIS DE TENUE", "-10.00", "bank_fees"),
+        ]
+        screen = open_screen(finance)
+        pick(screen, "À suivre mois par mois", "Frais bancaires")
+        (year,) = _drawings(screen, Columns)
+        assert isinstance(year, Columns)
+        assert [column.text for column in year._columns] == ["2,50", "10"]
+
+    def test_the_budget_opens_on_the_same_month_and_back(self) -> None:
+        screen = open_screen(two_months())
+        pick(screen, "À suivre mois par mois", "Logement")
+        _press(named(screen, QPushButton, "Mois précédent"))
+        _press(shown_button(screen, "Budget"))
+        assert "Novembre 2026" in shown_text(screen)
+        _press(named(screen, QPushButton, "Mois suivant"))
+        _press(shown_button(screen, "Vue d'ensemble"))
+        assert "Décembre 2026" in shown_text(screen)
+        choice = named(screen, QPushButton, "À suivre mois par mois")
+        assert choice.text().startswith("Logement")
 
     def test_twelve_months_at_most_and_the_oldest_ones_too(self) -> None:
         finance = full_year()
@@ -550,8 +628,10 @@ class TestMonth:
         for _month in finance.months[:-1]:
             (year,) = _drawings(screen, Columns)
             assert isinstance(year, Columns) and year._chosen is not None
-            assert year._columns[year._chosen].detail.split(" : ")[0] in shown_text(screen)
-            assert len(year._columns) <= 12
+            title = year._columns[year._chosen].detail.split(" : ")[0]
+            assert title.removesuffix(" (mois incomplet)") in shown_text(screen)
+            # Jamais moins que douze tant qu'il y en a autant.
+            assert len(year._columns) == 12
             _press(named(screen, QPushButton, "Mois précédent"))
         assert "Novembre 2025" in shown_text(screen)
         (year,) = _drawings(screen, Columns)
@@ -1175,6 +1255,19 @@ class TestBudget:
         finance.since[DECEMBER] = date(2026, 12, 18)
         said = shown_text(open_screen(finance, "Budget"))
         assert "Décembre 2026\nChiffres du 18 décembre 2026 au 28 décembre 2026" in said
+
+    def test_a_month_without_statement_is_unknown_and_not_all_left(self) -> None:
+        finance = two_months()
+        finance.missing = {date(2026, 10, 1): ("Compte courant",)}
+        finance.lines.append(line(date(2026, 9, 3), "LOYER", "-650.00", "housing"))
+        screen = open_screen(finance, "Budget")
+        for _month in range(2):
+            _press(named(screen, QPushButton, "Mois précédent"))
+        said = shown_text(screen)
+        assert "Octobre 2026" in said
+        assert "Reste du budget\n–\nDépensé sur ces budgets\n–" in said
+        assert "Total des budgets\n200,00 €" in said
+        assert "0,00 €" not in said.replace("200,00 €", "") and "reste" not in said
 
     def test_past_months_are_one_click_away(self) -> None:
         finance = two_months()

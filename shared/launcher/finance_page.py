@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from functools import partial
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from shared.i18n import tr
 from shared.launcher.dashboard import GAP_PX
-from shared.launcher.finance_controls import FinanceControls, MonthReportItem
+from shared.launcher.finance_controls import FinanceControls, MonthReportItem, MonthTotalItem
 from shared.launcher.finance_words import CHOICES, category_name, month_title, until_text
 from shared.launcher.fit_row import FitRow
 from shared.launcher.holdings_form import REFUSED, plain_number, typed_number
@@ -108,8 +109,17 @@ class MonthBar(QWidget):
         rank = months.index(report.month)
         self._title.setText(month_title(report.month))
         self._days.setText(until_text(report.until, report.since))
-        self._before.lead_to(months[rank - 1] if rank else None)
-        self._after.lead_to(months[rank + 1] if rank + 1 < len(months) else None)
+        before = months[rank - 1] if rank else None
+        after = months[rank + 1] if rank + 1 < len(months) else None
+        for arrow, other, month in (
+            (self._before, self._after, before),
+            (self._after, self._before, after),
+        ):
+            if month is None and arrow.hasFocus():
+                # Éteinte, elle passerait le clavier au premier budget, où la suite s'écrirait.
+                other.setEnabled(True)
+                other.setFocus()
+            arrow.lead_to(month)
 
     def _open(self, arrow: _MonthArrow) -> None:
         if arrow.month is not None:
@@ -135,6 +145,39 @@ class _MonthArrow(QPushButton):
         self.month = month
         self.setEnabled(month is not None)
         self.setStyleSheet(self._styles[month is not None])
+
+
+@dataclass
+class MonthChoice:
+    """Ce qu'on regarde, gardé d'un onglet à l'autre.
+
+    Attributes:
+        month: Premier jour du mois choisi. `None` suit le dernier mois connu, même quand un relevé
+            en apporte un plus récent.
+        followed: La seule catégorie suivie mois par mois, vide pour tout ce qui entre et sort.
+    """
+
+    month: date | None = None
+    followed: str = ""
+
+    def open(self, month: date, months: Sequence[date]) -> None:
+        """Retient un mois. Le dernier se suit : un relevé plus récent prendra sa place.
+
+        Args:
+            month: Premier jour du mois choisi.
+            months: Premier jour de chaque mois connu, dans l'ordre.
+        """
+        self.month = None if month == months[-1] else month
+
+
+def knows_month(finance: FinanceControls, month: MonthTotalItem) -> bool:
+    """Faux si ses zéros viennent d'un relevé qui manque.
+
+    Args:
+        finance: Le module.
+        month: Le mois, ou son bilan.
+    """
+    return bool(month.income or month.spent) or not finance.report(month.month).missing
 
 
 def month_to_show(finance: FinanceControls, chosen: date | None) -> date:
