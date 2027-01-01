@@ -556,9 +556,11 @@ class TestDownload:
 
         _use_opener(monkeypatch, refuse)
         monkeypatch.setattr(web.time, "sleep", lambda _: None)
-        with pytest.raises(web.DownloadError):
+        with pytest.raises(web.DownloadError) as refusal:
             web.download("https://a.fr/x", "a.fr", 100)
         assert len(calls) == attempts
+        # Un fichier absent n'est pas une panne : qui le demande peut vouloir faire la différence.
+        assert isinstance(refusal.value, web.MissingFileError) is (code == 404)
 
     def test_contact_is_given_only_when_asked_for(self, monkeypatch: pytest.MonkeyPatch) -> None:
         agents: list[str] = []
