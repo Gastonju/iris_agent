@@ -222,5 +222,14 @@ def test_iris_stops_at_once() -> None:
     assert call.said == [hello("Ada", "fr")]
 
 
+def test_nothing_more_is_asked_once_stopped() -> None:
+    """« Reprendre la main » pendant que la limite d'une minute passe."""
+    call = FakeCall(_TALK, [], words=["Allô ?"])
+    call.replies = [AiError(AiProblem.LIMIT_REACHED, 0.01), BYE]
+    call.on_think = call.stopped.set
+    assert call.hold() == CallResult(CallEnd.STOPPED)
+    assert len(call.asked) == 1
+
+
 def test_what_was_said_stays_out_of_repr() -> None:
     assert "Libre" not in repr(CallResult(CallEnd.DONE, "Libre."))

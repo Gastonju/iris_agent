@@ -212,9 +212,10 @@ class _Conversation:
             pause = error.retry_after_s
             if error.problem is not AiProblem.LIMIT_REACHED or not pause or pause > _MAX_WAIT_S:
                 raise
-        # La limite d'une minute, pas celle du jour : un seul nouvel essai, quand elle est passée.
-        self._tools.line.play(self._tools.speak(wait(self._language)))
-        self._stopped.wait(pause)
+            # La limite d'une minute, pas celle du jour : un seul nouvel essai, une fois passée.
+            self._tools.line.play(self._tools.speak(wait(self._language)))
+            if self._stopped.wait(pause):
+                raise
         return self._tools.think(tuple(self._turns))
 
     def _say(self, text: str) -> None:

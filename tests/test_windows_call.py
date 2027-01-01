@@ -35,6 +35,8 @@ class FakeSound:
         self.listened: list[str] = []
         # Combien de fois la liaison se coupe aussitôt.
         self.losses = 0
+        # Combien de fois elle se coupe après le premier morceau d'une phrase.
+        self.cuts = 0
         self.is_listening = False
 
     def default_microphones(self) -> set[str]:
@@ -61,7 +63,11 @@ class FakeSound:
 
     def play(self, sound: Iterable[bytes], device: str, stopped: Event) -> None:
         assert not stopped.is_set()
-        self.played.append((device, b"".join(sound)))
+        for piece in sound:
+            self.played.append((device, piece))
+            if self.cuts:
+                self.cuts -= 1
+                raise OSError
 
 
 class FakeOngoing:
@@ -122,7 +128,8 @@ def settings(tmp_path: Path) -> SettingsStore:
 _PIXEL = r"{1}.BTHENUM\{0000111F-0000-1000-8000-00805F9B34FB}_VID&000100E0\7&1"
 _HEADSET = r"{1}.BTHENUM\{0000111E-0000-1000-8000-00805F9B34FB}_VID&0002054C\7&2"
 _OLD_PHONE = _PIXEL.replace("7&1", "7&3")
-_THERE, _GONE = 1, 4
+# Windows ajoute parfois d'autres signes à l'état.
+_THERE, _GONE = 0x10000001, 0x10000004
 
 
 class FakeRegistry:
@@ -240,6 +247,18 @@ def test_an_unplugged_microphone_does_not_keep_the_others(
     assert not sound.microphones["casque"]
 
 
+def test_only_the_microphone_in_use_is_worth_a_word(
+    sound: FakeSound, settings: SettingsStore
+) -> None:
+    devices = WindowsCall(settings)
+    assert not devices.is_left_muted()
+    devices.mute_microphone()
+    sound.unplugged = "casque"
+    assert not devices.give_microphone_back() and devices.is_left_muted()
+    del sound.microphones["casque"]
+    assert not devices.give_microphone_back() and not devices.is_left_muted()
+
+
 def test_a_microphone_that_stays_open_stops_the_call(
     sound: FakeSound, settings: SettingsStore
 ) -> None:
@@ -279,6 +298,35 @@ def test_an_app_that_does_not_answer_is_not_taken_for_free(
         WindowsCall(settings).is_on_call()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
+@pytest.mark.parametrize(("code", "is_none"), [(0x80070490, True), (0x88890010, False)])
+def test_no_microphone_is_not_an_unreadable_one(code: int, is_none: bool) -> None:
+    """Illisible, il resterait ouvert pendant l'appel : Iris n'appelle pas."""
+    import comtypes
+
+    from shared.voice import windows_sound
+
+    def refuse(*_asked: int) -> None:
+        raise comtypes.COMError(code - 2**32, "", (None,) * 5)
+
+    devices = SimpleNamespace(GetDefaultAudioEndpoint=refuse)
+    if is_none:
+        assert windows_sound._microphones(devices) == set()
+    else:
+        with pytest.raises(comtypes.COMError):
+            windows_sound._microphones(devices)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
+def test_a_frozen_output_does_not_hold_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    from shared.voice import windows_sound
+
+    monkeypatch.setattr(windows_sound, "_STUCK_S", 0.05)
+    full = SimpleNamespace(GetBufferSize=lambda: 100, GetCurrentPadding=lambda: 100)
+    with pytest.raises(OSError, match="figée"):
+        windows_sound._pour(full, None, bytes(8), Event())
+
+
 def test_the_line_hears_forgets_and_plays(sound: FakeSound, settings: SettingsStore) -> None:
     second = bytes(BYTES_PER_S)
     sound.sounds = [b"abcd", second, b"efgh"]
@@ -297,7 +345,8 @@ def test_the_line_hears_forgets_and_plays(sound: FakeSound, settings: SettingsSt
     # Rien n'arrive : le temps passe quand même.
     assert line.hear() and not any(line.hear())
     line.play([b"son", b"suite"])
-    assert (sound.listened, sound.played) == ([PHONE.from_other], [(PHONE.to_other, b"sonsuite")])
+    said = [(PHONE.to_other, b"son"), (PHONE.to_other, b"suite")]
+    assert (sound.listened, sound.played) == ([PHONE.from_other], said)
     line.close()
     _wait(lambda: not sound.is_listening)
 
@@ -311,6 +360,38 @@ def test_a_link_cut_for_a_moment_is_taken_back(
     line = WindowsCall(settings).open_line(Event())
     _wait(lambda: line.hear() == b"abcd")
     assert len(sound.listened) == 3
+    line.close()
+
+
+def test_a_sentence_goes_on_after_a_short_cut(
+    sound: FakeSound, settings: SettingsStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La liaison revient souvent d'elle-même : quelqu'un attend la suite au bout du fil."""
+    monkeypatch.setattr(windows_call, "_LINK_S", 5)
+    _link(monkeypatch, None, None, PHONE)
+    sound.cuts = 1
+    line = WindowsCall(settings).open_line(Event())
+    line.play([b"son", b"suite"])
+    assert [piece for _, piece in sound.played] == [b"son", b"suite"]
+    line.close()
+
+
+def test_a_sentence_is_not_said_to_nobody(
+    sound: FakeSound, settings: SettingsStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _link(monkeypatch, None)
+    stopped = Event()
+    line = WindowsCall(settings).open_line(stopped)
+    with pytest.raises(OSError, match="perdu"):
+        line.play([b"son"])
+    # Arrêtée, ou l'autre a raccroché : ce n'est pas une panne.
+    monkeypatch.setattr(windows_call, "_LINK_S", 60)
+    line._is_over = True
+    line.play([b"son"])
+    line._is_over = False
+    stopped.set()
+    line.play([b"son"])
+    assert sound.played == []
     line.close()
 
 
@@ -359,7 +440,14 @@ def test_the_line_knows_when_the_other_hangs_up(
 
 
 @pytest.mark.parametrize(
-    ("seen", "is_done"), [((None, False, True), True), ((False,), False), ((None,), False)]
+    ("seen", "is_done"),
+    [
+        ((None, False, True, None, True, False), True),
+        ((False,), False),
+        ((None,), False),
+        # Appuyé, mais un appel dure encore.
+        ((True,), False),
+    ],
 )
 def test_hanging_up_waits_for_the_button(
     sound: FakeSound,

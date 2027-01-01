@@ -86,6 +86,9 @@ class FakeDevices:
     def __init__(self) -> None:
         self.need: TalkNeed | None = None
         self.can_mute, self.has_button, self.is_busy = True, True, False
+        self.is_muted = False
+        # Le micro pas encore remis est débranché : Windows se sert d'un autre.
+        self.is_unplugged = False
         # Combien d'essais pour rendre le micro échouent.
         self.refusals = 0
         self.line = FakeLine()
@@ -94,16 +97,22 @@ class FakeDevices:
     def mute_microphone(self) -> None:
         if not self.can_mute:
             raise OSError
-        self.done.append("coupé")
+        if not self.is_muted:
+            self.is_muted = True
+            self.done.append("coupé")
 
     def give_microphone_back(self) -> bool:
-        if "coupé" not in self.done or self.done[-1] == "rendu":
+        if not self.is_muted:
             return True
         if self.refusals:
             self.refusals -= 1
             return False
+        self.is_muted = False
         self.done.append("rendu")
         return True
+
+    def is_left_muted(self) -> bool:
+        return self.is_muted and not self.is_unplugged
 
     def is_on_call(self) -> bool:
         return self.is_busy
@@ -273,6 +282,7 @@ def test_the_person_can_take_over() -> None:
     scene.click("Reprendre la main")
     # Tout de suite, sans attendre l'IA.
     assert scene.devices.done == ["coupé", "rendu"] and "À toi de parler à Thomas" in scene.card
+    assert scene.devices.line.is_closed
     said = len(scene.voice.said)
     scene.may_think.set()
     assert scene.end().end is CallEnd.TAKEN_OVER
@@ -430,6 +440,43 @@ def test_the_microphone_comes_back_in_the_end(monkeypatch: pytest.MonkeyPatch) -
     _wait(lambda: scene.devices.done[-1] == "rendu")
     assert scene.end().end is CallEnd.DONE
     assert not scene.call._until_given_back.isActive()
+
+
+def test_an_unplugged_headset_is_not_a_worry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Jamais rebranché, il reste à remettre ; le micro du moment marche."""
+    monkeypatch.setattr(ai_call_module, "_TRY_AGAIN_MS", 1)
+    scene = Scene()
+    scene.devices.refusals, scene.devices.is_unplugged = 20, True
+    scene.ring()
+    assert scene.end().end is CallEnd.DONE
+    _wait(lambda: scene.devices.done[-1] == "rendu")
+    assert "Vérifie ton micro" not in scene.card
+
+
+def test_a_microphone_still_off_is_not_said_to_be_back() -> None:
+    scene = Scene()
+    scene.devices.refusals = 1
+    scene.talk()
+    scene.click("Reprendre la main")
+    assert "Vérifie ton micro" in scene.card
+    scene.may_think.set()
+    assert scene.end().end is CallEnd.TAKEN_OVER
+
+
+def test_a_microphone_plugged_in_during_the_call_is_muted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ai_call_module, "_MUTE_AGAIN_MS", 1)
+    scene = Scene()
+    scene.talk()
+    # Windows passe à un casque, ouvert.
+    scene.devices.is_muted = False
+    _wait(lambda: scene.devices.done == ["coupé", "coupé"])
+    scene.click("Reprendre la main")
+    scene.may_think.set()
+    assert scene.end().end is CallEnd.TAKEN_OVER
+    # Une fois rendu, plus rien ne le coupe.
+    time.sleep(0.01)
+    QCoreApplication.processEvents()
+    assert scene.devices.done == ["coupé", "coupé", "rendu"]
 
 
 def test_what_is_missing_on_this_pc() -> None:

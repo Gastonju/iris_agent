@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import platform
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
@@ -78,9 +78,17 @@ class WindowsCall:
                 # Débranché : les autres reviennent quand même.
                 left.append(one)
         self._keep(left)
-        if left:
-            logger.warning("%d micro(s) pas encore rétabli(s).", len(left))
         return not left
+
+    def is_left_muted(self) -> bool:
+        """Voir `CallDevices.is_left_muted`."""
+        from shared.voice.windows_sound import default_microphones
+
+        kept = self._kept()
+        try:
+            return not default_microphones().isdisjoint(kept)
+        except OSError:
+            return bool(kept)
 
     def is_on_call(self) -> bool:
         """Voir `CallDevices.is_on_call`."""
@@ -98,21 +106,19 @@ class WindowsCall:
 
     def hang_up(self) -> bool:
         """Voir `CallDevices.hang_up`."""
-        end = time.monotonic() + _HANG_UP_S
         try:
             call = OngoingCall()
-            while time.monotonic() < end:
-                with suppress(AppNotReady):
-                    if call.hang_up():
-                        return True
-                time.sleep(_RETRY_S)
+            # Un seul appui. Le bouton encore là : rien ne s'est passé, ou c'était un autre appel.
+            return _comes_true(call.hang_up) and _comes_true(lambda: not call.is_on())
         except Exception as error:
             # Toutes : l'appel doit pouvoir se terminer, et le micro revenir.
             logger.error("Raccrocher a échoué : %s.", type(error).__name__)
         return False
 
     def _keep(self, microphones: list[str]) -> None:
-        self._settings.set(_MUTED_MICROPHONES, list(dict.fromkeys(microphones)) or None)
+        wanted = list(dict.fromkeys(microphones))
+        if wanted != self._kept():
+            self._settings.set(_MUTED_MICROPHONES, wanted or None)
 
     def _kept(self) -> list[str]:
         """Les micros pas encore rétablis."""
@@ -127,10 +133,10 @@ class _Line:
 
     def __init__(self, stopped: Event) -> None:
         self._stopped, self._closed = stopped, Event()
-        # Où l'on parle à l'autre, une fois le téléphone trouvé.
-        self._to_other = ""
         # Quand le téléphone a donné du son pour la dernière fois. Zéro : pas encore écouté.
         self._heard_at = 0.0
+        # Quand Iris a pu dire quelque chose pour la dernière fois.
+        self._said_at = 0.0
         self._sounds: SimpleQueue[bytes] = SimpleQueue()
         self._kept = b""
         self._has_failed = self._is_over = False
@@ -159,9 +165,24 @@ class _Line:
         self._kept = (self._kept + self._waiting())[-int(keep_s * BYTES_PER_S) :]
 
     def play(self, sound: Iterable[bytes]) -> None:
+        """Attend le téléphone si sa liaison se coupe un instant, et reprend la phrase."""
         from shared.voice.windows_sound import play
 
-        play(sound, self._to_other, self._stopped)
+        rest = self._noted(sound)
+        self._said_at = time.monotonic()
+        while not (self._is_over or self._stopped.is_set()):
+            if (phone := linked_phone()) is not None:
+                with suppress(OSError):
+                    play(rest, phone.to_other, self._stopped)
+                    return
+            if time.monotonic() > self._said_at + _LINK_S:
+                raise OSError("téléphone perdu")
+            self._stopped.wait(_RETRY_S)
+
+    def _noted(self, sound: Iterable[bytes]) -> Iterator[bytes]:
+        for piece in sound:
+            self._said_at = time.monotonic()
+            yield piece
 
     def is_over(self) -> bool:
         return self._is_over
@@ -182,7 +203,6 @@ class _Line:
 
         while not self._closed.is_set() and time.monotonic() < self._heard_at + _LINK_S:
             if (phone := linked_phone()) is not None:
-                self._to_other = phone.to_other
                 with suppress(OSError):
                     listen_to(phone.from_other, self._on_sound, self._closed)
             self._closed.wait(_RETRY_S)
@@ -212,6 +232,17 @@ class _Line:
             misses = 0 if is_on else misses + 1
             # Jamais vu : le bouton a peut-être changé de nom, et l'appel dure.
             self._is_over = was_on and misses >= _MISSES
+
+
+def _comes_true(question: Callable[[], bool]) -> bool:
+    """L'appli met parfois un instant à répondre, ou à changer de page."""
+    end = time.monotonic() + _HANG_UP_S
+    while time.monotonic() < end:
+        with suppress(AppNotReady):
+            if question():
+                return True
+        time.sleep(_RETRY_S)
+    return False
 
 
 def create_windows_call(settings: SettingsStore) -> WindowsCall | None:

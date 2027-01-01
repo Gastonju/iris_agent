@@ -940,9 +940,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Appel à {topic}": "Call to {topic}",
     "Raccroche toi-même": "Hang up yourself",
     (
-        "Iris n'a pas trouvé le bouton pour raccrocher. Fais-le dans « Mobile connecté » ou sur "
-        "ton téléphone."
-    ): "Iris could not find the button to hang up. Do it in Phone Link or on your phone.",
+        "Iris n'a pas réussi à raccrocher. Fais-le dans « Mobile connecté » ou sur ton téléphone."
+    ): "Iris could not hang up. Do it in Phone Link or on your phone.",
     "cette personne": "this person",
     "Reprendre la main": "Take over",
     "Raccrocher": "Hang up",

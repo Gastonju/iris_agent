@@ -19,7 +19,8 @@ _OUTPUTS, _INPUTS = ("Render", "{0.0.0.00000000}"), ("Capture", "{0.0.1.00000000
 _ORIGIN = "{b3f8fa53-0004-438e-9003-51a46e139bfc},39"
 # Le service Bluetooth d'un téléphone pour les appels. Un casque a 111E.
 _PHONE_SERVICE = "{0000111F-"
-_IS_THERE = 1
+# L'état d'un appareil, sans ce que Windows y ajoute.
+_STATE, _IS_THERE = 0xF, 1
 
 
 @dataclass(frozen=True)
@@ -68,4 +69,4 @@ def _phones(side: tuple[str, str]) -> Iterator[tuple[str, str, bool]]:
             # Un appareil sans origine, ou retiré entre-temps.
             continue
         if _PHONE_SERVICE in origin.upper():
-            yield origin, f"{start}.{name}", state == _IS_THERE
+            yield origin, f"{start}.{name}", state & _STATE == _IS_THERE

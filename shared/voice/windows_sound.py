@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import ctypes
+import time
 from collections.abc import Callable, Generator, Iterable
-from contextlib import closing, suppress
+from contextlib import closing
 from ctypes import POINTER, byref, c_int64, c_uint32, c_uint64, c_void_p, c_wchar_p
 from ctypes.wintypes import BOOL, DWORD, WORD
 from functools import partial
@@ -41,6 +42,10 @@ _MAX_LOSSES = 5
 _LOSS_PAUSE_S = 1.0
 # La voix d'Iris : une demi-seconde d'avance, versée par petits bouts.
 _PLAY_BUFFER, _PLAY_EVERY_S = 5_000_000, 0.02
+# Une sortie figée n'avale plus rien, sans le dire.
+_STUCK_S = 3.0
+# Ce que Windows répond quand aucun micro n'est branché.
+_NO_DEVICE = 0x80070490
 
 
 class _WaveFormat(ctypes.Structure):
@@ -219,7 +224,7 @@ def default_microphones() -> set[str]:
     """Les micros choisis dans Windows, par leur identifiant : souvent un seul pour tout.
 
     Raises:
-        OSError: Windows ne répond pas.
+        OSError: Windows ne dit pas lesquels : ce n'est pas la même chose que « aucun ».
     """
     return _with_devices(_microphones)
 
@@ -251,9 +256,13 @@ def _with_devices(work: Callable[[Any], _T]) -> _T:
     try:
         return work(comtypes.CoCreateInstance(_CLSID_DEVICES, _Devices, CLSCTX_ALL))
     except comtypes.COMError as error:
-        raise OSError(f"son perdu ({error.hresult & 0xFFFFFFFF:#x})") from None
+        raise OSError(f"son perdu ({_code(error):#x})") from None
     finally:
         comtypes.CoUninitialize()
+
+
+def _code(error: comtypes.COMError) -> int:
+    return int(error.hresult) & 0xFFFFFFFF
 
 
 def _listen(devices: Any, on_sound: Callable[[bytes], None], stopped: Event) -> None:
@@ -285,8 +294,10 @@ def _play(devices: Any, sound: Iterable[bytes], name: str, stopped: Event) -> No
     try:
         for piece in sound:
             _pour(client, render, piece, stopped)
-        while client.GetCurrentPadding() and not stopped.wait(_PLAY_EVERY_S):
-            pass
+        end = time.monotonic() + _STUCK_S
+        while client.GetCurrentPadding() and time.monotonic() < end:
+            if stopped.wait(_PLAY_EVERY_S):
+                break
     finally:
         client.Stop()
 
@@ -294,9 +305,11 @@ def _play(devices: Any, sound: Iterable[bytes], name: str, stopped: Event) -> No
 def _microphones(devices: Any) -> set[str]:
     found = set()
     for role in _ROLES:
-        # Sans micro, Windows répond par une erreur.
-        with suppress(comtypes.COMError):
+        try:
             found.add(str(devices.GetDefaultAudioEndpoint(_RECORDING, role).GetId()))
+        except comtypes.COMError as error:
+            if _code(error) != _NO_DEVICE:
+                raise
     return found
 
 
@@ -320,11 +333,15 @@ def _format(tag: int, rate: int, sample_bytes: int) -> _WaveFormat:
 def _pour(client: Any, render: Any, sound: bytes, stopped: Event) -> None:
     """Verse le son à mesure que la sortie se vide."""
     room, rest = client.GetBufferSize(), sound
+    end = time.monotonic() + _STUCK_S
     while len(rest) >= voice.SAMPLE_BYTES and not stopped.is_set():
         frames = min(room - client.GetCurrentPadding(), len(rest) // voice.SAMPLE_BYTES)
         if not frames:
+            if time.monotonic() > end:
+                raise OSError("sortie figée")
             stopped.wait(_PLAY_EVERY_S)
             continue
+        end = time.monotonic() + _STUCK_S
         size = frames * voice.SAMPLE_BYTES
         ctypes.memmove(render.GetBuffer(frames), rest[:size], size)
         render.ReleaseBuffer(frames, 0)
