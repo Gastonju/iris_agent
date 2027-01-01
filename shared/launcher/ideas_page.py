@@ -87,11 +87,12 @@ DISCLAIMER = (
 PAST_WARNING = (
     "À savoir avant de lire : Iris a refait ce tri sur le passé, mois par mois, de 2012 à 2025. "
     "Sur les 104 sociétés américaines trouvées, 48 ont gagné de l'argent en un an, soit 46 %. En "
-    "prenant des sociétés au hasard, c'était 55 %. Sur les 104, 35 seulement ont fait mieux qu'un "
-    "fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 16 points de moins que lui "
-    "(marge d'erreur : de 5 à 26), et une sur cinq a perdu la moitié de sa valeur. Un demi-point "
-    "de frais est retiré à chaque achat. Avec les dividendes, l'écart avec le fonds serait un peu "
-    "plus grand. Ce sont des sociétés à étudier, pas de bonnes affaires."
+    "prenant des sociétés au hasard, c'était 55 %, et 53 % aux mêmes dates. Sur les 104, 35 "
+    "seulement ont fait mieux qu'un fonds qui suit les 500 plus grandes. En moyenne, elles ont "
+    "fait 16 points de moins que lui (marge d'erreur : de 5 à 26), et une sur cinq a perdu la "
+    "moitié de sa valeur. Un demi-point de frais est retiré à chaque achat. Avec les dividendes, "
+    "l'écart avec le fonds serait un peu plus grand. Ce sont des sociétés à étudier, pas de bonnes "
+    "affaires."
 )
 # Les mêmes chiffres, en grand : `test_ideas_page` vérifie qu'ils ne se contredisent pas. Les deux
 # parts gagnantes viennent de `docs/ideas-replay.md`, partie 2.
@@ -700,14 +701,16 @@ class IdeasPage(QWidget):
     def _received(self, book: BookItem) -> list[QWidget]:
         record, theme = self._ideas.record, self._theme
         why = why_no_idea(self._ideas)
-        self._ideas.mark_seen()
+        is_closed = why is None and not self._shows_list
+        if not is_closed:
+            self._ideas.mark_seen()
         if why and self._ideas.stopped_on is not None:
             return [build_message_card(theme, *why), self._record(book, record), self._notices()]
         shown = [self._past()]
         if self._ideas.currency != self._ideas.chosen_currency:
             missing = tr("Iris cherche en euros et en dollars. Voici la liste en euros.")
             shown.append(make_paragraph(missing, theme.amber_dark, bold=True))
-        if why is None and not self._shows_list:
+        if is_closed:
             shown.append(self._closed_list())
         else:
             shown += self._open_list(why)
@@ -723,14 +726,18 @@ class IdeasPage(QWidget):
         """Combien de sociétés il y a, sans les montrer : le passé du tri se lit d'abord."""
         theme, count = self._theme, len(self._ideas.ideas)
         button = make_button(tr("Voir la liste"), bg=theme.teal, fg=theme.white)
-        button.clicked.connect(self._show_list)
+        button.clicked.connect(self.show_list)
         what = tr("sociétés à étudier") if count >= _PLURAL_FROM else tr("société à étudier")
         title = f"{number(count, 0)} {what}"
         card, layout = make_chart_card(theme, title, action=button)
         layout.addWidget(make_paragraph(tr(LIST_TEXT), theme.slate_500))
+        if self._ideas.chosen_regions or self._ideas.chosen_themes:
+            hidden = tr("Ton filtre est actif : il peut en cacher d'autres.")
+            layout.addWidget(make_paragraph(hidden, theme.slate_700, bold=True))
         return card
 
-    def _show_list(self) -> None:
+    def show_list(self) -> None:
+        """Ouvre la liste des sociétés."""
         self._shows_list = True
         self._show()
 
@@ -788,8 +795,9 @@ class IdeasPage(QWidget):
             compared.addLayout(block, 1)
         layout.addLayout(compared)
         doubt = tr(
-            "Sur si peu de sociétés, la chance peut expliquer cet écart. Elle explique mal leur "
-            "retard sur un fonds qui suit les 500 plus grandes sociétés américaines :"
+            "Une partie de cet écart vient des dates d'achat, et la chance peut expliquer le "
+            "reste. Elle explique mal leur retard sur un fonds qui suit les 500 plus grandes "
+            "sociétés américaines :"
         )
         layout.addWidget(make_paragraph(doubt, theme.slate_700, size=12))
         ahead = (f"{_PAST_AHEAD} / {_PAST_FOUND}", tr("ont fait mieux que ce fonds en un an"))

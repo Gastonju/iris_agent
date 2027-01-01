@@ -84,8 +84,8 @@ Un an après, face au S&P 500 :
 La correction change à peine le résultat : elle rend le tri plus juste, pas meilleur. Face à un fonds
 Monde, dont il manque plus de cours, les idées sont à −10,3 points (−22,1 à +2,4) sur 83 achats.
 
-Un an après, 46 % des idées (48 sur 104) ont gagné de l'argent, frais d'un demi-point compris, contre
-55 % des 3 299 sociétés prises au hasard : ce sont les deux grands chiffres de la page « Sociétés à
+Un an après, 46 % des idées (48 achats sur 104, dans 97 sociétés) ont gagné de l'argent, frais d'un demi-point compris, contre
+55 % des 3 299 achats au hasard : ce sont les deux grands chiffres de la page « Sociétés à
 étudier ». Les achats n'ont pas tous lieu les mêmes mois ; aux mêmes mois que les idées, le hasard
 donne 53 %. Sur 104 achats, cet écart de 7 points a une marge de −16 à +2 : il peut venir de la
 chance, et la page l'écrit à côté. Le retard sur le fonds, lui, reste un retard d'un bout à l'autre de

@@ -622,6 +622,7 @@ class TestWay:
     def test_from_an_idea_and_back(self, module: Portfolio) -> None:
         screen = PortfolioScreen(theme_manager.current, module, lambda: None)
         shown_button(screen, IDEAS).click()
+        shown_button(screen, "Voir la liste").click()
         buttons = [
             button
             for button in screen.findChildren(QPushButton)
@@ -634,6 +635,8 @@ class TestWay:
         assert "Apple Inc." in shown_text(screen)
         shown_button(screen, "← Retour").click()
         assert _shows(screen, IdeasPage) and not _shows(screen, CompanyPage)
+        # La liste est restée ouverte : la personne reprend là où elle en était.
+        assert shown_button(screen, "Voir sa fiche")
 
     def test_from_a_search_which_is_still_there_on_the_way_back(self, module: Portfolio) -> None:
         screen = PortfolioScreen(theme_manager.current, module, lambda: None)

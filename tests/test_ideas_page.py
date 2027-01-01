@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date, timedelta
@@ -50,6 +51,7 @@ from shared.launcher.ideas_page import (
     OBSTACLE_LABELS,
     REGION_LABELS,
     THEME_LABELS,
+    IdeasPage,
     arguments_against,
     bets_text,
     build_new_ideas_card,
@@ -170,7 +172,7 @@ class TestThePastFirst:
         in_order = (
             "46 %\ndes sociétés trouvées par ce tri ont gagné de l'argent en un an",
             "55 %\ndes sociétés prises au hasard en ont gagné",
-            "la chance peut expliquer cet écart",
+            "vient des dates d'achat, et la chance peut expliquer le reste.",
             "35 / 104\nont fait mieux que ce fonds en un an",
             "−16 points",
             "1 sur 5",
@@ -183,6 +185,31 @@ class TestThePastFirst:
         assert ideas_page.PAST_WARNING in told_text(page)
         found, at_random = (bar._share for bar in page.findChildren(Bar)[:2])
         assert (round(found, 2), at_random) == (0.46, 0.55)
+
+    def test_a_closed_list_says_that_a_filter_is_on(self, make: Make) -> None:
+        """Sinon « 1 société » se lirait comme tout ce que le tri a trouvé."""
+        module = make(ideas=(idea("1"), proven_idea("2")))
+        filtered = "Ton filtre est actif"
+        said = shown_text(_page(module, is_open=False))
+        assert "2 sociétés à étudier" in said and filtered not in said
+        module.choose_region("united_states", True)
+        said = shown_text(_page(module, is_open=False))
+        assert "1 société à étudier" in said and filtered in said
+
+    def test_a_closed_list_says_it_is_in_euros(self, make: Make) -> None:
+        page = _page(make(), is_open=False)
+        pick(page, "Devise", "Yen")
+        assert "Voici la liste en euros." in shown_text(page)
+
+    def test_a_company_is_new_until_it_has_been_shown(
+        self, make: Make, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        module, seen = make(), []
+        monkeypatch.setattr(module, "mark_seen", lambda: seen.append(True))
+        page = IdeasPage(theme_manager.current, module, on_company=print)
+        assert not seen
+        shown_button(page, "Voir la liste").click()
+        assert seen
 
     def test_with_no_company_the_reason_and_the_choices_need_no_click(self, make: Make) -> None:
         page = _page(make(ideas=()), is_open=False)
@@ -211,6 +238,14 @@ class TestThePastFirst:
         assert lead == "−16 points" and "16 points de moins" in warning
         assert "de 5 à 26" in margin and "de 5 à 26" in warning
         assert half == "1 sur 5" and f"une sur cinq {lost}" in warning
+
+    def test_the_figures_are_the_same_in_english(self) -> None:
+        for text in (
+            ideas_page.PAST_WARNING,
+            *(t for pair in ideas_page.PAST_FIGURES for t in pair),
+        ):
+            english = re.sub("month by month|one in five", "", _EN_TRANSLATIONS[text])
+            assert re.findall(r"\d+", english) == re.findall(r"\d+", text), text
 
 
 class TestIdeaCard:
@@ -1090,7 +1125,8 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
         "4 companies, but the equivalent of 1.2 bets: they rise and fall together.",
         "Is it selling?\n+60%\nin sales over a year",
         "Its forecast\n+30 to +35%\n1.20bn USD in the quarter ended 30 September 2026",
-        "46%\nof the companies this search found made money in a year\n55%\n",
+        "46%\nof the companies this search found made money in a year\n55%\n"
+        "of companies picked at random did\nPart of that gap",
         "35 / 104\ndid better than that fund in a year",
         "Iris is not a financial adviser.",
         "Based on its accounts of 5 November 2026",
