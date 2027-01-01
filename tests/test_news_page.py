@@ -221,6 +221,7 @@ class TestElsewhere:
     def test_articles_on_an_idea(self, make: Make) -> None:
         cited = {"1": (headline("Alphatronics shares sink"),)}
         page = IdeasPage(theme_manager.current, make(news_book(companies=cited)), on_company=print)
+        page.show_list()
         assert "Dans la presse cette semaine" in shown_text(page)
         links = _links(page)
         assert "Alphatronics shares sink" in links
@@ -228,6 +229,7 @@ class TestElsewhere:
 
     def test_an_idea_nobody_wrote_about(self, make: Make) -> None:
         page = IdeasPage(theme_manager.current, make(news_book()), on_company=print)
+        page.show_list()
         assert "Dans la presse" not in shown_text(page)
         assert "Chercher des articles sur Alphatronics Inc." in _links(page)
 

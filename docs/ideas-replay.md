@@ -84,6 +84,14 @@ Un an après, face au S&P 500 :
 La correction change à peine le résultat : elle rend le tri plus juste, pas meilleur. Face à un fonds
 Monde, dont il manque plus de cours, les idées sont à −10,3 points (−22,1 à +2,4) sur 83 achats.
 
+Un an après, 48 des 104 achats du tri ont gagné de l'argent, frais d'un demi-point compris : 46 %,
+contre 55 % des 3 299 achats au hasard. Ce sont les deux grands chiffres de la page « Sociétés à
+étudier ». Les 104 achats portent sur 97 sociétés, certaines trouvées deux fois. Ils n'ont pas lieu
+les mêmes mois que les achats au hasard ; aux mêmes mois, le hasard donne 53 %. Cet écart de 7 points
+a une marge de −16 à +2 : il peut venir de la chance, et la page l'écrit sous les deux chiffres. Le
+retard sur le fonds, lui, reste un retard d'un bout à l'autre de sa marge. Ces parts ont été calculées
+à part, sur les mêmes achats : la commande ne les affiche pas.
+
 Parmi les actions en chute (−2,2), demander en plus des ventes en hausse coûte 4 points, et les
 contrôles 9 de plus. Les marges d'erreur se recouvrent : c'est un constat, pas une preuve.
 

@@ -122,6 +122,9 @@ class PortfolioScreen(QWidget):
 
         def go_back() -> None:
             self._open(origin, searched)
+            if isinstance(self._page, IdeasPage):
+                # Une fiche ne s'ouvre que depuis la liste : elle l'était donc déjà.
+                self._page.show_list()
             if area is not None:
                 # Au tour de boucle suivant : la page n'a pas encore sa hauteur.
                 bar, value = area.verticalScrollBar(), self._left_at
