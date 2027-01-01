@@ -44,6 +44,7 @@ class _When(Enum):
     OPENING = auto()
     OPENING_BY_CARD = auto()
     OPENING_BY_DEBIT = auto()
+    BY_DEBIT = auto()
     # Ces mots n'apprennent rien, mais ils en cachent un autre : « hôtel de ville ».
     NEVER = auto()
 
@@ -350,8 +351,8 @@ _SERVICES: Mapping[Category, str] = {
         croix rouge, unicef, restos du coeur, action contre la faim, medecins sans frontieres,
         medecins du monde, telethon, greenpeace, wwf, amnesty international, secours populaire,
         secours catholique, rotes kreuz, cruz roja, croce rossa, punane rist, red cross,
-        la poste, mondial relay, relais colis, chronopost, colissimo, poste italiane, postnl,
-        omniva, royal mail, usps, fedex
+        la poste, mondial relay, relais colis, colis prive, chronopost, colissimo, dhl, inpost,
+        poste italiane, postnl, bpost, omniva, royal mail, evri, usps, fedex
     """,
 }
 
@@ -432,6 +433,7 @@ _OPENING: Mapping[Category, str] = {
     Category.SUBSCRIPTIONS: "sfr",
     Category.HEALTH: "hopital, clinique, klinik, clinica, hospital",
     Category.EDUCATION: "universite, lycee, ecole",
+    Category.OTHER: "ups, dpd, gls",
     Category.TRANSPORT: "garage",
     Category.OUTINGS: """
         cinema, cinemas, cine, kino, theatre, theater, teatro, musee, museum, museo, concert,
@@ -454,6 +456,15 @@ _OPENING_BY_DEBIT: Mapping[Category, str] = {
     Category.SUBSCRIPTIONS: "free, orange",
     Category.HOUSING: "total, total energies, totalenergies, eni, repsol, alexela",
     Category.INSURANCE: "pacifica",
+    # Une aide versée en trop, que l'organisme reprend.
+    Category.OTHER: "caf, caisse d allocations familiales, france travail, pole emploi",
+}
+# Payer un club de sport tous les mois, c'est un abonnement. Par carte, ce peut être un magasin.
+_BY_DEBIT: Mapping[Category, str] = {
+    Category.SUBSCRIPTIONS: """
+        fitness, gym, crossfit, musculation, yoga, pilates, fitnessstudio, gimnasio, palestra,
+        sportschool, jousaal, spordiklubi
+    """,
 }
 
 _SHOPS: Mapping[Category, str] = {
@@ -475,6 +486,7 @@ _SHOPS: Mapping[Category, str] = {
         todis, famila,
         delhaize, albert heijn, ah to go, plus supermarkt, dirk van den broek, vomar, hoogvliet,
         nettorama, ekoplaza,
+        biedronka, lewiatan, minipreco, bodega aurrera, save a lot, pick n pay,
         rimi, maxima, prisma peremarket, selver, coop, barbora, a1000 market, bolt market,
         tesco, sainsburys, sainsbury s, asda, morrisons, waitrose, m&s simply food, co op,
         iceland foods, ocado, farmfoods, budgens, londis, costcutter,
@@ -515,6 +527,7 @@ _SHOPS: Mapping[Category, str] = {
         planet sushi, eat salad, fresh burritos, chamas tacos, la pataterie, vapiano,
         nandos, nando s, greggs, caffe nero, wagamama, wetherspoon,
         chipotle, taco bell, wendys, wendy s, dunkin, chick fil a, panera bread, popeyes,
+        cinnabon, auntie anne s,
         shake shack, tim hortons, telepizza, autogrill, hesburger, exki,
         deliveroo, uber eats, ubereats, just eat, justeat, takeaway com, thuisbezorgd, lieferando,
         wolt, glovo, bolt food, foodora, foodpanda, doordash, grubhub,
@@ -553,14 +566,14 @@ _SHOPS: Mapping[Category, str] = {
         yves rocher, ikea, leroy merlin, castorama, brico depot, bricomarche, bricorama,
         mr bricolage, weldom, truffaut, jardiland, gamm vert, conforama, maisons du monde,
         foir fouille, gifi, centrakor, stokomani, flying tiger, gibert joseph, decitre,
-        galeries lafayette, apple store, steam games, steamgames,
+        galeries lafayette, bhv, apple store, steam games, steamgames,
         mediamarkt, media markt, dm drogerie, dm drogeriemarkt, dm fil, rossmann, obi, hornbach,
         bauhaus, toom, hagebau, tedi, kik, takko, deichmann, galeria kaufhof, karstadt,
         thalia bucher, thalia buecher, hugendubel, tchibo, about you, aboutyou, woolworth, jysk,
         el corte ingles, corte ingles, pccomponentes, bricomart, primor, druni, casa del libro,
         wallapop, unieuro, mediaworld, euronics, trony, ovs, tigota, feltrinelli, bricocenter,
-        bol com, coolblue, hema, kruidvat, trekpleister, blokker, wehkamp, bijenkorf, vanden borre,
-        krefel, brico, marktplaats,
+        bol com, coolblue, hema, kruidvat, etos, trekpleister, blokker, wehkamp, bijenkorf,
+        vanden borre, krefel, brico, marktplaats,
         kaubamaja, stockmann, kaup 24, photopoint, hansapost, on24, rahva raamat, sportland,
         ehituse abc, bauhof, k rauta, pepco,
         argos, john lewis, currys, b&q, b&m, screwfix, wickes, homebase, dunelm, matalan,
@@ -615,6 +628,14 @@ _OTHERWISE: Mapping[Category, str] = {
     """,
 }
 
+# En tête du nom seulement : ailleurs, « hôtel de ville » dit où est le commerce.
+_NOT_HOTELS: Mapping[Category, str] = {
+    Category.OTHER: "hotel de ville, hotel de police, hotel du departement, hotel de region",
+    Category.HEALTH: "hotel dieu",
+    Category.SHOPPING: "hotel des ventes",
+    Category.BANK_FEES: "coop pank",
+}
+
 _HIDING: Mapping[Category, str] = {
     Category.TO_SORT: """
         hotel de ville, hotel de police, hotel dieu, hotel du departement, hotel de region,
@@ -650,7 +671,11 @@ _FLOORS: tuple[tuple[tuple[_When, Mapping[Category, str]], ...], ...] = (
         (_When.OPENING_BY_DEBIT, _OPENING_BY_DEBIT),
     ),
     ((_When.SPENT_ON_SITE, _SHOPS),),
-    ((_When.SPENT_ON_SITE, _OTHERWISE),),
+    (
+        (_When.SPENT_ON_SITE, _OTHERWISE),
+        (_When.OPENING, _NOT_HOTELS),
+        (_When.BY_DEBIT, _BY_DEBIT),
+    ),
     ((_When.NEVER, _HIDING),),
 )
 _RULES = Phrases(
@@ -744,5 +769,7 @@ def _counts(when: _When, means: frozenset[Means], amount: Decimal, is_opening: b
             return Means.CARD in means and is_on_site and is_opening
         case _When.OPENING_BY_DEBIT:
             return Means.DEBIT in means and is_opening
+        case _When.BY_DEBIT:
+            return Means.DEBIT in means and Means.PURCHASE not in means
         case _When.NEVER:
             return False

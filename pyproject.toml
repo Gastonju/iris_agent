@@ -44,6 +44,10 @@ module = [
     "Xlib.*",
     "PyInstaller.*",
     "onnxruntime",
+    # Seulement pour fabriquer le guide des commerces, dans un environnement à part.
+    "duckdb",
+    "scipy.*",
+    "sklearn.*",
 ]
 ignore_missing_imports = true
 

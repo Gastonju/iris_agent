@@ -28,6 +28,7 @@ from shared.launcher.finance_page import (
 )
 from shared.launcher.finance_words import (
     OPERATIONS,
+    OVERVIEW,
     SPENDING,
     TO_SORT,
     amount_text,
@@ -65,7 +66,7 @@ class BudgetPage(FinancePage):
         # Rien de ce qui se clique n'est refait : cliquer fait d'abord quitter le champ, dont le
         # budget s'enregistre, et la page change avant la fin du clic.
         see = make_more_button(theme, category_name(TO_SORT), tr("Les classer"))
-        see.clicked.connect(lambda: on_open(OPERATIONS, TO_SORT))
+        see.clicked.connect(lambda: self._sort(on_open))
         self._unsorted, layout = make_chart_card(theme, category_name(TO_SORT), action=see)
         self._unsorted_text = make_paragraph("", theme.slate_600, size=12)
         layout.addWidget(self._unsorted_text)
@@ -79,6 +80,13 @@ class BudgetPage(FinancePage):
         for card in (self._unsorted, self._card):
             self._layout.addWidget(card)
         self.refresh()
+
+    def _sort(self, on_open: Callable[[str, str], None]) -> None:
+        """Là où un clic suffit pour plusieurs opérations, tant qu'Iris en propose."""
+        if self._finance.proposed:
+            on_open(OVERVIEW, "")
+        else:
+            on_open(OPERATIONS, TO_SORT)
 
     def _build_lines(self, layout: QVBoxLayout) -> dict[str, _BudgetLine]:
         grid = QGridLayout()
