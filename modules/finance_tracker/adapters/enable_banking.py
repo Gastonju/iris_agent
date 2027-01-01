@@ -241,7 +241,8 @@ class EnableBanking:
             answer = self._call("POST", "/sessions", body={"code": code})
             key = _identifier(answer.get("session_id"))
         except BankError as error:
-            if error.problem in (BankProblem.SERVICE_DOWN, BankProblem.UNREADABLE):
+            is_lost = error.problem in (BankProblem.SERVICE_DOWN, BankProblem.UNREADABLE)
+            if is_lost and not error.was_refused:
                 # La demande est partie : le service l'a peut-être acceptée.
                 raise BankError(BankProblem.MAYBE_OPEN) from None
             raise
@@ -364,7 +365,7 @@ class EnableBanking:
             return content
         problem = _problem(answer.status_code, content or {})
         logger.info("Réponse %d de la banque : %s", answer.status_code, problem)
-        raise BankError(problem)
+        raise BankError(problem, was_refused=400 <= answer.status_code < 500)
 
 
 def read_return(address: str, state: str) -> str:
@@ -466,9 +467,10 @@ def _accounts(answer: Mapping[str, Any], name: str) -> tuple[BankAccount, ...]:
 def _marks(item: Mapping[str, Any]) -> list[str]:
     """Les empreintes d'un compte, la sienne d'abord."""
     marks = [item.get("identification_hash"), *_list(item.get("identification_hashes"))]
-    # Une empreinte de leur empreinte : courte, et sans rien de lisible.
+    # Une empreinte de leur empreinte : courte, et sans rien de lisible. Un demi-caractère n'arrête
+    # rien : la connexion vient de s'ouvrir, et son numéro serait perdu avec l'erreur.
     known = [
-        hashlib.sha256(mark.encode()).hexdigest()
+        hashlib.sha256(mark.encode(errors="surrogatepass")).hexdigest()
         for mark in marks
         if isinstance(mark, str) and mark
     ]

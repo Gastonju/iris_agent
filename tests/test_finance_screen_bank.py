@@ -27,7 +27,7 @@ from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.finance_words import (
     ACCOUNTS,
     BANK_AGREEMENT,
-    BANK_LEFT_OPEN,
+    BANK_NOT_CLOSED,
     BANK_PROBLEM_TEXTS,
     BANK_TITLE,
     CHECK_TEXTS,
@@ -242,6 +242,12 @@ class TestConnecting:
         connection.answer(step="reading")
         assert "Iris lit tes comptes…" in shown_text(screen)
         assert not _button(screen, "Mettre à jour : Banque des Dunes").isEnabled()
+
+    def test_an_access_that_may_be_open_is_said_beside_the_last_failure(self) -> None:
+        screen, _finance, connection = _open()
+        connection.answer(problem="unreachable", may_be_open=True)
+        for problem in ("unreachable", "maybe_open"):
+            assert BANK_PROBLEM_TEXTS[problem] in shown_text(screen)
 
     @pytest.mark.parametrize("problem", BANK_PROBLEM_TEXTS)
     def test_a_failure_is_explained(self, problem: str) -> None:
@@ -763,7 +769,7 @@ class TestConsents:
         _switches(window)[-1].toggled.emit(False)
         assert finance.asked == [("set_allowed", False)]
 
-    @pytest.mark.parametrize("problem", BANK_LEFT_OPEN)
+    @pytest.mark.parametrize("problem", BANK_NOT_CLOSED)
     def test_a_disconnection_left_to_finish_is_said_where_it_was_asked(self, problem: str) -> None:
         finance = two_months()
         connection = FakeConnection(finance)

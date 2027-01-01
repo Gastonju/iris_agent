@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from collections.abc import Callable
@@ -123,6 +124,15 @@ class _Site:
         """L'adresse où la banque renvoie la personne."""
         sent = next(sent for name, sent in reversed(self.bank.asked) if name == "POST /auth")
         return f"{RETURN_ADDRESS}?{urlencode({'state': sent['state'], 'code': 'c0de', **changes})}"
+
+    def lose(
+        self, connection: BankConnection, answer: object, bank: str = "Banque Imaginaire"
+    ) -> None:
+        """Va jusqu'à l'ouverture de la connexion, où le service répond ceci."""
+        self.ask(connection, bank)
+        self.bank.answers["POST /sessions"] = answer  # type: ignore[assignment]
+        connection.finish(self.back())
+        self.go()
 
     def connect(self) -> tuple[FinanceTracker, BankConnection]:
         """Une banque connectée, dont la personne a gardé toutes les opérations."""
@@ -385,22 +395,81 @@ def test_a_connection_nobody_would_know_is_closed_later_if_need_be(site: _Site) 
     [refusal(500), _raising(httpx.ReadTimeout("trop tard")), {"accounts": []}],
     ids=["en panne", "coupée", "sans numéro"],
 )
-def test_an_access_that_may_be_open_is_said_until_a_new_try(site: _Site, answer: object) -> None:
+def test_an_access_that_may_be_open_is_said_until_a_bank_connects(
+    site: _Site, answer: object
+) -> None:
     finance, connection = site.open()
-    site.ask(connection)
-    site.bank.answers["POST /sessions"] = answer  # type: ignore[assignment]
-    connection.finish(site.back())
-    site.go()
-    assert (connection.links, connection.problem) == ((), BankProblem.MAYBE_OPEN)
-    # Ni éteindre le module ni retirer l'accord ne le ferme : cela reste dit.
+    good = site.bank.answers["POST /sessions"]
+    site.lose(connection, answer)
+    assert (connection.links, connection.problem, connection.may_be_open) == ((), None, True)
+    # Ni éteindre le module, ni retirer l'accord, ni abandonner un autre essai ne le ferme.
     finance.set_enabled(False)
     connection.set_allowed(False)
     site.go()
-    assert finance.agreement is connection and connection.problem is BankProblem.MAYBE_OPEN
+    assert finance.agreement is connection and connection.may_be_open
     finance.set_enabled(True)
-    connection.set_allowed(True)
-    connection.look_up("FR")
-    assert connection.problem is None
+    site.ask(connection)
+    connection.cancel()
+    assert connection.may_be_open
+    site.bank.answers["POST /sessions"] = good
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    assert connection.links and not connection.may_be_open
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        refusal(400, "WRONG_REQUEST_PARAMETERS"),
+        refusal(422, "PSU_HEADER_NOT_PROVIDED"),
+        refusal(404),
+    ],
+    ids=["400", "422", "404"],
+)
+def test_a_connection_the_service_refuses_is_not_open(site: _Site, answer: httpx.Response) -> None:
+    _, connection = site.open()
+    site.lose(connection, answer)
+    assert (connection.problem, connection.may_be_open) == (BankProblem.UNREADABLE, False)
+
+
+def test_a_lost_access_and_a_bank_left_to_close_are_both_said(site: _Site) -> None:
+    finance, connection = site.connect()
+    site.lose(connection, refusal(500), "Épargne du Port")
+    site.bank.answers[_CLOSE_SESSION] = refusal(500)
+    connection.set_allowed(False)
+    site.go()
+    assert (connection.problem, connection.may_be_open) == (BankProblem.NOT_CLOSED, True)
+    window = HomeWindow(finance=finance)
+    window._navigate(SCREEN_CONSENTS)
+    settle()
+    for problem in ("maybe_open", "not_closed"):
+        assert BANK_PROBLEM_TEXTS[problem] in shown_text(window)
+    site.bank.answers[_CLOSE_SESSION] = {"message": "OK"}
+    site.look(connection)
+    assert (connection.problem, connection.may_be_open) == (None, True)
+
+
+def test_disconnecting_the_bank_iris_knows_does_not_hide_the_lost_access(site: _Site) -> None:
+    """Un renouvellement perdu, puis « Déconnecter » : seul l'ancien accès est fermé."""
+    _, connection = site.connect()
+    connection.renew(SESSION)
+    site.go()
+    site.bank.answers["POST /sessions"] = refusal(500)
+    connection.finish(site.back())
+    site.go()
+    connection.disconnect_from(SESSION)
+    site.go()
+    assert site.bank.names()[-1] == _CLOSE_SESSION
+    assert (connection.links, connection.problem, connection.may_be_open) == ((), None, True)
+
+
+def test_an_unreadable_mark_does_not_lose_the_connection_just_opened(site: _Site) -> None:
+    _, connection = site.open()
+    answer = {"session_id": SESSION, "accounts": [account(mark="\ud800")], "access": {}}
+    site.lose(connection, httpx.Response(200, content=json.dumps(answer).encode()))
+    assert [bank.key for bank in connection.links] == [SESSION]
+    assert (connection.problem, connection.may_be_open) == (None, False)
 
 
 def test_an_access_that_may_be_open_is_said_even_once_given_up(site: _Site) -> None:
@@ -410,20 +479,14 @@ def test_an_access_that_may_be_open_is_said_even_once_given_up(site: _Site) -> N
         connection.cancel()
         return refusal(500)
 
-    site.ask(connection)
-    site.bank.answers["POST /sessions"] = give_up  # type: ignore[assignment]
-    connection.finish(site.back())
-    site.go()
-    assert (connection.step, connection.problem) == ("idle", BankProblem.MAYBE_OPEN)
+    site.lose(connection, give_up)
+    assert (connection.step, connection.may_be_open) == ("idle", True)
 
 
 def test_without_internet_nothing_may_be_open(site: _Site) -> None:
     _, connection = site.open()
-    site.ask(connection)
-    site.bank.answers["POST /sessions"] = _raising(httpx.ConnectError("hors ligne"))
-    connection.finish(site.back())
-    site.go()
-    assert connection.problem is BankProblem.UNREACHABLE
+    site.lose(connection, _raising(httpx.ConnectError("hors ligne")))
+    assert (connection.problem, connection.may_be_open) == (BankProblem.UNREACHABLE, False)
 
 
 def test_a_connection_given_up_in_time_is_never_opened(site: _Site) -> None:

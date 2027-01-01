@@ -458,6 +458,7 @@ class FakeConnection:
         self.is_allowed = is_allowed
         self.step, self.country = "idle", ""
         self.problem: str | None = None
+        self.may_be_open = False
         self.banks: Sequence[str] = ()
 
     def answer(self, **changes: object) -> None:

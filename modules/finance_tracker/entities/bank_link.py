@@ -61,14 +61,15 @@ NEVER_LEFT = (BankProblem.UNREACHABLE, BankProblem.NOT_ALLOWED)
 class BankError(Exception):
     """La banque n'a pas répondu. Le texte n'a jamais rien d'un compte."""
 
-    def __init__(self, problem: BankProblem) -> None:
+    def __init__(self, problem: BankProblem, *, was_refused: bool = False) -> None:
         """Retient la raison.
 
         Args:
             problem: Laquelle.
+            was_refused: Le service a répondu non : il n'a rien fait de la demande.
         """
         super().__init__(problem.value)
-        self.problem = problem
+        self.problem, self.was_refused = problem, was_refused
 
 
 @dataclass(frozen=True)
