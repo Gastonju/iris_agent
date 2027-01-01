@@ -777,8 +777,8 @@ class FinanceTracker(QObject):
         Même si la clé n'a pas été lue. Une fois retiré, tant qu'il y a quelque chose à en dire.
         """
         bank = self._bank
-        is_shown = bank.key is not None or bank.is_allowed or bank.is_leaving or bank.problem
-        return bank if is_shown else None
+        is_left = bank.is_leaving or bank.problem or bank.may_be_open
+        return bank if bank.key is not None or bank.is_allowed or is_left else None
 
     @property
     def ledger(self) -> Ledger:

@@ -471,6 +471,11 @@ FINANCE_TEXTS: dict[str, str] = {
         "Iris no longer has the key it needs to disconnect your banks. Withdraw your consent on "
         "their websites too."
     ),
+    "La réponse s'est perdue en route. L'accès à la banque que tu connectais est peut-être "
+    "ouvert quand même : pour le couper, retire ton accord sur son site.": (
+        "The answer got lost on the way. Access to the bank you were connecting may be open all "
+        "the same: to cut it off, withdraw your consent on its website."
+    ),
     "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.": (
         "Iris didn't understand the answer. Try again later, or import a statement."
     ),

@@ -814,7 +814,11 @@ class TestSpending:
         proposed = "Tout accepter : 1 proposition d'Iris"
         _press(named(screen, QPushButton, proposed))
         assert finance.asked == [("accept_guesses",)]
-        QTest.qWait(QApplication.doubleClickInterval() + 50)
+        # Attendre le bouton, pas une durée : une machine chargée la dépasse sans le rallumer.
+        for _ in range(100):
+            if named(screen, QPushButton, proposed).isEnabled():
+                break
+            QTest.qWait(50)
         _press(named(screen, QPushButton, proposed))
         assert finance.asked == [("accept_guesses",), ("accept_proposals",)]
 

@@ -63,7 +63,7 @@ _OF_ONE_ACCOUNT = (
     BankProblem.PERIOD,
     BankProblem.UNREADABLE,
 )
-# Ce qui a empêché une déconnexion : encore vrai une fois le module éteint.
+# Ce qui a empêché une déconnexion.
 _OF_CLOSING = (BankProblem.NOT_CLOSED, BankProblem.NO_KEY)
 
 Run = Callable[[Callable[[], None]], None]
@@ -148,6 +148,9 @@ class BankConnection(QObject):
         self.step = BankStep.IDLE
         # Ce qui a empêché de se connecter ou de se déconnecter.
         self.problem: BankProblem | None = None
+        # La réponse à une ouverture s'est perdue : Iris ne peut pas fermer cet accès-là. À part de
+        # `problem`, que la demande suivante remplace. Vrai jusqu'à la prochaine banque connectée.
+        self.may_be_open = False
         self.country = ""
         self._banks: tuple[Bank, ...] = ()
         # La banque ouverte dans le navigateur, le texte qu'elle doit rendre, et depuis quand.
@@ -208,7 +211,8 @@ class BankConnection(QObject):
         self._consents.set_consent(ConsentFeature.BANK_CONNECTION, granted=allowed)
         if not allowed:
             self._leave()
-            self._banks, self.problem = (), None
+            self._banks = ()
+            self.problem = None
             self.is_leaving = True
             self.close_left()
         self.changed.emit()
@@ -317,7 +321,7 @@ class BankConnection(QObject):
         elif not self._desk.change_ledger(lambda ledger: follow_bank.add_link(ledger, link)):
             self.problem = BankProblem.NOT_SAVED
         else:
-            self._banks = ()
+            self._banks, self.may_be_open = (), False
             if old is not None:
                 if waiting := self._waiting.get(old.session):
                     self._waiting[session.key] = replace(waiting, session=session.key)
@@ -654,6 +658,10 @@ class BankConnection(QObject):
 
     def _on_answer(self, request: _Request, answer: Any) -> None:
         is_problem = isinstance(answer, BankProblem)
+        if answer is BankProblem.MAYBE_OPEN:
+            # Vrai aussi pour qui a abandonné entre-temps.
+            self.may_be_open = True
+            self.changed.emit()
         if request is not self._current:
             if not is_problem:
                 request.lost(answer)
@@ -664,7 +672,7 @@ class BankConnection(QObject):
         elif request.key:
             has_left = request.service.has_asked or answer not in NEVER_LEFT
             self._on_failure(request.key, answer, has_left=has_left)
-        else:
+        elif answer is not BankProblem.MAYBE_OPEN:
             self.problem = answer
         self._read_next()
         self.changed.emit()

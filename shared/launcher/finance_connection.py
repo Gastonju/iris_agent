@@ -27,6 +27,7 @@ from shared.launcher.finance_page import (
 )
 from shared.launcher.finance_words import (
     BANK_AGREEMENT,
+    BANK_MAY_BE_OPEN,
     BANK_PROBLEM_TEXTS,
     BANK_TITLE,
     counted,
@@ -92,6 +93,8 @@ def build_bank_card(theme: Theme, connection: BankControls, today: date) -> QWid
         if connection.step == _IDLE:
             text = tr("Connecter une autre banque")
             layout.addWidget(make_label(text, color=theme.slate_900, size=13, bold=True))
+    if connection.may_be_open:
+        layout.addWidget(make_paragraph(tr(BANK_MAY_BE_OPEN), theme.red))
     if connection.problem:
         layout.addWidget(make_paragraph(tr(BANK_PROBLEM_TEXTS[connection.problem]), theme.red))
     if not is_allowed:

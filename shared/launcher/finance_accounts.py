@@ -26,7 +26,7 @@ from shared.launcher.finance_page import (
     make_titled,
     quiet_button,
 )
-from shared.launcher.finance_words import amount_text, currency_text
+from shared.launcher.finance_words import BANK_NO_KEY, amount_text, currency_text
 from shared.launcher.widgets import make_button, make_line, make_text_field
 from shared.ui_theme.theme import Theme
 
@@ -145,8 +145,12 @@ class AccountsPage(FinancePage):
             "Iris effacera pour de bon tes comptes, tes opérations, ton budget et tes échéances. "
             "Tu ne pourras pas revenir en arrière. Rien ne change dans ta banque."
         )
+        agreement = self._finance.agreement
         if self._has_banks():
             question = f"{question} {tr('Tes banques seront aussi déconnectées.')}"
+        elif agreement is not None and agreement.links:
+            # Sans la clé, Iris ne peut pas les déconnecter, et rien d'autre ici ne le dirait.
+            question = f"{question} {tr(BANK_NO_KEY)}"
         is_agreed = confirm(self, tr("Tout effacer ?"), question, tr("Tout effacer"), is_final=True)
         if is_agreed and self._change(self._finance.erase_all):
             self._on_erased()

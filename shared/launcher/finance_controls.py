@@ -442,6 +442,11 @@ class BankControls(Protocol):
         ...
 
     @property
+    def may_be_open(self) -> bool:
+        """Un accès à une banque est peut-être ouvert, et Iris ne peut pas le fermer."""
+        ...
+
+    @property
     def country(self) -> str:
         """Pays choisi, en deux lettres. Vide avant."""
         ...
