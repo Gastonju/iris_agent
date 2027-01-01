@@ -645,14 +645,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "fiches pas encore terminées : noms, lieux, dates et messages. Jamais leurs numéros de "
         "téléphone ni leurs adresses e-mail, ni ta liste de contacts. Quand Iris téléphone à ta "
         "place, partent aussi ton nom, celui de la personne appelée, ce que dit « Quoi dire », "
-        "même un numéro, et ce qu'Iris entend sur ton PC pendant l'appel. Sans cet accord, tu "
+        "même un numéro, et ce que cette personne dit pendant l'appel. Sans cet accord, tu "
         "remplis les fiches toi-même."
     ): (
         "When you send a request, its words go to the AI (Groq), with what the cards you have not "
         "finished yet say: names, places, dates and messages. Never their phone numbers or "
         "email addresses, nor your contact list. When Iris phones for you, your name, the name of "
-        "the person called, what “What to say” says, even a number, and what Iris hears on your "
-        "PC during the call go too. Without this permission, you fill in the cards yourself."
+        "the person called, what “What to say” says, even a number, and what that person says "
+        "during the call go too. Without this permission, you fill in the cards yourself."
     ),
     # Autonomous Actions : demander (shared/launcher/actions_ask_page.py)
     "Historique": "History",
@@ -864,23 +864,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "this page."
     ),
     (
-        "Pour parler dans un appel, Iris a besoin de VB-CABLE, un programme gratuit. Installe-le, "
-        "redémarre ton PC, puis refais cette fiche."
+        "Pour appeler à ta place, Iris se sert de ton téléphone : relie-le à « Mobile connecté », "
+        "sur ce PC, Bluetooth allumé, puis refais cette fiche."
     ): (
-        "To talk in a call, Iris needs VB-CABLE, a free program. Install it, restart your PC, "
-        "then make this card again."
+        "To call for you, Iris uses your phone: connect it to Phone Link on this PC, with "
+        "Bluetooth on, then make this card again."
     ),
     (
         "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
         "répond."
     ): "Click “Download” at the top of this page, so that Iris can understand the answers.",
-    (
-        "Ton PC se sert de VB-CABLE comme haut-parleur ou comme micro. Choisis les tiens dans "
-        "Windows : Paramètres, Système, Son."
-    ): (
-        "Your PC uses VB-CABLE as its speaker or microphone. Choose your own in Windows: Settings, "
-        "System, Sound."
-    ),
     "La voix d'Iris manque dans cette langue. Change la langue d'Iris, ou réinstalle Iris.": (
         "The voice of Iris is missing in this language. Change the language of Iris, or install "
         "Iris again."
@@ -918,12 +911,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Iris se prépare à appeler {topic}": "Iris is getting ready to call {topic}",
     (
-        "Encore quelques secondes. Pendant l'appel, ton micro est coupé : c'est Iris qu'on "
-        "entend. Coupe les autres sons de ton PC : elle les prendrait pour l'appel."
-    ): (
-        "A few more seconds. During the call your microphone is off: people hear Iris. Stop any "
-        "other sound on your PC: Iris would take it for the call."
-    ),
+        "Encore quelques secondes. Pendant l'appel, ton micro est coupé : c'est Iris qu'on entend."
+    ): "A few more seconds. During the call your microphone is off: people hear Iris.",
     "Iris appelle {topic}": "Iris is calling {topic}",
     "Ça sonne. Dès que quelqu'un répond, Iris dit pour qui elle appelle, et que c'est une IA.": (
         "It is ringing. When someone answers, Iris says who the call is for, and that it is an AI."
@@ -940,10 +929,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Vérifie ton micro": "Check your microphone",
     (
         "Iris n'a pas pu remettre ton micro après un appel : on ne t'entend peut-être plus. "
-        "Rebranche-le, ou choisis-le dans Windows : Paramètres, Système, Son, Entrée."
+        "Rebranche-le, ou réactive-le dans Windows : Paramètres, Système, Son, Entrée."
     ): (
         "Iris could not put your microphone back after a call: people may no longer hear you. Plug "
-        "it in again, or choose it in Windows: Settings, System, Sound, Input."
+        "it in again, or unmute it in Windows: Settings, System, Sound, Input."
     ),
     "L'autre": "The other person",
     "{who} : {words}": "{who}: {words}",

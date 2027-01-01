@@ -33,7 +33,8 @@ _WINDOW_CLASS = "WinUIDesktopWin32WindowClass"
 # Identifiants relevés dans l'appli : les mêmes dans toutes les langues.
 _CALLS_TAB, _NUMBER_FIELD, _CALL_BUTTON = "CallingNodeAutomationId", "TextBox", "ButtonCall"
 # Là tant qu'un appel dure, sur le bandeau ou sur le clavier.
-_END_BUTTONS = ("EndCallButton", "KeypadEndCallButton")
+# Le premier est celui de la petite fenêtre qui s'ouvre à chaque appel.
+_END_BUTTONS = ("MiniEndButton", "EndCallButton", "KeypadEndCallButton")
 # L'Amérique du Nord écrit ses numéros sans indicatif et sans zéro : « (212) 555-0100 ».
 _NORTH_AMERICA = "1"
 # L'indicatif de chaque pays, un, deux ou trois chiffres (UIT, E.164).

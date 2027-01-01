@@ -1,8 +1,7 @@
 """Le son d'un appel passé par « Mobile connecté », quand Iris parle à la place de la personne.
 
-L'appli prend la voix dans le micro choisi dans Windows. Pendant l'appel, ce micro est la sortie
-d'un câble audio virtuel (VB-Cable, que la personne installe), et Iris parle à l'autre bout. Ce que
-dit l'interlocuteur s'écoute sur les haut-parleurs. Rien n'est enregistré.
+Iris parle dans le téléphone relié, et n'écoute que lui (`phone_sound`). L'appli y envoie aussi le
+micro de la personne : il est coupé pendant l'appel. Rien n'est enregistré.
 """
 
 from __future__ import annotations
@@ -10,28 +9,24 @@ from __future__ import annotations
 import logging
 import platform
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
-from dataclasses import dataclass
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
-from typing import TYPE_CHECKING
 
 from modules.autonomous_actions.adapters.phone_link import AppNotReady, OngoingCall
+from modules.autonomous_actions.adapters.phone_sound import has_phone, linked_phone
 from shared.app_settings import SettingsStore
 from shared.launcher.actions_controls import TalkNeed
 from shared.voice.ear import BYTES_PER_S
 
-if TYPE_CHECKING:
-    from PySide6.QtMultimedia import QAudioDevice
-
 logger = logging.getLogger(__name__)
 
-# Les vrais micros, à remettre après l'appel, et celui qui les remplace (`_LENT`). Sur le disque :
-# Iris peut s'arrêter au milieu.
-_OWN_MICROPHONES, _LENT = "actions_own_microphones", "lent"
-# Noms donnés par le câble à ses deux bouts, les mêmes dans toutes les langues.
-_CABLE, _CABLE_ENTRY, _CABLE_EXIT = "VB-Audio Virtual Cable", "CABLE Input", "CABLE Output"
+# Les micros coupés par Iris, à rétablir après l'appel. Sur le disque : Iris peut s'arrêter au
+# milieu.
+_MUTED_MICROPHONES = "actions_muted_microphones"
+# Le téléphone reprend sa liaison au début d'un appel, et la perd parfois un instant.
+_LINK_S = 15.0
 _HEAR_S = 0.2
 _SILENCE = bytes(int(_HEAR_S * BYTES_PER_S))
 _WATCH_EVERY_S = 1.0
@@ -41,14 +36,6 @@ _HANG_UP_S = 3.0
 _RETRY_S = 0.3
 
 
-@dataclass(frozen=True)
-class _Cable:
-    """Ses deux bouts, par leur identifiant dans Windows."""
-
-    entry: str
-    exit: str
-
-
 class WindowsCall:
     """Voir `CallDevices`."""
 
@@ -56,54 +43,43 @@ class WindowsCall:
         """Ne touche à rien.
 
         Args:
-            settings: Où les vrais micros sont retenus pendant un appel.
+            settings: Où les micros coupés sont retenus pendant un appel.
         """
         self._settings = settings
-        self._cable: _Cable | None = None
 
     @property
     def need(self) -> TalkNeed | None:
-        """Voir `CallDevices.need`."""
-        from PySide6.QtMultimedia import QMediaDevices
+        """Voir `CallDevices.need`. Sa liaison peut dormir : l'appel la réveille."""
+        return None if has_phone() else TalkNeed.PHONE
 
-        self._cable = _find_cable()
-        if self._cable is None:
-            return TalkNeed.CABLE
-        used = QMediaDevices.defaultAudioOutput(), QMediaDevices.defaultAudioInput()
-        # En s'installant, le câble prend parfois leur place : la personne n'entendrait rien, et
-        # Iris s'écouterait elle-même.
-        is_taken = {_id_of(one) for one in used} & {self._cable.entry, self._cable.exit}
-        return TalkNeed.SOUND if is_taken else None
+    def mute_microphone(self) -> None:
+        """Voir `CallDevices.mute_microphone`."""
+        from shared.voice.windows_sound import default_microphones, is_muted, set_muted
 
-    def lend_microphone(self) -> None:
-        """Voir `CallDevices.lend_microphone`."""
-        from shared.voice.windows_sound import ROLES, default_microphones, set_default_microphone
-
-        cable = self._found_cable()
-        now = default_microphones()
-        if set(now) != set(ROLES):
-            # Prêté sans savoir lequel rendre, il ne reviendrait jamais.
-            raise OSError("vrai micro illisible")
-        own = {str(role): name for role, name in now.items() if name != cable.exit}
-        self._keep({**self._kept(), **own}, cable.exit)
-        for role in ROLES:
-            set_default_microphone(role, cable.exit)
+        # Déjà coupé par la personne : il le reste après.
+        mine = sorted(one for one in default_microphones() if not is_muted(one))
+        # Noté d'abord : Iris peut s'arrêter juste après.
+        self._keep([*self._kept(), *mine])
+        for one in mine:
+            set_muted(one, True)
 
     def give_microphone_back(self) -> bool:
         """Voir `CallDevices.give_microphone_back`."""
-        kept, lent = self._kept(), self._lent()
+        kept = self._kept()
         if not kept:
             return True
-        from shared.voice.windows_sound import set_default_microphone
+        from shared.voice.windows_sound import set_muted
 
-        for role, name in _still_lent(kept, lent).items():
-            # L'un peut être débranché : les autres reviennent quand même.
-            with suppress(OSError):
-                set_default_microphone(int(role), name)
-        left = _still_lent(kept, lent)
-        self._keep(left, lent)
+        left = []
+        for one in kept:
+            try:
+                set_muted(one, False)
+            except OSError:
+                # Débranché : les autres reviennent quand même.
+                left.append(one)
+        self._keep(left)
         if left:
-            logger.warning("Micro pas encore remis, pour %d usages.", len(left))
+            logger.warning("%d micro(s) pas encore rétabli(s).", len(left))
         return not left
 
     def is_on_call(self) -> bool:
@@ -118,7 +94,7 @@ class WindowsCall:
 
     def open_line(self, stopped: Event) -> _Line:
         """Voir `CallDevices.open_line`."""
-        return _Line(self._found_cable().entry, stopped)
+        return _Line(stopped)
 
     def hang_up(self) -> bool:
         """Voir `CallDevices.hang_up`."""
@@ -135,46 +111,39 @@ class WindowsCall:
             logger.error("Raccrocher a échoué : %s.", type(error).__name__)
         return False
 
-    def _found_cable(self) -> _Cable:
-        if self._cable is None:
-            raise OSError("câble absent")
-        return self._cable
+    def _keep(self, microphones: list[str]) -> None:
+        self._settings.set(_MUTED_MICROPHONES, list(dict.fromkeys(microphones)) or None)
 
-    def _keep(self, microphones: dict[str, str], lent: str) -> None:
-        kept = {**microphones, _LENT: lent} if microphones else None
-        self._settings.set(_OWN_MICROPHONES, kept)
-
-    def _kept(self) -> dict[str, str]:
-        """Les vrais micros pas encore rendus, par usage."""
-        return {role: name for role, name in self._noted().items() if role != _LENT}
-
-    def _lent(self) -> str:
-        return self._noted().get(_LENT, "")
-
-    def _noted(self) -> dict[str, str]:
-        noted = self._settings.get(_OWN_MICROPHONES)
-        if not isinstance(noted, dict):
-            return {}
-        return {
-            key: name
-            for key, name in noted.items()
-            if (key == _LENT or key.isdecimal()) and isinstance(name, str) and name
-        }
+    def _kept(self) -> list[str]:
+        """Les micros pas encore rétablis."""
+        kept = self._settings.get(_MUTED_MICROPHONES)
+        if not isinstance(kept, list):
+            return []
+        return [one for one in kept if isinstance(one, str) and one]
 
 
 class _Line:
     """Voir `CallLine`. `close` arrête l'écoute."""
 
-    def __init__(self, entry: str, stopped: Event) -> None:
-        self._entry, self._stopped = entry, stopped
-        self._closed = Event()
+    def __init__(self, stopped: Event) -> None:
+        self._stopped, self._closed = stopped, Event()
+        # Où l'on parle à l'autre, une fois le téléphone trouvé.
+        self._to_other = ""
+        # Quand le téléphone a donné du son pour la dernière fois. Zéro : pas encore écouté.
+        self._heard_at = 0.0
         self._sounds: SimpleQueue[bytes] = SimpleQueue()
         self._kept = b""
         self._has_failed = self._is_over = False
-        for work in (self._listen, self._watch):
-            Thread(target=work, name="call-line", daemon=True).start()
+        self._start(self._watch)
+
+    def _start(self, work: Callable[[], None]) -> None:
+        Thread(target=work, name="call-line", daemon=True).start()
 
     def hear(self) -> bytes:
+        if not self._heard_at:
+            # Seulement une fois l'appel parti : avant, le téléphone n'a rien à faire entendre.
+            self._heard_at = time.monotonic()
+            self._start(self._listen)
         sound, self._kept = self._kept + self._waiting(), b""
         if sound:
             return sound
@@ -183,7 +152,7 @@ class _Line:
         try:
             return self._sounds.get(timeout=_HEAR_S)
         except Empty:
-            # Rien ne joue sur ce PC : Windows n'envoie rien du tout.
+            # La liaison avec le téléphone s'établit.
             return _SILENCE
 
     def forget(self, keep_s: float) -> None:
@@ -192,7 +161,7 @@ class _Line:
     def play(self, sound: Iterable[bytes]) -> None:
         from shared.voice.windows_sound import play
 
-        play(sound, self._entry, self._stopped)
+        play(sound, self._to_other, self._stopped)
 
     def is_over(self) -> bool:
         return self._is_over
@@ -208,13 +177,22 @@ class _Line:
         return bytes(sound)
 
     def _listen(self) -> None:
-        from shared.voice.windows_sound import listen
+        """Écoute le téléphone, et le reprend si sa liaison se coupe un instant."""
+        from shared.voice.windows_sound import listen_to
 
-        try:
-            listen(self._sounds.put, self._closed, is_for_calls=True)
-        except OSError as error:
-            logger.warning("Le son de l'appel n'est plus écouté : %s.", error)
+        while not self._closed.is_set() and time.monotonic() < self._heard_at + _LINK_S:
+            if (phone := linked_phone()) is not None:
+                self._to_other = phone.to_other
+                with suppress(OSError):
+                    listen_to(phone.from_other, self._on_sound, self._closed)
+            self._closed.wait(_RETRY_S)
+        if not self._closed.is_set():
+            logger.warning("Le téléphone n'est plus relié : l'appel n'est plus écouté.")
             self._has_failed = True
+
+    def _on_sound(self, sound: bytes) -> None:
+        self._heard_at = time.monotonic()
+        self._sounds.put(sound)
 
     def _watch(self) -> None:
         """Remarque quand l'autre raccroche. À part : l'appli met parfois du temps à répondre."""
@@ -239,34 +217,3 @@ class _Line:
 def create_windows_call(settings: SettingsStore) -> WindowsCall | None:
     """`None` hors de Windows : Iris n'y sait pas parler dans un appel."""
     return WindowsCall(settings) if platform.system() == "Windows" else None
-
-
-def _still_lent(kept: dict[str, str], lent: str) -> dict[str, str]:
-    """Ceux que `lent` remplace encore, ou dont Windows ne dit rien.
-
-    Un micro choisi à la main pendant l'appel n'y est plus : c'est ce choix qui compte.
-    """
-    from shared.voice.windows_sound import default_microphones
-
-    try:
-        now = default_microphones()
-    except OSError:
-        return kept
-    return {role: name for role, name in kept.items() if now.get(int(role), lent) == lent}
-
-
-def _id_of(device: QAudioDevice) -> str:
-    return bytes(device.id().data()).decode()
-
-
-def _find_cable() -> _Cable | None:
-    from PySide6.QtMultimedia import QMediaDevices
-
-    def end_named(name: str, devices: Iterable[QAudioDevice]) -> str:
-        found = (one for one in devices if one.description().startswith(name))
-        cable = next((one for one in found if _CABLE in one.description()), None)
-        return "" if cable is None else _id_of(cable)
-
-    entry = end_named(_CABLE_ENTRY, QMediaDevices.audioOutputs())
-    exit_ = end_named(_CABLE_EXIT, QMediaDevices.audioInputs())
-    return _Cable(entry, exit_) if entry and exit_ else None

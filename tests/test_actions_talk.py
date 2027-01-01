@@ -93,8 +93,8 @@ def test_every_failure_has_its_own_problem() -> None:
 def test_what_iris_needs_first(scene: Scene) -> None:
     actions = scene.actions
     assert actions.can_talk and actions.call_need(CALL) is None
-    scene.talker.need = TalkNeed.CABLE
-    assert actions.call_need(CALL) is TalkNeed.CABLE
+    scene.talker.need = TalkNeed.PHONE
+    assert actions.call_need(CALL) is TalkNeed.PHONE
     # Le reste ne passe pas par Iris.
     for other in (NORMAL, TABLE, replace(CALL, way=Way.WHATSAPP)):
         assert actions.call_need(other) is None

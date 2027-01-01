@@ -68,7 +68,7 @@ ACTIONS_AI_DESCRIPTION = (
     "pas encore terminées : noms, lieux, dates et messages. Jamais leurs numéros de téléphone ni "
     "leurs adresses e-mail, ni ta liste de contacts. Quand Iris téléphone à ta place, partent "
     "aussi ton nom, celui de la personne appelée, ce que dit « Quoi dire », même un numéro, et ce "
-    "qu'Iris entend sur ton PC pendant l'appel. Sans cet accord, tu remplis les fiches toi-même."
+    "que cette personne dit pendant l'appel. Sans cet accord, tu remplis les fiches toi-même."
 )
 # Sous le champ, quand personne n'a cliqué sur « Terminer et envoyer ».
 TO_READ_AGAIN = "Iris a arrêté d'écouter. Relis ta demande, puis envoie-la."

@@ -1,12 +1,12 @@
-"""Le son de Windows (WASAPI) : écouter le PC, jouer dans une sortie, choisir le micro."""
+"""Le son de Windows (WASAPI) : écouter le PC ou une entrée, jouer ailleurs, couper un micro."""
 
 from __future__ import annotations
 
 import ctypes
-from collections.abc import Callable, Iterable
-from contextlib import suppress
+from collections.abc import Callable, Generator, Iterable
+from contextlib import closing, suppress
 from ctypes import POINTER, byref, c_int64, c_uint32, c_uint64, c_void_p, c_wchar_p
-from ctypes.wintypes import DWORD, WORD
+from ctypes.wintypes import BOOL, DWORD, WORD
 from functools import partial
 from threading import Event
 from typing import Any, TypeVar
@@ -20,11 +20,10 @@ from shared.voice.ear import SAMPLE_BYTES, SAMPLE_RATE
 _T = TypeVar("_T")
 
 _CLSID_DEVICES = GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
-_CLSID_POLICY = GUID("{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}")
 _PLAYBACK, _RECORDING = 0, 1
 # Windows retient un appareil par usage : courant, musique et films, appels.
-_USUAL, _CALLS = 0, 2
-ROLES = (0, 1, 2)
+_USUAL = 0
+_ROLES = (0, 1, 2)
 _SHARED = 0
 # Écoute de la sortie (LOOPBACK), convertie par Windows au format de l'oreille (AUTOCONVERTPCM,
 # avec SRC_DEFAULT_QUALITY).
@@ -163,20 +162,17 @@ class _Devices(IUnknown):  # type: ignore[misc]
     )
 
 
-class _Policy(IUnknown):  # type: ignore[misc]
-    """Ce dont se sert le panneau « Son » de Windows. Pas documenté, inchangé depuis Windows 7."""
-
-    _iid_ = GUID("{F8679F50-850A-41CF-9C72-430F290290C8}")
+class _Volume(IUnknown):  # type: ignore[misc]
+    _iid_ = GUID("{5CDF2C82-841E-4546-9722-0CF74078229A}")
     _methods_ = (
-        # Dix méthodes qui ne servent pas ici. Jamais appelées : leur forme n'est pas la vraie.
-        *(COMMETHOD([], HRESULT, f"Unused{number}") for number in range(10)),
-        COMMETHOD([], HRESULT, "SetDefaultEndpoint", (["in"], c_wchar_p), (["in"], DWORD)),
+        # Onze méthodes qui ne servent pas ici. Jamais appelées : leur forme n'est pas la vraie.
+        *(COMMETHOD([], HRESULT, f"Unused{number}") for number in range(11)),
+        COMMETHOD([], HRESULT, "SetMute", (["in"], BOOL), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetMute", (["out"], POINTER(BOOL))),
     )
 
 
-def listen(
-    on_sound: Callable[[bytes], None], stopped: Event, *, is_for_calls: bool = False
-) -> None:
+def listen(on_sound: Callable[[bytes], None], stopped: Event) -> None:
     """Transmet ce que joue l'ordinateur, jusqu'à ce que `stopped` soit levé. Bloquant.
 
     Suit la sortie choisie dans Windows si elle change. Rien n'arrive tant que rien ne joue.
@@ -184,13 +180,25 @@ def listen(
     Args:
         on_sound: Reçoit la suite, au format de l'oreille.
         stopped: Levé pour arrêter.
-        is_for_calls: Écoute la sortie des appels, que Windows peut séparer de l'autre.
 
     Raises:
         OSError: Aucune sortie utilisable.
     """
-    role = _CALLS if is_for_calls else _USUAL
-    _with_devices(partial(_listen, role=role, on_sound=on_sound, stopped=stopped))
+    _with_devices(partial(_listen, on_sound=on_sound, stopped=stopped))
+
+
+def listen_to(device: str, on_sound: Callable[[bytes], None], stopped: Event) -> None:
+    """Transmet ce qu'entend une entrée, jusqu'à ce que `stopped` soit levé. Bloquant.
+
+    Args:
+        device: Identifiant de l'entrée, celui de Windows.
+        on_sound: Reçoit la suite, au format de l'oreille.
+        stopped: Levé pour arrêter.
+
+    Raises:
+        OSError: L'entrée n'existe plus, ou refuse d'être écoutée.
+    """
+    _with_devices(partial(_listen_to, name=device, on_sound=on_sound, stopped=stopped))
 
 
 def play(sound: Iterable[bytes], device: str, stopped: Event) -> None:
@@ -207,8 +215,8 @@ def play(sound: Iterable[bytes], device: str, stopped: Event) -> None:
     _with_devices(partial(_play, sound=sound, name=device, stopped=stopped))
 
 
-def default_microphones() -> dict[int, str]:
-    """Le micro choisi dans Windows pour chaque usage (`ROLES`), s'il y en a un.
+def default_microphones() -> set[str]:
+    """Les micros choisis dans Windows, par leur identifiant : souvent un seul pour tout.
 
     Raises:
         OSError: Windows ne répond pas.
@@ -216,13 +224,22 @@ def default_microphones() -> dict[int, str]:
     return _with_devices(_microphones)
 
 
-def set_default_microphone(role: int, device: str) -> None:
-    """Choisit le micro d'un usage, comme dans le panneau « Son » de Windows.
+def is_muted(microphone: str) -> bool:
+    """Ce micro est coupé, pour toutes les applis.
+
+    Raises:
+        OSError: Ce micro n'existe plus.
+    """
+    return _with_devices(lambda devices: bool(_volume(devices, microphone).GetMute()))
+
+
+def set_muted(microphone: str, is_off: bool) -> None:
+    """Coupe ou rétablit un micro, comme dans le panneau « Son » de Windows.
 
     Raises:
         OSError: Windows refuse, ou ce micro n'existe plus.
     """
-    _with_devices(partial(_choose, role=role, name=device))
+    _with_devices(lambda devices: _volume(devices, microphone).SetMute(is_off, None))
 
 
 def _with_devices(work: Callable[[Any], _T]) -> _T:
@@ -233,65 +250,66 @@ def _with_devices(work: Callable[[Any], _T]) -> _T:
     comtypes.CoInitialize()
     try:
         return work(comtypes.CoCreateInstance(_CLSID_DEVICES, _Devices, CLSCTX_ALL))
+    except comtypes.COMError as error:
+        raise OSError(f"son perdu ({error.hresult & 0xFFFFFFFF:#x})") from None
     finally:
         comtypes.CoUninitialize()
 
 
-def _listen(devices: Any, role: int, on_sound: Callable[[bytes], None], stopped: Event) -> None:
+def _listen(devices: Any, on_sound: Callable[[bytes], None], stopped: Event) -> None:
     losses = 0
     while not stopped.is_set():
         try:
-            if _follow(devices, role, on_sound, stopped):
+            if _follow(devices, on_sound, stopped):
                 losses = 0
-        except comtypes.COMError as error:
+        except comtypes.COMError:
             losses += 1
             if losses > _MAX_LOSSES:
-                raise _lost(error) from None
+                raise
             stopped.wait(_LOSS_PAUSE_S)
 
 
+def _listen_to(devices: Any, name: str, on_sound: Callable[[bytes], None], stopped: Event) -> None:
+    with closing(_captured(devices.GetDevice(name), _CONVERTED, stopped)) as sounds:
+        for sound in sounds:
+            if sound:
+                on_sound(sound)
+
+
 def _play(devices: Any, sound: Iterable[bytes], name: str, stopped: Event) -> None:
+    client = _client_of(devices.GetDevice(name))
+    wanted = _format(_INTEGER_FORMAT, voice.SAMPLE_RATE, voice.SAMPLE_BYTES)
+    client.Initialize(_SHARED, _CONVERTED, _PLAY_BUFFER, 0, byref(wanted), None)
+    render = ctypes.cast(client.GetService(byref(_RenderClient._iid_)), POINTER(_RenderClient))
+    client.Start()
     try:
-        client = _client_of(devices.GetDevice(name))
-        wanted = _format(_INTEGER_FORMAT, voice.SAMPLE_RATE, voice.SAMPLE_BYTES)
-        client.Initialize(_SHARED, _CONVERTED, _PLAY_BUFFER, 0, byref(wanted), None)
-        render = ctypes.cast(client.GetService(byref(_RenderClient._iid_)), POINTER(_RenderClient))
-        client.Start()
-        try:
-            for piece in sound:
-                _pour(client, render, piece, stopped)
-            while client.GetCurrentPadding() and not stopped.wait(_PLAY_EVERY_S):
-                pass
-        finally:
-            client.Stop()
-    except comtypes.COMError as error:
-        raise _lost(error) from None
+        for piece in sound:
+            _pour(client, render, piece, stopped)
+        while client.GetCurrentPadding() and not stopped.wait(_PLAY_EVERY_S):
+            pass
+    finally:
+        client.Stop()
 
 
-def _microphones(devices: Any) -> dict[int, str]:
-    found = {}
-    for role in ROLES:
+def _microphones(devices: Any) -> set[str]:
+    found = set()
+    for role in _ROLES:
+        # Sans micro, Windows répond par une erreur.
         with suppress(comtypes.COMError):
-            found[role] = str(devices.GetDefaultAudioEndpoint(_RECORDING, role).GetId())
+            found.add(str(devices.GetDefaultAudioEndpoint(_RECORDING, role).GetId()))
     return found
 
 
-def _choose(_devices: Any, role: int, name: str) -> None:
-    try:
-        policy = comtypes.CoCreateInstance(_CLSID_POLICY, _Policy, CLSCTX_ALL)
-        policy.SetDefaultEndpoint(name, role)
-    except comtypes.COMError as error:
-        raise _lost(error) from None
-
-
-def _lost(error: comtypes.COMError) -> OSError:
-    return OSError(f"son perdu ({error.hresult & 0xFFFFFFFF:#x})")
+def _volume(devices: Any, name: str) -> Any:
+    return _opened(devices.GetDevice(name), _Volume)
 
 
 def _client_of(device: Any) -> Any:
-    return ctypes.cast(
-        device.Activate(byref(_AudioClient._iid_), CLSCTX_ALL, None), POINTER(_AudioClient)
-    )
+    return _opened(device, _AudioClient)
+
+
+def _opened(device: Any, kind: Any) -> Any:
+    return ctypes.cast(device.Activate(byref(kind._iid_), CLSCTX_ALL, None), POINTER(kind))
 
 
 def _format(tag: int, rate: int, sample_bytes: int) -> _WaveFormat:
@@ -313,29 +331,34 @@ def _pour(client: Any, render: Any, sound: bytes, stopped: Event) -> None:
         rest = rest[size:]
 
 
-def _follow(devices: Any, role: int, on_sound: Callable[[bytes], None], stopped: Event) -> bool:
+def _follow(devices: Any, on_sound: Callable[[bytes], None], stopped: Event) -> bool:
     """Écoute la sortie du moment. Vrai quand une autre a pris sa place."""
-    device = devices.GetDefaultAudioEndpoint(_PLAYBACK, role)
+    device = devices.GetDefaultAudioEndpoint(_PLAYBACK, _USUAL)
     name = device.GetId()
-    client = _client_of(device)
-    wanted = _format(_FLOAT_FORMAT, SAMPLE_RATE, SAMPLE_BYTES)
-    client.Initialize(_SHARED, _STREAM_FLAGS, _BUFFER, 0, byref(wanted), None)
-    capture = ctypes.cast(client.GetService(byref(_CaptureClient._iid_)), POINTER(_CaptureClient))
-    client.Start()
-    rounds = 0
-    try:
-        while not stopped.wait(_READ_EVERY_S):
-            if sound := _waiting_sound(capture):
+    with closing(_captured(device, _STREAM_FLAGS, stopped)) as sounds:
+        for rounds, sound in enumerate(sounds, start=1):
+            if sound:
                 on_sound(sound)
-            rounds += 1
             if rounds % _CHECK_EVERY == 0:
-                current = devices.GetDefaultAudioEndpoint(_PLAYBACK, role)
+                current = devices.GetDefaultAudioEndpoint(_PLAYBACK, _USUAL)
                 if current.GetId() != name:
                     return True
-        on_sound(_waiting_sound(capture))
+    return False
+
+
+def _captured(device: Any, flags: int, stopped: Event) -> Generator[bytes, None, None]:
+    """Ce qui arrive, au format de l'oreille, jusqu'à `stopped`. Souvent vide, à fermer à la fin."""
+    client = _client_of(device)
+    wanted = _format(_FLOAT_FORMAT, SAMPLE_RATE, SAMPLE_BYTES)
+    client.Initialize(_SHARED, flags, _BUFFER, 0, byref(wanted), None)
+    capture = ctypes.cast(client.GetService(byref(_CaptureClient._iid_)), POINTER(_CaptureClient))
+    client.Start()
+    try:
+        while not stopped.wait(_READ_EVERY_S):
+            yield _waiting_sound(capture)
+        yield _waiting_sound(capture)
     finally:
         client.Stop()
-    return False
 
 
 def _waiting_sound(capture: Any) -> bytes:

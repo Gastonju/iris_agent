@@ -57,8 +57,7 @@ _CLOSE, _CANCEL = "Fermer", "Annuler"
 _TAKE_OVER, _HANG_UP = "Reprendre la main", "Raccrocher"
 PREPARING = (
     "Iris se prépare à appeler {topic}",
-    "Encore quelques secondes. Pendant l'appel, ton micro est coupé : c'est Iris qu'on entend. "
-    "Coupe les autres sons de ton PC : elle les prendrait pour l'appel.",
+    "Encore quelques secondes. Pendant l'appel, ton micro est coupé : c'est Iris qu'on entend.",
 )
 RINGING = (
     "Iris appelle {topic}",
@@ -81,7 +80,7 @@ STILL_ON = (
 MICROPHONE_LEFT = (
     "Vérifie ton micro",
     "Iris n'a pas pu remettre ton micro après un appel : on ne t'entend peut-être plus. Rebranche-"
-    "le, ou choisis-le dans Windows : Paramètres, Système, Son, Entrée.",
+    "le, ou réactive-le dans Windows : Paramètres, Système, Son, Entrée.",
 )
 SOMEONE = "cette personne"
 # Devant ce que dit l'autre, quand la fiche n'a pas de nom.
@@ -113,12 +112,12 @@ class CallDevices(Protocol):
         """Ce qui empêche Iris de se faire entendre dans un appel. Sur le fil Qt."""
         ...
 
-    def lend_microphone(self) -> None:
-        """Remplace le micro de la personne par la voix d'Iris."""
+    def mute_microphone(self) -> None:
+        """Coupe le micro de la personne : seule Iris parle dans l'appel."""
         ...
 
     def give_microphone_back(self) -> bool:
-        """Remet le micro de la personne. Sans effet s'il n'a pas été prêté. Ne lève rien.
+        """Remet le micro de la personne. Sans effet s'il n'a pas été coupé. Ne lève rien.
 
         Returns:
             Faux s'il faut réessayer plus tard.
@@ -130,7 +129,7 @@ class CallDevices(Protocol):
         ...
 
     def open_line(self, stopped: Event) -> OpenLine:
-        """Écoute ce que joue ce PC.
+        """Ouvre le son du téléphone : y parler, et entendre l'autre.
 
         Args:
             stopped: Levé pour qu'Iris se taise.
@@ -394,9 +393,9 @@ class AiCall(QObject):
             return
         self._until_given_back.stop()
         try:
-            self._devices.lend_microphone()
+            self._devices.mute_microphone()
         except OSError as error:
-            logger.error("Micro non prêté : %s.", type(error).__name__)
+            logger.error("Micro non coupé : %s.", type(error).__name__)
             call.answered.set()
             return
         # Avant : ouvrir l'appli peut laisser passer un clic sur « Annuler ».

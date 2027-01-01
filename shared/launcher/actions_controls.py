@@ -50,10 +50,9 @@ class TalkNeed(StrEnum):
     # Iris doit dire pour qui elle appelle, et faire passer ce qui se dit par l'IA.
     NAME = "name"
     CONSENT = "consent"
-    # Le câble sert de haut-parleur ou de micro à tout le PC.
-    SOUND = "sound"
-    # Un câble audio virtuel, l'oreille, ou la voix dans cette langue : pas installés.
-    CABLE = "cable"
+    # Aucun téléphone n'a été relié à ce PC.
+    PHONE = "phone"
+    # L'oreille, ou la voix dans cette langue : pas installée.
     EAR = "ear"
     VOICE = "voice"
 

@@ -53,7 +53,6 @@ from shared.launcher.widgets import (
     make_icon_badge,
     make_label,
     make_paragraph,
-    make_rich_text,
     style_frame,
     swap_widget,
 )
@@ -181,13 +180,9 @@ NEED_TEXTS = {
         "Pour parler à ta place, Iris a besoin de ton accord pour l'IA : clique sur « Accepter », "
         "en haut de cette page."
     ),
-    TalkNeed.CABLE: (
-        "Pour parler dans un appel, Iris a besoin de VB-CABLE, un programme gratuit. Installe-le, "
-        "redémarre ton PC, puis refais cette fiche."
-    ),
-    TalkNeed.SOUND: (
-        "Ton PC se sert de VB-CABLE comme haut-parleur ou comme micro. Choisis les tiens dans "
-        "Windows : Paramètres, Système, Son."
+    TalkNeed.PHONE: (
+        "Pour appeler à ta place, Iris se sert de ton téléphone : relie-le à « Mobile connecté », "
+        "sur ce PC, Bluetooth allumé, puis refais cette fiche."
     ),
     TalkNeed.EAR: (
         "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
@@ -197,7 +192,6 @@ NEED_TEXTS = {
         "La voix d'Iris manque dans cette langue. Change la langue d'Iris, ou réinstalle Iris."
     ),
 }
-_CABLE_LINK = '<a href="https://www.vb-cable.com" style="color: {color}">www.vb-cable.com</a>'
 _OR_SPEAK = "Pour parler toi-même, efface « Quoi dire »."
 CARD_TEXTS = (
     *(_CONFIRM, _BOOKING_EMAIL_OPENED, _TEXT_TO_COPY, _TEXT_COPIED, _THEN_BOOKED, _THEN_SENT),
@@ -392,8 +386,7 @@ class StepCard(QWidget):
         self._question = make_paragraph("", theme.amber_dark, bold=True)
         self._trouble = make_paragraph("", theme.red)
         self._outcome = make_paragraph("", theme.slate_600)
-        self._cable_link = make_rich_text(_CABLE_LINK.format(color=theme.teal), theme.slate_600)
-        for label in (self._question, self._cable_link, self._trouble, self._outcome):
+        for label in (self._question, self._trouble, self._outcome):
             label.hide()
             column.addWidget(label)
         self._confirm_button = self._button("", self._confirm, is_main=True)
@@ -429,7 +422,6 @@ class StepCard(QWidget):
             if is_led_by_iris(action) and self._need is not TalkNeed.BUSY:
                 questions.append(tr(_OR_SPEAK))
             outcome = ""
-        self._cable_link.setVisible(self._need is TalkNeed.CABLE)
         # S'il manque quelque chose, le dire suffit.
         trouble = _REFUSED if self._is_refused and not missing else _trouble_of(self._step)
         for label, text in (

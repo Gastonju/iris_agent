@@ -785,11 +785,12 @@ def test_without_the_ai_the_cards_still_work(show: Show) -> None:
 def test_what_leaves_for_the_ai_is_said_exactly() -> None:
     """Le nom écrit dans une fiche part, une réservation ouverte aussi : seule la liste reste."""
     (sends,) = (use.sends for use in AI_USES if use.feature is ConsentFeature.CLOUD_ACTIONS)
-    for told in (sends, ACTIONS_AI_DESCRIPTION):
+    said = "ce que cette personne dit pendant l'appel"
+    for told, heard in ((sends, "ce qu'elle entend"), (ACTIONS_AI_DESCRIPTION, said)):
         assert "ni ta liste de contacts" in told and "ni tes contacts" not in told
         assert "les fiches pas encore terminées" in told and told in _EN_TRANSLATIONS
         # Un appel mené par Iris : ce que la personne y a écrit part aussi, et ce qui s'entend.
-        assert "Quand Iris téléphone" in told and "« Quoi dire »" in told and "entend" in told
+        assert "Quand Iris téléphone" in told and "« Quoi dire »" in told and heard in told
 
 
 def test_a_paused_module_offers_to_start_again(show: Show) -> None:
@@ -1189,23 +1190,12 @@ def test_the_card_says_what_iris_needs_to_talk(show: Show, need: TalkNeed) -> No
 
 def test_a_normal_call_only_waits_for_the_line(show: Show) -> None:
     actions = FakeActions(_TO_CALL)
-    actions.need = TalkNeed.CABLE
+    actions.need = TalkNeed.PHONE
     screen = show(actions)
     assert shown_button(screen, "Confirmer et appeler").isEnabled()
     actions.need = TalkNeed.BUSY
     actions.changed.emit()
     assert not shown_button(screen, "Confirmer et appeler").isEnabled()
-
-
-def test_the_cable_can_be_reached_in_one_click(show: Show) -> None:
-    actions = FakeActions(_IRIS_TALKS)
-    actions.need = TalkNeed.CABLE
-    screen = show(actions)
-    links = [one for one in screen.findChildren(QLabel) if "https://www.vb-cable.com" in one.text()]
-    assert len(links) == 1 and links[0].isVisible() and links[0].openExternalLinks()
-    actions.need = TalkNeed.EAR
-    actions.changed.emit()
-    assert not links[0].isVisible()
 
 
 @pytest.mark.parametrize("action", [_TO_CALL, _CALL], ids=["appel", "réservation"])
