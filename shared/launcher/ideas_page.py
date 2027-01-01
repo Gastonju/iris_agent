@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import long_date, tr, translator
-from shared.launcher.charts import Donut, Part
+from shared.launcher.charts import Bar
 from shared.launcher.country_names import country_name
 from shared.launcher.dashboard import (
     RankedBar,
@@ -76,6 +76,7 @@ _BILLION, _MILLION = 1e9, 1e6
 # Paris vraiment différents : sous le premier nombre l'orange commence, sous le second le rouge.
 BETS = (3.0, 2.0)
 _PLURAL_FROM = 2
+_PAST_PX = 30
 
 # Textes sources en français, à traduire avec `tr()`.
 DISCLAIMER = (
@@ -85,20 +86,28 @@ DISCLAIMER = (
 # Résultat de `python -m scripts.check_ideas`, le 31 décembre 2026. À refaire si le tri change.
 PAST_WARNING = (
     "À savoir avant de lire : Iris a refait ce tri sur le passé, mois par mois, de 2012 à 2025. "
-    "Sur les 104 sociétés américaines trouvées, 35 seulement ont fait mieux, un an après, qu'un "
-    "fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 16 points de moins (marge "
-    "d'erreur : de 5 à 26), et une sur cinq a perdu la moitié de sa valeur. Avec les dividendes, "
-    "l'écart serait un peu plus grand. Ce sont des sociétés à étudier, pas de bonnes affaires."
+    "Sur les 104 sociétés américaines trouvées, 48 ont gagné de l'argent en un an, soit 46 %. En "
+    "prenant des sociétés au hasard, c'était 55 %. Sur les 104, 35 seulement ont fait mieux qu'un "
+    "fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 16 points de moins que lui "
+    "(marge d'erreur : de 5 à 26), et une sur cinq a perdu la moitié de sa valeur. Un demi-point "
+    "de frais est retiré à chaque achat. Avec les dividendes, l'écart avec le fonds serait un peu "
+    "plus grand. Ce sont des sociétés à étudier, pas de bonnes affaires."
 )
-# Les mêmes chiffres, en grand : `test_ideas_page` vérifie qu'ils ne se contredisent pas.
-_PAST_AHEAD, _PAST_FOUND = 35, 104
+# Les mêmes chiffres, en grand : `test_ideas_page` vérifie qu'ils ne se contredisent pas. Les deux
+# parts gagnantes viennent de `docs/ideas-replay.md`, partie 2.
+_PAST_WON, _PAST_AHEAD, _PAST_FOUND = 48, 35, 104
+_PAST_WON_AT_RANDOM = 0.55
 PAST_FIGURES = (
-    ("−16 points", "en moyenne, un an après, face à ce fonds (marge d'erreur : de 5 à 26)"),
+    ("−16 points", "en moyenne face à ce fonds (marge d'erreur : de 5 à 26)"),
     ("1 sur 5", "a perdu la moitié de sa valeur"),
 )
 SHORT_PAST_WARNING = (
     "Refait sur le passé, ce tri a donné en moyenne de moins bons résultats qu'un fonds large. Ce "
     "sont des sociétés à étudier, pas de bonnes affaires."
+)
+LIST_TEXT = (
+    "Leurs ventes montent fort, leur action a beaucoup baissé, et Iris n'a pas trouvé pourquoi. "
+    "Dix au plus, par ordre alphabétique : ce n'est pas un classement."
 )
 _PAST_LIMITS = (
     "Le tri refait sur le passé n'avait ni les annonces de résultats, ni les autres déclarations "
@@ -657,7 +666,7 @@ class IdeasPage(QWidget):
         """
         super().__init__()
         self._theme, self._ideas, self._on_company = theme, ideas, on_company
-        self._shows_all_tracked = self._shows_choices = False
+        self._shows_list = self._shows_all_tracked = self._shows_choices = False
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._body = QWidget()
@@ -691,31 +700,48 @@ class IdeasPage(QWidget):
     def _received(self, book: BookItem) -> list[QWidget]:
         record, theme = self._ideas.record, self._theme
         why = why_no_idea(self._ideas)
-        shown = (
-            [build_message_card(theme, *why)]
-            if why
-            else [self._idea_card(idea) for idea in self._ideas.ideas]
-        )
         self._ideas.mark_seen()
-        if self._ideas.stopped_on is not None:
-            return [*shown, self._record(book, record), self._notices()]
-        top = [self._filter_row()]
-        if self._shows_choices:
-            top.append(self._choices())
+        if why and self._ideas.stopped_on is not None:
+            return [build_message_card(theme, *why), self._record(book, record), self._notices()]
+        shown = [self._past()]
         if self._ideas.currency != self._ideas.chosen_currency:
             missing = tr("Iris cherche en euros et en dollars. Voici la liste en euros.")
-            top.append(make_paragraph(missing, theme.amber_dark, bold=True))
-        if why is None:
-            top.append(self._whole_list())
+            shown.append(make_paragraph(missing, theme.amber_dark, bold=True))
+        if why is None and not self._shows_list:
+            shown.append(self._closed_list())
+        else:
+            shown += self._open_list(why)
         return [
-            *top,
-            self._past(),
             *shown,
             make_section(theme, "grid", tr("Comment Iris a cherché")),
             *self._search(book),
             self._record(book, record),
             self._notices(),
         ]
+
+    def _closed_list(self) -> QWidget:
+        """Combien de sociétés il y a, sans les montrer : le passé du tri se lit d'abord."""
+        theme, count = self._theme, len(self._ideas.ideas)
+        button = make_button(tr("Voir la liste"), bg=theme.teal, fg=theme.white)
+        button.clicked.connect(self._show_list)
+        what = tr("sociétés à étudier") if count >= _PLURAL_FROM else tr("société à étudier")
+        title = f"{number(count, 0)} {what}"
+        card, layout = make_chart_card(theme, title, action=button)
+        layout.addWidget(make_paragraph(tr(LIST_TEXT), theme.slate_500))
+        return card
+
+    def _show_list(self) -> None:
+        self._shows_list = True
+        self._show()
+
+    def _open_list(self, why: tuple[str, str] | None) -> list[QWidget]:
+        """Les choix, puis les sociétés, ou pourquoi il n'y en a aucune."""
+        widgets = [self._filter_row()]
+        if self._shows_choices:
+            widgets.append(self._choices())
+        if why is not None:
+            return [*widgets, build_message_card(self._theme, *why)]
+        return [*widgets, self._whole_list(), *map(self._idea_card, self._ideas.ideas)]
 
     def _whole_list(self) -> QWidget:
         """Ce qui est vrai de toutes ces sociétés, et si elles font vraiment plusieurs paris."""
@@ -745,34 +771,44 @@ class IdeasPage(QWidget):
         return block
 
     def _past(self) -> QWidget:
-        """Ce que ce tri a donné sur le passé : à lire avant la première société."""
+        """Ce que ce tri a donné sur le passé : la première chose à lire."""
         theme = self._theme
         title = tr("À savoir avant de lire : ce même tri, refait de 2012 à 2025")
         card, layout = make_chart_card(theme, title, info=tr(PAST_WARNING))
-        ahead = _past_part(tr("Mieux que le fonds"), _PAST_AHEAD, theme.chart[0])
-        behind = _past_part(tr("Moins bien"), _PAST_FOUND - _PAST_AHEAD, theme.chart[3])
-        row = QHBoxLayout()
-        row.setSpacing(18)
-        middle = Qt.AlignmentFlag.AlignVCenter
-        ring = Donut(theme, (ahead, behind), percent(ahead.share), size=104)
-        row.addWidget(ring, 0, middle)
-        text = tr(
-            "sociétés ont fait mieux, un an après, qu'un fonds qui suit les 500 plus grandes "
-            "sociétés américaines"
+        won = tr("des sociétés trouvées par ce tri ont gagné de l'argent en un an")
+        at_random = tr("des sociétés prises au hasard en ont gagné")
+        compared = QHBoxLayout()
+        compared.setSpacing(24)
+        for share, note, ink, color in (
+            (_PAST_WON / _PAST_FOUND, won, theme.amber_dark, theme.chart[3]),
+            (_PAST_WON_AT_RANDOM, at_random, theme.slate_900, theme.chart[0]),
+        ):
+            block = self._past_block(percent(share), note, ink, size=_PAST_PX)
+            block.insertWidget(1, Bar(theme, share, 1.0, color))
+            compared.addLayout(block, 1)
+        layout.addLayout(compared)
+        doubt = tr(
+            "Sur si peu de sociétés, la chance peut expliquer cet écart. Elle explique mal leur "
+            "retard sur un fonds qui suit les 500 plus grandes sociétés américaines :"
         )
-        first = f"{_PAST_AHEAD} / {_PAST_FOUND}"
-        for figure, note in ((first, text), *((tr(a), tr(b)) for a, b in PAST_FIGURES)):
-            block = QVBoxLayout()
-            block.setSpacing(2)
-            block.addStretch(1)
-            block.addWidget(make_label(figure, color=theme.amber_dark, size=20, bold=True))
-            block.addWidget(make_paragraph(note, theme.slate_700, size=12))
-            block.addStretch(1)
-            row.addLayout(block, 1)
-        layout.addLayout(row)
+        layout.addWidget(make_paragraph(doubt, theme.slate_700, size=12))
+        ahead = (f"{_PAST_AHEAD} / {_PAST_FOUND}", tr("ont fait mieux que ce fonds en un an"))
+        against_fund = QHBoxLayout()
+        against_fund.setSpacing(18)
+        for figure, note in (ahead, *((tr(a), tr(b)) for a, b in PAST_FIGURES)):
+            against_fund.addLayout(self._past_block(figure, note, theme.slate_900, size=18), 1)
+        layout.addLayout(against_fund)
         end = tr("Ce sont des sociétés à étudier, pas de bonnes affaires.")
         layout.addWidget(make_paragraph(end, theme.amber_dark, bold=True))
         return card
+
+    def _past_block(self, figure: str, note: str, color: str, *, size: int) -> QVBoxLayout:
+        block = QVBoxLayout()
+        block.setSpacing(4)
+        block.addWidget(make_label(figure, color=color, size=size, bold=True))
+        block.addWidget(make_paragraph(note, self._theme.slate_700, size=12))
+        block.addStretch(1)
+        return block
 
     # ─── Une société ──────────────────────────────────────────────────────────
 
@@ -1077,11 +1113,7 @@ class IdeasPage(QWidget):
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
-        text = tr(
-            "Leurs ventes montent fort, leur action a beaucoup baissé, et Iris n'a pas trouvé "
-            "pourquoi. Dix au plus, par ordre alphabétique : ce n'est pas un classement."
-        )
-        layout.addWidget(make_paragraph(text, self._theme.slate_500), 1)
+        layout.addWidget(make_paragraph(tr(LIST_TEXT), self._theme.slate_500), 1)
         count = len(self._ideas.chosen_regions) + len(self._ideas.chosen_themes)
         label = f"{tr('Filtrer')} ({count})" if count else tr("Filtrer")
         button = make_chip(self._theme, label, self._shows_choices)
@@ -1091,6 +1123,8 @@ class IdeasPage(QWidget):
 
     def _toggle_choices(self) -> None:
         self._shows_choices = not self._shows_choices
+        # Changer un choix qui ne laissait rien ne doit pas refermer la liste qu'il remplit.
+        self._shows_list = True
         self._show()
 
     def _choices(self) -> QWidget:
@@ -1369,11 +1403,6 @@ def _cash_text(idea: IdeaItem) -> str:
     if day := _older_year(idea):
         return tr("Argent libre : {amount} par an, au {day}").format(amount=amount, day=day)
     return tr("Argent libre : {amount} par an").format(amount=amount)
-
-
-def _past_part(name: str, count: int, color: str) -> Part:
-    share = count / _PAST_FOUND
-    return Part(name, share, percent(share), color)
 
 
 def gain_text(idea: TrackedItem) -> str:
