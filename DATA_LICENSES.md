@@ -190,7 +190,11 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Preuve** : [conditions générales de Sparcero](https://sparcero.com/terms-and-conditions/). Voir aussi la
   [documentation des comptes](https://sparcero.com/documentation/company-fundamentals/).
 - **Données** : comptes semestriels des sociétés cotées hors des États-Unis, relevés par Sparcero dans leurs
-  rapports, pour 300 sociétés par nuit au plus : celles dont l'action a beaucoup baissé.
+  rapports, pour 300 sociétés par nuit au plus : celles dont l'action a beaucoup baissé. La liste des
+  sociétés donne aussi l'ISIN de celles qui sont cotées à New York mais enregistrées ailleurs, comme
+  Linde ou Accenture, que les fichiers de la SEC ne donnent pas. Il sert à demander leurs cours, la
+  nuit même. Cette liste n'est écrite dans aucun fichier publié : seul le code d'une société qui sort
+  du tri l'est, avec son idée, comme pour les autres pays.
 - **Adresses** : `https://fundamentals.sparcero.com/api/1.0/files/company-list.json.gz` et
   `https://fundamentals.sparcero.com/api/1.0/cgi/…`
 - **Afficher** : permis dans un petit projet. « *Personal plans (Free, Starter and Growth) allow you to
@@ -204,7 +208,8 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Limite commerciale** : une société, ou 500 dollars de ventes par mois, et il faut leur offre
   Business. À revoir **avant** la première offre payante ou la création d'une société.
 - **Nombre de demandes** : cinq par jour dans l'offre gratuite, présentée comme un essai. Iris en
-  fait quatre. Une panne ou un quota épuisé n'arrête que la recherche hors des États-Unis.
+  fait quatre. Une panne ou un quota épuisé n'arrête que la recherche hors des États-Unis et, si la
+  liste des sociétés manque aussi, celle des sociétés cotées à New York mais enregistrées ailleurs.
 - **Clé** : la même que pour les cours, réservée elle aussi à la tâche de nuit. Ce service ne
   l'accepte que dans l'adresse : elle y est ajoutée au dernier moment, et n'est jamais écrite dans
   un journal ni dans une erreur.

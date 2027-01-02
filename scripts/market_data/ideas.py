@@ -82,6 +82,7 @@ def prepare_ideas(
     abroad: Sequence[Candidate] = (),
     rates: Mapping[date, Mapping[str, float]] | None = None,
     read_events: _ReadEvents = lambda _: {},
+    new_york: Mapping[str, Listing] | None = None,
 ) -> None:
     """Trie les sociétés, met à jour le bilan, et écrit le fichier d'idées.
 
@@ -95,6 +96,8 @@ def prepare_ideas(
             dollars de la veille restent en place.
         read_events: Lit les déclarations à la SEC des sociétés dont elle reçoit le numéro. Une
             société absente de sa réponse est montrée comme non lue.
+        new_york: Titre des sociétés américaines enregistrées dans un autre pays, par numéro de la
+            SEC, avec des cours qui ne sont dans aucun fichier.
 
     Raises:
         ValueError: Un fichier manque ou ne se lit pas, ou le fonds Monde n'a plus de cours : les
@@ -108,7 +111,7 @@ def prepare_ideas(
             published = read_json(path)
             books, stopped_on = read_books(published, today), read_stop(published, today)
         known_quotes = _read_directory(directory, today)
-        candidates = [*_read_candidates(directory, today, known_quotes), *abroad]
+        candidates = [*_read_candidates(directory, today, known_quotes, new_york or {}), *abroad]
         fund = _read_prices(directory, EURONEXT_PRICES, {WORLD_FUND}).get(WORLD_FUND, {})
     except (
         UnreadableIdeas,
@@ -168,7 +171,10 @@ def _read_directory(directory: Path, today: date) -> CompanyDirectory | None:
 
 
 def _read_candidates(
-    directory: Path, today: date, known_quotes: CompanyDirectory | None
+    directory: Path,
+    today: date,
+    known_quotes: CompanyDirectory | None,
+    new_york: Mapping[str, Listing],
 ) -> Iterator[Candidate]:
     quarters = read_json(directory / AMERICAN_QUARTERS.file_name())
     years = read_json(directory / AMERICAN_ACCOUNTS.file_name())
@@ -185,6 +191,8 @@ def _read_candidates(
         if isin in prices:
             listing = Listing(ticker, isin, prices[isin], jumps.get(ticker, ()))
             listings[row["company"]].append(listing)
+    for company, listing in new_york.items():
+        listings[company].append(replace(listing, jumps=jumps.get(listing.ticker, ())))
     announcements = _read_announcements(directory)
     for company in listings.keys() & quarters.keys():
         recent = read_company(company, quarters[company])

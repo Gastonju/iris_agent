@@ -38,7 +38,8 @@ _LATE_DAYS = 35
 _COLUMNS = 6
 _FIRST_HALF_DAYS = 15
 _MONDAY = 0
-# Les sociétés d'autres pays ont un code qui commence par une lettre : leur ISIN est ailleurs.
+# Les sociétés d'autres pays ont un code qui commence par une lettre : leur ISIN est ailleurs, dans
+# la liste que lit `world_companies`.
 _NATIONAL_CODE = re.compile(r"[0-9][0-9A-Z]{8}")
 _COUNTRIES = ("US", "CA")
 _OCTOBER, _NOVEMBER = 10, 11
@@ -65,11 +66,13 @@ class AmericanPrices:
         tickers: Code en bourse de chaque code ISIN possible. Le fichier ne dit pas si une
             société est américaine ou canadienne : les deux codes y sont, un seul existe.
         kinds: Ce qu'est chaque titre, par code en bourse, et le dernier jour où il a été vu.
+        without_isin: Codes en bourse des titres d'un autre pays : rien ici ne donne leur ISIN.
     """
 
     by_half: dict[str, list[ReferencePrice]]
     tickers: dict[str, str]
     kinds: dict[str, tuple[ShareKind, date]]
+    without_isin: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -178,7 +181,8 @@ def download_prices(
         ticker: (share_kind(row.national_code, row.description), row.day)
         for ticker, row in titles.items()
     }
-    return AmericanPrices(prices, isins, kinds)
+    abroad = frozenset(t for t, row in titles.items() if row.national_code[:1].isalpha())
+    return AmericanPrices(prices, isins, kinds, abroad)
 
 
 def latest_national_codes(contact: str, tickers: Collection[str]) -> dict[str, str]:

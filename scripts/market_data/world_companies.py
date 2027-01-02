@@ -7,17 +7,22 @@ Aucune source gratuite ne suffit seule. Trois sont réunies, chacune pour ce qu'
 - les comptes annuels officiels, déjà lus en France et à la SEC, contrôlent ces comptes ;
 - le site de l'État donne l'adresse des rapports et des annonces des sociétés françaises.
 
+La liste des sociétés de Sparcero sert aussi à celles qui sont cotées à New York mais enregistrées
+ailleurs, comme en Irlande : la SEC a leurs comptes, et ne donne pas l'ISIN qu'il faut pour demander
+leur cours. Elles sont jugées avec les sociétés américaines, pas ici.
+
 Rien de tout cela n'est publié tel quel : seules le sont les idées qui en sortent.
 """
 
 from __future__ import annotations
 
 import logging
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 from modules.portfolio.adapters.published_accounts import UnreadableAccounts, read_company
 from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
@@ -160,6 +165,8 @@ def read_candidates(
     today: date,
     report: SourceReport,
     dollars: Mapping[date, float],
+    without_isin: Collection[str],
+    new_york: dict[str, Listing],
 ) -> list[Candidate]:
     """Réunit les sociétés qui ont un cours, avec les comptes de celles qui ont chuté.
 
@@ -170,16 +177,24 @@ def read_candidates(
         report: Compte rendu à remplir.
         dollars: Dollars pour un euro, par jour ouvré. Les comptes des actions qui n'ont chuté que
             dans cette devise sont demandés aussi.
+        without_isin: Codes en bourse des titres de New York dont la SEC ne donne pas l'ISIN.
+        new_york: À remplir avec ces titres et leurs cours, par numéro de la SEC. C'est fait avant
+            de demander les comptes, dont ils n'ont pas besoin : un refus ne les fait pas perdre.
 
     Raises:
         DownloadError: Sparcero ne répond pas, ou les demandes du jour sont épuisées.
         ValueError: Une réponse ou un fichier ne se lit pas, ou il manque trop de cours.
     """
-    american = read_json(directory / AMERICAN_QUARTERS.file_name()).keys()
-    profiles = {p.isin: p for p in download_profiles(key) if _is_wanted(p, american)}
-    listings = _read_listings(key, profiles, today, report)
+    american = read_json(directory / AMERICAN_QUARTERS.file_name())
+    companies = download_profiles(key)
+    profiles = {p.isin: p for p in companies if _is_wanted(p, american)}
+    titles = _find_titles(companies, american, without_isin)
+    listings = _read_listings(key, profiles | titles, today, report)
+    found = {str(p.cik): listings.pop(isin) for isin, p in titles.items() if isin in listings}
     if len(listings) < _FEWEST_PRICED:
         raise ValueError(f"seulement {len(listings)} sociétés avec un cours")
+    new_york.update(found)
+    report.measure(new_york_asked=len(titles), new_york_priced=len(found))
     candidates = {
         isin: Candidate(
             isin,
@@ -225,6 +240,25 @@ def _is_wanted(profile: Profile, american: Collection[str]) -> bool:
         and profile.sector not in _WITHOUT_SALES
         and str(profile.cik) not in american
     )
+
+
+def _find_titles(
+    companies: Sequence[Profile], american: Mapping[str, Any], without_isin: Collection[str]
+) -> dict[str, Profile]:
+    """Titres de New York que cette liste est seule à nommer, par code ISIN.
+
+    La SEC et Sparcero doivent donner à la société le même numéro et le même code en bourse : un
+    ancien ISIN reste parfois dans la liste. Une société ou un titre qui y est deux fois est laissé.
+    """
+    numbers = Counter(p.cik for p in companies)
+    isins = Counter(p.isin for p in companies)
+    return {
+        p.isin: p
+        for p in companies
+        if p.ticker in without_isin
+        and p.ticker in american.get(str(p.cik), {}).get("tickers", ())
+        and numbers[p.cik] == isins[p.isin] == 1
+    }
 
 
 def _describe(profile: Profile) -> Abroad:
