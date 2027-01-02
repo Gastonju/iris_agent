@@ -39,6 +39,7 @@ from scripts.market_data.sec import (
     ARCHIVES,
     HOST,
     MAX_LIST_BYTES,
+    NEW_REGISTER_DAYS,
     Deposit,
     download_figures,
     read_register,
@@ -299,9 +300,10 @@ def _company_report(
 def _recent_deposits(contact: str, companies: Collection[int], today: date) -> list[Deposit]:
     """Rapports des sociétés cotées d'après le registre des dépôts, du plus ancien au dernier."""
     since, until = today - timedelta(_REGISTER_DAYS), today - timedelta(_USUAL_DELAY_DAYS)
+    newest = today - timedelta(NEW_REGISTER_DAYS)
     deposits: list[Deposit] = []
     year, quarter = since.year, (since.month + 2) // 3
-    while (year, quarter) <= (until.year, (until.month + 2) // 3):
+    while (year, quarter) <= (newest.year, (newest.month + 2) // 3):
         url = _REGISTER_URL.format(year=year, quarter=quarter)
         register = download(url, HOST, MAX_LIST_BYTES, contact)
         try:
