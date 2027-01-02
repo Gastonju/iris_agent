@@ -27,6 +27,7 @@ from scripts.market_data import (
     sparcero_etfs,
     sparcero_prices,
     state_rates,
+    taiwan_sales,
 )
 
 # Des conditions changent sans prévenir : au-delà, il faut les relire avant de publier du neuf.
@@ -365,6 +366,20 @@ EIA_OIL = Source(
     date(2026, 12, 28),
     oil_storage.NOTICE,
 )
+# Gardées sans être montrées : l'application n'en lit rien. La fiche de la seconde bourse, avec le
+# même droit, est la 56510. Question ouverte : les deux sites n'acceptent un programme que par une
+# « méthode acceptée », qu'ils ne nomment pas.
+TAIWAN_SALES = Source(
+    "taiwan_sales",
+    "Securities and Futures Bureau, Financial Supervisory Commission (Taiwan)",
+    "https://openapi.twse.com.tw/",
+    Licence.RESTRICTED,
+    "https://data.gov.tw/dataset/18420",
+    date(2027, 1, 2),
+    taiwan_sales.NOTICE,
+    caveat="Monthly sales are reported by the companies themselves, in thousands of New Taiwan"
+    " dollars, and can be corrected later.",
+)
 ECONOMY_INPUTS = (ECB_YIELDS, US_TREASURY, EUROSTAT, BLS, WORLD_BANK, CFTC, EIA, EIA_OIL)
 ECONOMY = Source(
     "economy",
@@ -530,6 +545,7 @@ SOURCES = (
     NEWS,
     *ECONOMY_INPUTS,
     ECONOMY,
+    TAIWAN_SALES,
     HISTORIES,
     SEC_FUNDS,
     COMPANY_DIRECTORY,

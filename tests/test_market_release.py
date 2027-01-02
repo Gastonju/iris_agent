@@ -69,6 +69,7 @@ from scripts.market_data import (
     sparcero_prices,
     state_rates,
     stock_debuts,
+    taiwan_sales,
     trends,
     web,
     world_companies,
@@ -94,6 +95,7 @@ from scripts.market_data.release import ReleaseError
 from scripts.market_data.run_report import SourceReport, Status, overall_status
 from scripts.market_data.sources import Licence
 from scripts.market_data.stock_debuts import Registers
+from scripts.market_data.taiwan_sales import MonthlySales
 from tests._economy import euro_rates
 from tests._economy import rates as dollar_rates
 from tests._ideas import book, first_version, tracked
@@ -787,6 +789,7 @@ class TestLicences:
             "eia",
             "eia_oil",
             "economy",
+            "taiwan_sales",
             "histories",
             "company_directory",
             "index_funds",
@@ -1305,6 +1308,7 @@ class TestJob:
         accounts = AmericanAccounts(years, [american_quarters("1")], {1: proof})
         fresh = DailyPrice(_APPLE, _DAY, 321.0, "EUR", "TGAT", 9_000)
         registers = Registers((DEBUT,), frozenset({1}))
+        monthly = MonthlySales(date(2026, 11, 1), "twse", "1001", "虛構電子", "其他", 1500, None)
 
         def write_prices_of_the_week(*_: Any) -> None:
             source("histories", None)()
@@ -1351,6 +1355,7 @@ class TestJob:
             (gas_storage, "read_gas_storage", source("eia", None)),
             (oil_storage, "read_oil_storage", source("eia_oil", EconomyBook())),
             (economy, "prepare_economy", source("economy", None)),
+            (taiwan_sales, "read_sales", source("taiwan", [monthly])),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
             (histories, "prepare_histories", write_prices_of_the_week),
             (fund_contents, "update_contents", source("funds", None)),
@@ -1399,6 +1404,7 @@ class TestJob:
             "sec-ftd-prices-2026-11b",
             "securities",
             "share-kinds-us",
+            "taiwan-sales",
             "tickers-us",
         }
         for name, entry in files_of(found).items():
@@ -1413,6 +1419,10 @@ class TestJob:
         assert "Market data by Sparcero." in notice
         assert "sparse reference dataset, not a complete daily price history" in notice
         assert "{" not in notice
+        # Sans elle, la licence de Taïwan est réputée n'avoir jamais été accordée.
+        mention = found["sources"]["taiwan_sales"]["attribution"]
+        assert mention == taiwan_sales.NOTICE.format(year=found["generation"][:4])
+        assert "Open Government Data License" in mention and mention in notice
 
     def test_wrong_company_does_not_block_the_others(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1430,8 +1440,8 @@ class TestJob:
         # Une source lue quand même planterait ici, au lieu d'être notée comme bloquée.
         everything = (
             "euronext france companies accounts prices sparcero releases rates press "
-            "ecb_yields us_treasury eurostat bls world_bank cftc eia eia_oil economy histories "
-            "funds registers raises startups young".split()
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia eia_oil economy taiwan "
+            "histories funds registers raises startups young".split()
         )
         blocked = {
             "down": (*everything, "securities"),
@@ -1545,6 +1555,7 @@ class TestJob:
             # Sans les frais, les tendances sortent quand même.
             (("fees",), {"sparcero_etfs"}, set()),
             (("trends",), {"trends"}, set()),
+            (("taiwan",), {"taiwan_sales"}, set()),
             # Sans elle, une société cotée passerait pour une société qui ne l'est pas, et l'action
             # d'un groupe étranger resterait sans nom.
             (("securities",), {"esma_securities"}, {"cordis", *_SHEETS_AND_FUNDS}),
@@ -1602,8 +1613,8 @@ class TestJob:
     ) -> None:
         everything = (
             "euronext france companies sec rates securities press "
-            "ecb_yields us_treasury eurostat bls world_bank cftc eia eia_oil economy histories "
-            "funds registers young insiders holders".split()
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia eia_oil economy taiwan "
+            "histories funds registers young insiders holders".split()
         )
         assert self._run(monkeypatch, tmp_path, down=tuple(everything)) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()

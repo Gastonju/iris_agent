@@ -35,6 +35,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | EIA, gaz en réserve (`eia`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | EIA, pétrole en réserve (`eia_oil`) | `restricted` | 2026-12-28 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Chiffres de l'économie réunis par Iris (`economy`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Pas avant d'avoir ces réponses** |
+| Taïwan, ventes mensuelles des sociétés (`taiwan_sales`) | `restricted` | 2027-01-02 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Cours de chaque semaine réunis par Iris (`histories`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 | Répertoire des sociétés fait par Iris (`company_directory`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 | SEC, registre des dépôts (`sec_registers`) | `verified` | 2026-12-26 | Oui | Oui |
@@ -564,6 +565,40 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Données** : les chiffres des huit sources au-dessus, dans un seul fichier (`economy.json.gz`). Si
   l'une est en panne, ses derniers chiffres restent, avec leur date, puis disparaissent.
 - **Mentions** : celles des huit sources, toutes affichées en bas de l'onglet « Économie ».
+
+## Taïwan, ventes mensuelles des sociétés : `taiwan_sales`
+
+- **Statut** : `restricted`, vérifié le 2027-01-02.
+- **Preuve** : les fiches officielles des deux listes sur la plateforme de données ouvertes de Taïwan,
+  https://data.gov.tw/dataset/18420 (bourse TWSE) et https://data.gov.tw/dataset/56510 (bourse TPEx).
+  Leur champ « 授權方式 » (licence) dit « 政府資料開放授權條款-第1版 », et l'accès est gratuit.
+- **Ce que le texte permet** : [Open Government Data License, version 1.0](https://data.gov.tw/license) :
+  « *perpetual, worldwide, non-exclusive, irrevocable, royalty-free copyright license to reproduce,
+  distribute, publicly transmit […] either as products or services.* »
+- **Condition** : citer la source. « 未盡顯名標示義務者，視為自始未取得開放資料之授權。 » : sans la mention,
+  la licence est réputée n'avoir jamais été accordée. Elle est due aussi pour **tout ce qui est tiré**
+  de ces données : un calcul ou un écran qui s'en sert devra la montrer.
+- **Données** : ventes du dernier mois de chaque société cotée, et celles du même mois un an avant, en
+  milliers de dollars de Taïwan, avec son code, son nom et son métier (`taiwan-sales.csv.gz`). Les
+  bourses ne donnent que le dernier mois : Iris garde les précédents. L'application n'en montre rien.
+- **Adresses** : `https://openapi.twse.com.tw/v1/opendata/t187ap05_L` et
+  `https://mopsfin.twse.com.tw/opendata/t187ap05_O.csv`, sans clé. Une lecture par fichier et par nuit,
+  avec trois nouveaux essais au plus si le site est en panne ; aucune limite de demandes trouvée. Le
+  site propre de TPEx a une adresse semblable, sans licence écrite : Iris ne la lit pas.
+- **Question ouverte** : les conditions des sites de TWSE et de TPEx interdisent la copie sans accord,
+  sauf pour les données autorisées sur la plateforme de données ouvertes, ce qui est le cas ici. Elles
+  interdisent aussi les programmes, « sauf par une méthode acceptée ». La page de l'API dit
+  « 歡迎各位介接使用 » (chacun est bienvenu pour s'y connecter), mais rien n'écrit noir sur blanc que
+  l'API est cette méthode.
+- **Mention** : « *Securities and Futures Bureau, Financial Supervisory Commission, Executive Yuan,
+  R.O.C., [année] — Monthly Summary of Operating Income of Listed Companies; List of monthly operating
+  revenues for over-the-counter companies. The Open Data is made available to the public under the
+  Open Government Data License, User can make use of it when complying to the condition and obligation
+  of its terms. Open Government Data License: https://data.gov.tw/license* », avec l'année de la
+  lecture. Elle est dans le manifeste et dans `NOTICE.txt`, publiés avec chaque édition.
+- **Exactitude** : ce que chaque société déclare elle-même, et peut corriger. Les ventes négatives, comme
+  celles d'une maison de titres qui perd en bourse, ne sont pas gardées. Une case vide pour l'année
+  d'avant veut dire que la bourse y écrit zéro : elle le fait aussi pour une société qui n'existait pas.
 
 ## Cours de chaque semaine réunis par Iris : `histories`
 
