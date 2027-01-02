@@ -41,10 +41,6 @@ _LONGEST_SIDE = 1_000
 _Box = tuple[float, float, float, float]
 
 
-class TooManyPagesError(Exception):
-    """Le PDF est trop long pour être lu en entier : il ne l'est pas du tout."""
-
-
 @dataclass(frozen=True)
 class Word:
     """Un mot, ou plusieurs qui se touchent, à leur place sur la page, en points."""
@@ -74,8 +70,8 @@ def read_words(path: Path, max_pages: int) -> list[list[Word]]:
         max_pages: Au-delà, le fichier est refusé en entier.
 
     Raises:
-        PdfError: Fichier absent, abîmé, protégé, ou fait d'images : leurs mots n'ont pas de place.
-        TooManyPagesError: Il a plus de `max_pages` pages, ou une page démesurée.
+        PdfError: Fichier absent, abîmé, protégé, fait d'images (leurs mots n'ont pas de place), ou
+            trop long : plus de `max_pages` pages, ou une page démesurée.
     """
     document = QPdfDocument()
     error = load_pdf(document, path)
@@ -84,13 +80,13 @@ def read_words(path: Path, max_pages: int) -> list[list[Word]]:
     if error is not QPdfDocument.Error.None_:
         raise PdfError(PdfProblem.UNREADABLE)
     if document.pageCount() > max_pages:
-        raise TooManyPagesError
+        raise PdfError(PdfProblem.TOO_LONG)
     texts = []
     for page in range(document.pageCount()):
         texts.append(_text(document, page))
         # Dès la première : soixante pages pareilles prendraient des minutes.
         if len(texts[-1]) > _LONGEST_PAGE:
-            raise TooManyPagesError
+            raise PdfError(PdfProblem.TOO_LONG)
     pages = [_words(text, _places(document, page, text)) for page, text in enumerate(texts)]
     document.close()
     if not any(pages):

@@ -2069,6 +2069,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "This PDF is made of images, and Iris can't make out any text in it. Paste the text of the "
         "course instead."
     ),
+    "Ce PDF est trop long à lire. Essaie un fichier plus court, ou colle le texte du cours.": (
+        "This PDF takes too long to read. Try a shorter file, or paste the text of the course."
+    ),
+    "Il manque à Iris la pièce qui lit les PDF. Réinstalle Iris, ou colle le texte du cours.": (
+        "Iris is missing the part that reads PDFs. Reinstall Iris, or paste the text of the course."
+    ),
     "Iris lit ton cours et prépare tes fiches…": (
         "Iris is reading your course and making your flashcards…"
     ),
@@ -4579,6 +4585,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce fichier est abîmé, ou son contenu n'est pas celui d'un relevé.": (
         "This file is damaged, or its content isn't a statement."
     ),
+    (
+        "Il manque à Iris la pièce qui lit les PDF. Réinstalle Iris, ou choisis un fichier CSV ou "
+        "Excel."
+    ): "Iris is missing the part that reads PDFs. Reinstall Iris, or pick a CSV or Excel file.",
     (
         "Aucun code ISIN dans ce fichier. Sans lui, Iris ne peut pas savoir de quels titres il "
         "s'agit. Choisis un autre export chez ton courtier, ou ajoute tes achats à la main."

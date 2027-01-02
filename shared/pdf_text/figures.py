@@ -8,7 +8,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from threading import Event
 
 from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -37,6 +36,8 @@ _TEXT_MARGIN_PT = 1.5
 # plus longue appartient au texte de la page.
 _MARGIN_PT = 24
 _MAX_LABEL_WIDTH_PT = 200
+# Agrandir une petite figure ne la rend pas plus lisible, et alourdit l'envoi.
+_MAX_SCALE = 3.0
 
 _Cell = tuple[int, int]
 
@@ -62,25 +63,20 @@ class _PageCells:
     text: frozenset[_Cell]
 
 
-def find_figures(
-    document: QPdfDocument, pages: Sequence[int], cancelled: Event | None = None
-) -> list[Figure]:
+def find_figures(document: QPdfDocument, pages: Sequence[int]) -> list[Figure]:
     """Cherche les pages qui portent un dessin. Bloquant : jamais sur le fil Qt.
 
     Args:
         document: PDF ouvert.
         pages: Pages où chercher, la première est 0.
-        cancelled: Arrête la recherche en cours de route.
 
     Returns:
         Une figure par page au plus, avec tous les dessins de cette page.
     """
     scans = [page for page in pages if not document.getAllText(page).text().strip()]
-    printed = read_scanned_pages(document, scans, cancelled)
+    printed = read_scanned_pages(document, scans)
     cells: dict[int, _PageCells] = {}
     for page in pages:
-        if cancelled is not None and cancelled.is_set():
-            return []
         words = printed[page].areas if page in printed else _text_areas(document, page)
         cells[page] = _look_at(drawn_page(document, page, 1), words)
     seen = Counter(drawn for found in cells.values() for drawn in found.ink.items())
@@ -106,6 +102,21 @@ def find_figures(
             size = document.pagePointSize(page)
             figures.append(Figure(page, _around(areas, found.text, size), blank))
     return figures
+
+
+def draw_figure(document: QPdfDocument, page: int, area: QRectF, room: QSizeF) -> QImage:
+    """Dessine une figure aussi grande que la place donnée, en pixels, le permet.
+
+    Args:
+        document: PDF ouvert.
+        page: Sa page, la première est 0.
+        area: Sa place sur la page, en points (voir `Figure`).
+        room: Place où la faire tenir.
+    """
+    scale = min(room.width() / area.width(), room.height() / area.height(), _MAX_SCALE)
+    size = (document.pagePointSize(page) * scale).toSize()
+    crop = QRectF(area.topLeft() * scale, area.size() * scale).toRect()
+    return document.render(page, size).copy(crop)
 
 
 def _is_decoration(group: list[_Cell], page: _PageCells, repeated: set[tuple[_Cell, int]]) -> bool:

@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from threading import Event
 
 from shared.pdf_statement import read_pdf_statement
 from shared.table_cells import Cell, Habits
@@ -58,7 +59,9 @@ def read_table_file(path: Path) -> list[list[Cell]]:
     return open_table(path).rows
 
 
-def open_table(path: Path, today: date | None = None) -> OpenedTable:
+def open_table(
+    path: Path, today: date | None = None, cancelled: Event | None = None
+) -> OpenedTable:
     """Lit un fichier. Bloquant, deux minutes au plus pour un PDF : jamais sur le fil Qt.
 
     Args:
@@ -67,9 +70,11 @@ def open_table(path: Path, today: date | None = None) -> OpenedTable:
             ses dates sans année reçoivent la leur ; le nom de chaque feuille d'un classeur est
             écrit au-dessus d'elle ; les accents d'un vieux CSV sont ceux du pays de ce PC.
             Sans elle, une ligne d'un PDF est un seul texte.
+        cancelled: Arrête la lecture d'un PDF. Un autre fichier se lit en un instant.
 
     Raises:
-        TableFileError: Il est trop gros, trop long, protégé, abîmé ou d'une autre sorte.
+        TableFileError: Il est trop gros, trop long, protégé, abîmé ou d'une autre sorte, ou la
+            lecture est abandonnée.
     """
     suffix = path.suffix.lower()
     if suffix not in SUFFIXES:
@@ -78,7 +83,7 @@ def open_table(path: Path, today: date | None = None) -> OpenedTable:
         if path.stat().st_size > _LARGEST_FILE:
             raise TableFileError(FileProblem.TOO_BIG)
         if suffix == ".pdf":
-            found = read_pdf_statement(path, today)
+            found = read_pdf_statement(path, today, cancelled)
             return OpenedTable([list(row) for row in found.rows], found.unread_pages)
         data = path.read_bytes()
         if data.startswith(_OLD_WORKBOOK):

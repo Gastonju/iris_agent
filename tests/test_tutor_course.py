@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -111,7 +112,13 @@ def test_a_student_who_waits_does_not_wait_for_the_pictures(
 
 def test_a_pdf_is_read_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     read: list[Path] = []
-    monkeypatch.setattr("modules.tutor.course.read_pdf", lambda path: read.append(path) or ("Un",))
+
+    def read_pdf(path: Path, *, cancelled: Event | None) -> tuple[str, ...]:
+        del cancelled
+        read.append(path)
+        return ("Un",)
+
+    monkeypatch.setattr("modules.tutor.course.read_pdf_safely", read_pdf)
     path = tmp_path / "cours.pdf"
     path.write_bytes(b"un")
     assert pdf_pages(path) == pdf_pages(path) == ("Un",)

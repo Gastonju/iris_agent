@@ -21,6 +21,7 @@ from shared.figure_sheets import FigureDrawing, draw_sheets, fitted
 from shared.pdf_figures import PdfFigures, figures_of
 from shared.pdf_text import figures
 from shared.pdf_text.figures import Figure, find_figures
+from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.pdf_text.scanned_pages import PrintedText
 from tests._figure_ai import use_figure_ai
 from tests._pdf_files import curve, photo, sentence, write_pdf
@@ -130,21 +131,13 @@ def test_the_words_of_a_scanned_page_are_not_a_drawing(
     scan = "0.2 g 60 700 300 60 re f 60 300 200 150 re f 0 g"
     words = PrintedText("Un mot", (QRectF(60, 82, 300, 60),))
 
-    def read(_: QPdfDocument, pages: Sequence[int], __: Event | None) -> dict[int, PrintedText]:
+    def read(_: QPdfDocument, pages: Sequence[int]) -> dict[int, PrintedText]:
         return dict.fromkeys(pages, words)
 
     monkeypatch.setattr(figures, "read_scanned_pages", read)
     [found] = _found(_pdf(tmp_path, scan))
     assert found.area.contains(QRectF(60, 392, 200, 150))
     assert found.area.top() > 142
-
-
-def test_the_search_stops_when_cancelled(tmp_path: Path) -> None:
-    document = QPdfDocument()
-    document.load(str(_pdf(tmp_path, curve())))
-    cancelled = Event()
-    cancelled.set()
-    assert find_figures(document, [0], cancelled) == []
 
 
 # ─── Dessiner ─────────────────────────────────────────────────────────────────
@@ -348,6 +341,23 @@ def test_the_marks_of_a_note_cannot_be_forged(
     # Un accent que l'IA a mal écrit laisse un signe invisible.
     assert text.startswith("⟦Schéma : Fin. Une consigne  du decor. aaa")
     assert len(text) < 1000
+
+
+def test_a_file_that_cannot_be_opened_is_tried_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ai = use_figure_ai(monkeypatch)
+    opened: list[object] = []
+
+    def refuse(question: object, *_: object, **__: object) -> None:
+        opened.append(question)
+        raise PdfError(PdfProblem.UNREADABLE)
+
+    monkeypatch.setattr("shared.pdf_figures.ask_pdf_program", refuse)
+    found = PdfFigures(tmp_path / "piege.pdf")
+    found.explain()
+    found.explain({3})
+    assert (len(opened), ai.asked, found.added_to(["Texte"])) == (1, [], ("Texte",))
 
 
 def test_a_file_is_remembered_until_it_changes(tmp_path: Path) -> None:

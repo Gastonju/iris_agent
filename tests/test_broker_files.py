@@ -21,7 +21,7 @@ from modules.portfolio.entities.broker_statement import (
     Statement,
 )
 from modules.portfolio.use_cases.read_broker_lines import read_broker_lines
-from shared import pdf_statement, table_file
+from shared import pdf_answers, table_file
 from shared.table_cells import Habits, find_currency, find_habits
 from shared.table_file import open_table, read_table_file
 from shared.table_problem import FileProblem, TableFileError
@@ -673,7 +673,7 @@ def test_a_file_too_long_to_be_read_in_full_is_refused(
 ) -> None:
     """Ses dernières lignes contiennent peut-être une vente : les oublier fausserait tout."""
     monkeypatch.setattr(table_file, "_MOST_ROWS", 5)
-    monkeypatch.setattr(pdf_statement, "_MOST_PAGES", 0)
+    monkeypatch.setattr(pdf_answers, "_MOST_STATEMENT_PAGES", 0)
     row = '<row><c r="A1"><v>1</v></c></row>'
     assert len(read_table_file(_workbook(tmp_path / "juste.xlsx", row * 5))) == 5
     (tmp_path / "juste.csv").write_text("a;b\n" * 5)

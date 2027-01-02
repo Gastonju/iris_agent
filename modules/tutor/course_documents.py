@@ -121,10 +121,10 @@ def course_from_documents(documents: CourseDocuments, cancelled: Event | None = 
 
     Args:
         documents: Ce que l'élève a réuni.
-        cancelled: Levé quand plus aucune image ne doit partir.
+        cancelled: Levé quand plus aucune image ne doit partir. Arrête aussi la lecture du PDF.
 
     Raises:
-        PdfError: PDF illisible, protégé ou scanné.
+        PdfError: PDF qui ne donne pas son texte, ou lecture abandonnée.
         DocumentError: Photo illisible, ou qui n'apprend rien.
         AiError: L'IA n'a pas pu regarder une photo où rien n'est écrit.
         OSError: Un fichier a disparu.
@@ -142,7 +142,7 @@ def course_from_documents(documents: CourseDocuments, cancelled: Event | None = 
             return Course(key, documents.title, pages)
         course = course_from_text(key, documents.title, text)
         return replace(course, pages=_placed(course.pages, alone))
-    course = course_from_pdf(key, documents.pdf)
+    course = course_from_pdf(key, documents.pdf, cancelled)
     pasted = [line for line in documents.text.splitlines() if line.strip()]
     pages = _placed(course.pages, [pasted, *spoken, *alone])
     if max(map(len, pages)) <= _MAX_PAGE_CHARS:

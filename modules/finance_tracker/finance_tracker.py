@@ -198,8 +198,9 @@ class FinanceTracker(QObject):
         self._is_on = self._is_opening = self._is_locked = False
         self._book: _Book | None = None
         self._reading: _Reading | None = None
-        # Change à chaque lecture : une réponse arrivée après « Annuler » est jetée.
-        self._ticket = object()
+        # Change à chaque lecture : une réponse arrivée après « Annuler » est jetée. Levé, il arrête
+        # aussi le lecteur de PDF.
+        self._ticket = threading.Event()
         self._undo: tuple[Ledger, frozenset[str]] | None = None
         self.statement: BankStatement | None = None
         self.file_problem: FileProblem | None = None
@@ -654,7 +655,7 @@ class FinanceTracker(QObject):
             return
         self._drop_file()
         today = self._today()
-        self._read(lambda: _open_statement(path, today))
+        self._read(lambda cancelled: _open_statement(path, today, cancelled))
 
     def choose_columns(self, roles: Sequence[str]) -> None:
         """Relit le même relevé avec le rôle de chaque colonne choisi par la personne."""
@@ -665,21 +666,21 @@ class FinanceTracker(QObject):
         if _sums_of(chosen) != _sums_of(self.statement.layout.roles):
             # Ce qu'elle a dit des montants positifs parlait d'une autre colonne.
             asked = replace(asked, is_card=None)
-        self._read(lambda: asked)
+        self._read(lambda _: asked)
 
     def choose_day_order(self, month_first: bool) -> None:
         """Relit le même relevé, une fois l'ordre du jour et du mois connu."""
         if self._reading is None:
             return
         asked = replace(self._reading, month_first=month_first)
-        self._read(lambda: asked)
+        self._read(lambda _: asked)
 
     def choose_if_card(self, is_card: bool) -> None:
         """Relit le même relevé, une fois dit si ses montants positifs sont des achats."""
         if self._reading is None:
             return
         asked = replace(self._reading, is_card=is_card)
-        self._read(lambda: asked)
+        self._read(lambda _: asked)
 
     def usual_account(self, part: int) -> str:
         """Compte où ce relevé va sans doute, vide si rien ne le prouve : la personne choisit alors.
@@ -849,7 +850,8 @@ class FinanceTracker(QObject):
         self._ask_guide()
 
     def _drop_file(self) -> None:
-        self._ticket = object()
+        self._ticket.set()
+        self._ticket = threading.Event()
         self._reading = self.statement = self.file_problem = None
         self.is_reading_file = False
 
@@ -870,8 +872,8 @@ class FinanceTracker(QObject):
         self._show(ledger)
         return True
 
-    def _read(self, prepare: Callable[[], _Reading]) -> None:
-        self._ticket = ticket = object()
+    def _read(self, prepare: Callable[[threading.Event], _Reading]) -> None:
+        self._ticket = ticket = threading.Event()
         self.is_reading_file, self.file_problem = True, None
         layouts, today = self.ledger.layouts, self._today()
         self._run(lambda: self._read_apart(ticket, prepare, layouts, today))
@@ -879,14 +881,14 @@ class FinanceTracker(QObject):
 
     def _read_apart(
         self,
-        ticket: object,
-        prepare: Callable[[], _Reading],
+        ticket: threading.Event,
+        prepare: Callable[[threading.Event], _Reading],
         layouts: Sequence[Layout],
         today: date,
     ) -> None:
         found: tuple[_Reading, BankStatement] | FileProblem = FileProblem.UNREADABLE
         try:
-            asked = prepare()
+            asked = prepare(ticket)
             read = read_statement(
                 asked.rows,
                 today,
@@ -914,7 +916,7 @@ class FinanceTracker(QObject):
         else:
             self._reading, self.statement = found
             # Ce qui a été comparé pendant la lecture parlait de la précédente.
-            self._ticket = object()
+            self._ticket = threading.Event()
         self.changed.emit()
 
 
@@ -923,8 +925,8 @@ def _sums_of(roles: Sequence[ColumnRole]) -> list[ColumnRole | None]:
     return [role if role in (*MONEY, ColumnRole.SIDE) else None for role in roles]
 
 
-def _open_statement(path: Path, today: date) -> _Reading:
-    table = open_table(path, today)
+def _open_statement(path: Path, today: date, cancelled: threading.Event) -> _Reading:
+    table = open_table(path, today, cancelled)
     return _Reading(table.rows, table.unread_pages)
 
 

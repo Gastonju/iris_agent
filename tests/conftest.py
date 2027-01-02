@@ -36,6 +36,7 @@ import socket
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import httpx
@@ -52,7 +53,14 @@ from modules.portfolio.adapters import holdings_file, mcp_client, own_reports_fi
 from modules.tutor import course
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
-from shared import ai_client, figure_explainer, pdf_statement, web_figures, web_file
+from shared import (
+    ai_client,
+    figure_explainer,
+    pdf_answers,
+    pdf_program,
+    web_figures,
+    web_file,
+)
 from shared.accounts import provider
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
@@ -63,6 +71,7 @@ from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.home_window import HomeWindow
 from shared.module_status import ModuleStatus
 from shared.pdf_text import scanned_pages
+from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.security import sealed_file, sealed_text
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 from shared.voice import ear, microphone
@@ -139,11 +148,18 @@ def _no_real_picture_reader(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _pdf_read_here(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Un relevé en PDF est lu dans le programme des tests : en lancer un autre prend une seconde.
+    """Un PDF est lu dans le programme des tests : en lancer un autre prend une seconde.
 
-    Le vrai petit programme a ses propres tests, dans `test_pdf_statement.py`.
+    Le vrai petit programme a ses propres tests, dans `test_pdf_program.py`.
     """
-    monkeypatch.setattr(pdf_statement, "_ask", pdf_statement.answer)
+
+    def run(question: bytes, _longest_s: float, cancelled: Event) -> bytes:
+        reply = pdf_answers.answer(question)
+        if cancelled.is_set():
+            raise PdfError(PdfProblem.UNREADABLE)
+        return reply
+
+    monkeypatch.setattr(pdf_program, "_run", run)
 
 
 @pytest.fixture(autouse=True)

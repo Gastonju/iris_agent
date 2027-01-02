@@ -10,7 +10,8 @@ from pathlib import Path
 
 from modules.tutor.page import FIELD_MARK, AnswerField, Page
 from modules.tutor.study_signs import is_exercise_file
-from shared.pdf_text.pdf_file import PdfError, read_pdf
+from shared.pdf_program import read_pdf_safely
+from shared.pdf_text.pdf_file import PdfError
 
 # Edge colle les lignes d'un PDF en ligne : « …of growthProblem 2. ». D'où la majuscule.
 _LINE_START = r"(?:^[^\w\n]{0,3}|(?<=[\w.:;?!)])(?-i:(?=[A-Z])))"
@@ -153,7 +154,7 @@ def as_written_in_pdf(exercise: Exercise) -> Exercise:
     if exercise.pdf is None:
         return exercise
     try:
-        text = "\n".join(read_pdf(exercise.pdf))
+        text = "\n".join(read_pdf_safely(exercise.pdf))
     except PdfError:
         return exercise
     written = exercises_of(Page(exercise.pdf.name, text))
@@ -174,7 +175,7 @@ def _text_of_version(pdf: Path, version: int) -> str:
     """Gardé en mémoire : les exercices de la page sont cherchés deux fois par seconde."""
     del version
     try:
-        return "\n".join(read_pdf(pdf, with_formulas=False))
+        return "\n".join(read_pdf_safely(pdf, with_formulas=False))
     except PdfError:
         return ""
 

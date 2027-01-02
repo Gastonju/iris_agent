@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum, auto
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from typing import Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -91,6 +91,8 @@ class DraftDocument:
     notes: NoteTaker | None = field(default=None, repr=False)
     # Écrit avant un redémarrage d'Iris.
     kept_text: str = field(default="", repr=False)
+    # Retiré par l'élève, ou Tutor éteint : inutile de finir de lire son PDF.
+    is_dropped: Event = field(default_factory=Event, repr=False, compare=False)
 
     @property
     def text(self) -> str:
@@ -119,7 +121,7 @@ class CourseDraft(QObject):
         *,
         open_recording: Callable[[Path], SoundSource] = Recording,
         listen_to_computer: Callable[[], SoundSource] = ComputerSound,
-        read_pdf: Callable[[Path], object] = pdf_pages,
+        read_pdf: Callable[[Path, Event], object] = pdf_pages,
         parent: QObject | None = None,
     ) -> None:
         """Retrouve le cours en préparation, sans rien écouter jusqu'à `resume`.
@@ -129,7 +131,8 @@ class CourseDraft(QObject):
             ear: Oreille d'Iris.
             open_recording: Donne le son d'un fichier.
             listen_to_computer: Donne le son que joue l'ordinateur.
-            read_pdf: Lit un PDF, et retient son texte pour la création du cours.
+            read_pdf: Lit un PDF, et retient son texte pour la création du cours. S'arrête quand
+                son second argument est levé.
             parent: Parent Qt, le cas échéant.
         """
         super().__init__(parent)
@@ -240,7 +243,6 @@ class CourseDraft(QObject):
                 if self._paths(kind):
                     problem = tr(_ONE_PDF_TEXT)
                     continue
-                Thread(target=self._read_ahead, args=(path,), name="pdf-ahead", daemon=True).start()
             elif suffix in PHOTO_SUFFIXES:
                 kind = DocumentKind.PHOTO
                 if len(self._paths(kind)) >= MAX_PHOTOS:
@@ -252,7 +254,15 @@ class CourseDraft(QObject):
                 problem = tr(_UNKNOWN_FILE_TEXT)
                 continue
             title = " ".join(path.stem.replace("_", " ").split())
-            self._documents.append(DraftDocument(kind, title, path))
+            document = DraftDocument(kind, title, path)
+            self._documents.append(document)
+            if kind is DocumentKind.PDF:
+                Thread(
+                    target=self._read_ahead,
+                    args=(path, document.is_dropped),
+                    name="pdf-ahead",
+                    daemon=True,
+                ).start()
         self.resume()
         return problem
 
@@ -280,6 +290,7 @@ class CourseDraft(QObject):
     def remove(self, document: DraftDocument) -> None:
         """Retire un document. Le fichier de l'élève ne bouge pas."""
         self._documents.remove(document)
+        document.is_dropped.set()
         if document.notes is not None:
             document.notes.cancel()
         self.resume()
@@ -315,6 +326,7 @@ class CourseDraft(QObject):
         self.download.stop()
         self.is_wanted = False
         for document in self._documents:
+            document.is_dropped.set()
             if document.notes is None or document.notes.state is not NotesState.WRITING:
                 continue
             document.notes.cancel()
@@ -331,10 +343,10 @@ class CourseDraft(QObject):
         notes.changed.connect(self.resume)
         notes.start()
 
-    def _read_ahead(self, path: Path) -> None:
+    def _read_ahead(self, path: Path, is_dropped: Event) -> None:
         """Hors du fil Qt : le texte sera prêt quand l'élève créera son cours."""
         try:
-            self._read_pdf(path)
+            self._read_pdf(path, is_dropped)
         except (PdfError, OSError) as error:
             # Dit à l'élève quand il crée son cours : il a peut-être changé d'avis d'ici là.
             logger.info("PDF non lu d'avance : %s.", type(error).__name__)

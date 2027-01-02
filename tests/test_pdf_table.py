@@ -9,7 +9,7 @@ from PySide6.QtPdf import QPdfDocument, QPdfSearchModel
 from shared.pdf_text import pdf_words
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.pdf_text.pdf_table import read_pdf_table
-from shared.pdf_text.pdf_words import TooManyPagesError, read_words
+from shared.pdf_text.pdf_words import read_words
 from shared.table_file import FileProblem, TableFileError, open_table, read_table_file
 from tests._pdf_files import photo, table_row, write_pdf
 
@@ -361,8 +361,10 @@ def test_a_broken_file(tmp_path: Path, content: str, problem: FileProblem) -> No
 def test_too_many_pages_are_refused_before_being_read(tmp_path: Path) -> None:
     path = write_pdf(tmp_path / "livre.pdf", *(table_row(700, (40, "Page")) for _ in range(3)))
 
-    with pytest.raises(TooManyPagesError):
+    with pytest.raises(PdfError) as error:
         read_pdf_table(path, TODAY, 2)
+
+    assert error.value.problem is PdfProblem.TOO_LONG
 
 
 def test_a_page_made_of_pictures(tmp_path: Path) -> None:
@@ -386,7 +388,7 @@ def test_a_statement_in_columns_and_a_broker_file_line_by_line(tmp_path: Path) -
 
 
 def test_a_file_too_long_is_refused_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("shared.pdf_statement._MOST_PAGES", 1)
+    monkeypatch.setattr("shared.pdf_answers._MOST_STATEMENT_PAGES", 1)
     path = write_pdf(tmp_path / "livre.pdf", *(table_row(700, (40, "Page")) for _ in range(2)))
 
     with pytest.raises(TableFileError) as error:

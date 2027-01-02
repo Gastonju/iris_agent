@@ -492,6 +492,7 @@ class _Desk:
         self.ear = FakeEar(folder=folder)
         self.opened: list[FakeSound] = []
         self.read: list[str] = []
+        self.dropped: list[Event] = []
         self.draft = self.reopen()
 
     def reopen(self) -> CourseDraft:
@@ -504,7 +505,8 @@ class _Desk:
         )
         return self.draft
 
-    def _read(self, path: Path) -> None:
+    def _read(self, path: Path, is_dropped: Event) -> None:
+        self.dropped.append(is_dropped)
         self.read.append(path.name)
         raise PdfError(PdfProblem.UNREADABLE)
 
@@ -546,6 +548,20 @@ def test_a_pdf_is_read_while_the_student_prepares_the_rest(desk: _Desk) -> None:
     _wait(lambda: desk.read == ["cours.pdf"])
     # Illisible : dit à la création du cours, pas avant.
     assert desk.draft.documents[0].state is DocumentState.READY
+
+
+def test_a_pdf_the_student_no_longer_wants_is_not_read_to_the_end(desk: _Desk) -> None:
+    desk.draft.add_files([desk.file("piege.pdf")])
+    _wait(lambda: len(desk.dropped) == 1)
+    assert not desk.dropped[0].is_set()
+    desk.draft.remove(desk.draft.documents[0])
+    assert desk.dropped[0].is_set()
+    # Un autre, et le Tutor s'éteint.
+    desk.draft.add_files([desk.file("cours.pdf")])
+    _wait(lambda: len(desk.dropped) == 2)
+    assert not desk.dropped[1].is_set()
+    desk.draft.stop()
+    assert desk.dropped[1].is_set()
 
 
 def test_what_cannot_be_added_is_explained(desk: _Desk) -> None:

@@ -46,7 +46,7 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from modules.article_reader.reading_view import MessageView, ReadingView, WaitingView
-from shared import figure_explainer, pdf_figures
+from shared import figure_explainer, pdf_answers
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import translator
@@ -973,13 +973,13 @@ def test_nothing_of_a_pdf_leaves_if_the_agreement_is_withdrawn_while_its_figures
     client = FakeGroq(_answer())
     bench = make_bench(pdf=OpenPdf(7, path=_figure_pdf(tmp_path)))
     bench.module._make_reader = lambda: GroqReader(cast(groq.Groq, client))
-    draw = pdf_figures._draw
+    draw = pdf_answers.draw_figure
 
     def draw_slowly(*figure: Any) -> QImage:
         bench.module.set_ai_consent(False)
         return draw(*figure)
 
-    monkeypatch.setattr(pdf_figures, "_draw", draw_slowly)
+    monkeypatch.setattr(pdf_answers, "draw_figure", draw_slowly)
     _choose_on_page(bench, "Résumer")
     assert not bench.module.ai_consent_granted
     assert (figures.asked, client.requests) == ([], [])

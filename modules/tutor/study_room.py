@@ -282,7 +282,7 @@ class StudyRoom(QObject):
         except OSError:
             self.ask_for_course(PDF_PROBLEM_MESSAGES[PdfProblem.UNREADABLE])
             return
-        self._study(key, lambda _cancelled: course_from_pdf(key, path))
+        self._study(key, lambda cancelled: course_from_pdf(key, path, cancelled))
 
     def create_course(self) -> None:
         """Fait un cours de tout ce que l'élève a réuni, dès que tout est écrit."""

@@ -19,7 +19,7 @@ import pytest
 
 from modules.portfolio.adapters.claude_bundle import LINK_PROGRAM
 from modules.writing_coach.language_tool import language_tool_dir
-from shared.pdf_statement import READER_PROGRAM
+from shared.pdf_program import READER_PROGRAM
 from shared.voice.voice import voice_dir
 
 _ROOT = Path(__file__).resolve().parent.parent

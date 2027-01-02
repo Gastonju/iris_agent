@@ -41,6 +41,9 @@ class PdfProblem(StrEnum):
     UNREADABLE = "unreadable"
     PROTECTED = "protected"
     SCANNED = "scanned"
+    # Seulement par `pdf_program.py`.
+    TOO_LONG = "too_long"
+    NO_READER = "no_reader"
 
 
 class PdfError(Exception):

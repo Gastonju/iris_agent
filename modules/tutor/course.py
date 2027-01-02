@@ -18,7 +18,8 @@ from modules.tutor.course_text import taught_pages
 from shared.ask_ai import AiError
 from shared.figure_explainer import MAX_WAIT_S
 from shared.pdf_figures import figures_of
-from shared.pdf_text.pdf_file import PdfError, read_pdf
+from shared.pdf_program import read_pdf_safely
+from shared.pdf_text.pdf_file import PdfError
 from shared.pdf_text.pdf_formulas import without_shuffled_formulas
 from shared.plain_text import plain
 from shared.web_figures import web_figures
@@ -43,6 +44,8 @@ _STEM_CHARS = 5
 # À mots égaux, la page que l'élève étudie l'emporte.
 _CURRENT_PART_WEIGHT = 1.5
 _PDF_LOCK = Lock()
+# Le dernier PDF lu : son chemin, sa date et sa taille, et son texte.
+_last_pdf: dict[tuple[Path, int, int], tuple[str, ...]] = {}
 # « k* », « G(E) », ou un sigle.
 _NOTATION = re.compile(r"\b[^\W\d_]\*|\b[A-Z]\([A-Z]\)|\b[A-Z0-9]*[A-Z][A-Z0-9]+\b")
 
@@ -86,34 +89,33 @@ def text_key(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def course_from_pdf(key: str, path: Path) -> Course:
-    """Lit un PDF. Bloquant.
-
-    Raises:
-        PdfError: PDF illisible, protégé ou scanné.
-        OSError: Fichier disparu.
-    """
+def course_from_pdf(key: str, path: Path, cancelled: Event | None = None) -> Course:
+    """Lit un PDF. Bloquant : voir `pdf_pages`."""
     title = " ".join(path.stem.replace("_", " ").split())
-    return Course(key, title[:_MAX_TITLE_CHARS], pdf_pages(path), is_numbered=True, pdf=str(path))
+    pages = pdf_pages(path, cancelled)
+    return Course(key, title[:_MAX_TITLE_CHARS], pages, is_numbered=True, pdf=str(path))
 
 
-def pdf_pages(path: Path) -> tuple[str, ...]:
+def pdf_pages(path: Path, cancelled: Event | None = None) -> tuple[str, ...]:
     """Texte d'un PDF, page par page. Retenu : Iris le lit dès que l'élève l'ajoute. Bloquant.
 
+    Args:
+        path: Le PDF.
+        cancelled: Arrête la lecture.
+
     Raises:
-        PdfError: PDF illisible, protégé ou scanné.
+        PdfError: PDF illisible, protégé, scanné, trop long ou piégé, ou lecture abandonnée.
         OSError: Fichier disparu.
     """
     state = path.stat()
+    version = (path, state.st_mtime_ns, state.st_size)
     # L'élève crée son cours pendant qu'Iris lit encore : la seconde demande attend la première.
     with _PDF_LOCK:
-        return _pages_of(path, state.st_mtime_ns, state.st_size)
-
-
-@lru_cache(maxsize=1)
-def _pages_of(path: Path, *state: int) -> tuple[str, ...]:
-    del state
-    return read_pdf(path)
+        if version not in _last_pdf:
+            pages = read_pdf_safely(path, cancelled=cancelled)
+            _last_pdf.clear()
+            _last_pdf[version] = pages
+        return _last_pdf[version]
 
 
 def course_from_web(title: str, text: str, address: str, cancelled: Event | None = None) -> Course:
@@ -123,10 +125,10 @@ def course_from_web(title: str, text: str, address: str, cancelled: Event | None
         title: Titre de la page.
         text: Son texte, tel que le navigateur le donne.
         address: Son adresse.
-        cancelled: Levé quand plus aucune image ne doit partir.
+        cancelled: Levé quand plus aucune image ne doit partir. Arrête aussi la lecture.
     """
     try:
-        pages = read_pdf(_web_pdf(address))
+        pages = read_pdf_safely(_web_pdf(address), cancelled=cancelled)
     except (OSError, PdfError):
         # Une page ordinaire, ou un PDF que le site ne donne qu'au navigateur.
         figures = web_figures(address)

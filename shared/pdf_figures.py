@@ -1,30 +1,35 @@
 """Schémas d'un PDF : les repérer sur l'ordinateur, puis faire expliquer les plus utiles.
 
+Le PDF n'est ouvert que dans un petit programme à part (voir `pdf_program.py`).
+
 À n'appeler qu'après avoir vérifié l'accord de l'utilisateur (`ConsentManager`).
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import logging
 from collections.abc import Collection, Sequence
-from contextlib import closing
 from functools import lru_cache, partial
 from pathlib import Path
 from threading import Event, Lock
+from typing import Any
 
-from PySide6.QtCore import QRectF, QSizeF
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage
-from PySide6.QtPdf import QPdfDocument
 
+from shared.ai_models import MAX_PICTURES
 from shared.figure_explainer import MAX_FIGURES, MAX_WAIT_S, explain_figures, with_note
-from shared.figure_sheets import FigureDrawing
-from shared.pdf_text.figures import Figure, find_figures
-from shared.pdf_text.pdf_file import load_pdf
+from shared.figure_sheets import FigureDrawing, rooms
+from shared.pdf_program import LONGEST_COURSE_S, PdfQuestion, ask_pdf_program
+from shared.pdf_text.figures import Figure
+from shared.pdf_text.pdf_file import PdfError, PdfProblem
+
+logger = logging.getLogger(__name__)
 
 # Pages où chercher les schémas d'un document entier : 4 secondes, 30 s'il est scanné.
 _MAX_PAGES = 120
-# Agrandir une petite figure ne la rend pas plus lisible, et alourdit l'envoi.
-_MAX_SCALE = 3.0
 # Un PDF venu d'un site reste en mémoire.
 _REMEMBERED_FILES = 3
 
@@ -39,6 +44,8 @@ class PdfFigures:
         self._figures: dict[int, Figure] = {}
         # Vide pour un décor.
         self._explanations: dict[int, str] = {}
+        # Le petit programme n'en est pas venu à bout : un fichier piégé le referait tomber.
+        self._is_given_up = False
         # Deux demandes sur le même fichier : la seconde profite de la première.
         self._lock = Lock()
 
@@ -61,19 +68,19 @@ class PdfFigures:
     ) -> None:
         """Voir `Figures.explain`, et `explain_figures` pour `patience_s`."""
         cancelled = cancelled or Event()
-        with self._lock, closing(QPdfDocument()) as document:
-            if load_pdf(document, self._pdf) is not QPdfDocument.Error.None_:
+        with self._lock:
+            if self._is_given_up:
                 return
-            wanted = range(1, _MAX_PAGES + 1) if pages is None else sorted(pages)
-            wanted = [page for page in wanted if 1 <= page <= document.pageCount()]
-            self._search(document, wanted, cancelled)
-            useful = sorted(wanted, key=self._usefulness, reverse=True)
-            found = [page for page in useful if page in self._figures]
-            if pages is None:
-                found = found[:MAX_FIGURES]
-            new = [page for page in found if page not in self._explanations][:MAX_FIGURES]
-            if new and not cancelled.is_set():
-                self._ask(document, sorted(new), cancelled, patience_s)
+            try:
+                new = self._new_pages(pages, cancelled)
+                drawn = self._drawn(new, cancelled) if new else []
+            except PdfError as error:
+                self._is_given_up = not cancelled.is_set()
+                logger.info("Schémas d'un PDF non repérés : %s.", error.problem)
+                return
+            if drawn:
+                drawings, context = zip(*drawn, strict=True)
+                self._explanations |= explain_figures(drawings, context, cancelled, patience_s)
 
     def added_to(self, texts: Sequence[str]) -> tuple[str, ...]:
         """Voir `Figures.added_to`."""
@@ -85,21 +92,48 @@ class PdfFigures:
     def _usefulness(self, page: int) -> int:
         return self._figures[page].blank if page in self._figures else 0
 
-    def _search(self, document: QPdfDocument, pages: Sequence[int], cancelled: Event) -> None:
-        new = [page - 1 for page in pages if page not in self._searched]
-        figures = find_figures(document, new, cancelled)
-        if not cancelled.is_set():
-            self._searched.update(page + 1 for page in new)
-            self._figures |= {figure.page + 1: figure for figure in figures}
+    def _new_pages(self, pages: Collection[int] | None, cancelled: Event) -> list[int]:
+        """Pages dont le schéma est à expliquer, `MAX_FIGURES` au plus, dans l'ordre."""
+        wanted = range(1, _MAX_PAGES + 1) if pages is None else sorted(pages)
+        self._search([page for page in wanted if page not in self._searched], cancelled)
+        useful = sorted(wanted, key=self._usefulness, reverse=True)
+        found = [page for page in useful if page in self._figures]
+        if pages is None:
+            found = found[:MAX_FIGURES]
+        return sorted([page for page in found if page not in self._explanations][:MAX_FIGURES])
 
-    def _ask(
-        self, document: QPdfDocument, pages: Sequence[int], cancelled: Event, patience_s: float
-    ) -> None:
-        drawings = [
-            FigureDrawing(page, partial(_draw, document, self._figures[page])) for page in pages
+    def _search(self, pages: Sequence[int], cancelled: Event) -> None:
+        if not pages:
+            return
+        self._figures |= ask_pdf_program(
+            PdfQuestion.FIGURES,
+            self._pdf,
+            _figures_of_answer,
+            longest_s=LONGEST_COURSE_S,
+            cancelled=cancelled,
+            pages=pages,
+        )
+        self._searched.update(pages)
+
+    def _drawn(self, pages: Sequence[int], cancelled: Event) -> list[tuple[FigureDrawing, str]]:
+        """Chaque schéma, dessiné à la taille qu'il aura, et le début du texte de sa page."""
+        figures = [self._figures[page] for page in pages]
+        places = rooms(len(pages), MAX_PICTURES)
+        found = ask_pdf_program(
+            PdfQuestion.DRAWINGS,
+            self._pdf,
+            _drawings_of_answer,
+            longest_s=LONGEST_COURSE_S,
+            cancelled=cancelled,
+            figures=[
+                [figure.page, figure.area.getRect(), [room.width(), room.height()]]
+                for figure, room in zip(figures, places, strict=True)
+            ],
+        )
+        return [
+            (FigureDrawing(page, partial(_as_drawn, picture)), text)
+            for page, (picture, text) in zip(pages, found, strict=True)
         ]
-        context = [document.getAllText(page - 1).text() for page in pages]
-        self._explanations |= explain_figures(drawings, context, cancelled, patience_s)
 
 
 def figures_of(pdf: Path | bytes) -> PdfFigures:
@@ -134,9 +168,22 @@ def _remembered(pdf: Path | _Content, *state: int) -> PdfFigures:
     return PdfFigures(pdf.data if isinstance(pdf, _Content) else pdf)
 
 
-def _draw(document: QPdfDocument, figure: Figure, room: QSizeF) -> QImage:
-    area = figure.area
-    scale = min(room.width() / area.width(), room.height() / area.height(), _MAX_SCALE)
-    size = (document.pagePointSize(figure.page) * scale).toSize()
-    crop = QRectF(area.topLeft() * scale, area.size() * scale).toRect()
-    return document.render(figure.page, size).copy(crop)
+def _as_drawn(picture: QImage, _room: object) -> QImage:
+    """Déjà à la taille de sa place : la retoucher la rendrait floue."""
+    return picture
+
+
+def _figures_of_answer(found: Any) -> dict[int, Figure]:
+    return {
+        int(page) + 1: Figure(int(page), QRectF(left, top, width, height), int(blank))
+        for page, left, top, width, height, blank in found["figures"]
+    }
+
+
+def _drawings_of_answer(found: Any) -> list[tuple[QImage, str]]:
+    drawings = [
+        (QImage.fromData(base64.b64decode(png)), str(text)) for png, text in found["drawings"]
+    ]
+    if any(picture.isNull() for picture, _ in drawings):
+        raise PdfError(PdfProblem.UNREADABLE)
+    return drawings
