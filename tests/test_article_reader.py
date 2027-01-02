@@ -1147,7 +1147,7 @@ def test_closing_the_panel_stops_the_reading_of_the_pdf(
     bench = make_bench(pdf=pdf)
     stopped: list[bool] = []
 
-    def run(_question: bytes, cancelled: Event) -> bytes:
+    def run(_question: bytes, cancelled: Event, _longest_s: float) -> bytes:
         bench.module.panel.dismiss()
         stopped.append(cancelled.is_set())
         raise PdfError(PdfProblem.UNREADABLE)
