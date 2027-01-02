@@ -275,7 +275,9 @@ def test_accounts_that_do_not_open_are_kept_aside(person: Person, cause: str) ->
     if cause == "coffre muet":
         person.desk.vault.is_answering = False
     elif cause == "fichier abîmé":
-        path.write_bytes(path.read_bytes()[:-1] + b"?")
+        whole = path.read_bytes()
+        # Un autre octet à coup sûr : le dernier est au hasard.
+        path.write_bytes(whole[:-1] + bytes([whole[-1] ^ 1]))
     else:
         path.write_bytes(path.read_bytes().replace(b"BUDGET-1", b"BUDGET-2"))
     before = path.read_bytes()
