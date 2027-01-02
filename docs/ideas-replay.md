@@ -29,6 +29,9 @@ lignes sont ici, y compris celles qui échouent.
 - **Un tri qui n'apprend que du passé a été essayé le 1er janvier 2027 (partie 7). Il échoue aussi.**
   Ses dix meilleures sociétés du mois ont 8 points d'avance, mais GameStop en fait plus de la moitié,
   et sans lui elle n'est plus sûre.
+- **La liste refaite chaque année, de 2016 à 2025, perd aussi (partie 8).** 10 000 dollars seraient
+  devenus environ 2 000 avec le tri actuel et 28 000 avec « Solide à prix raisonnable », contre 35 000
+  dans un fonds S&P 500.
 - **En comptant tous les essais faits sur ces années, rien n'est au-dessus de la chance**, pas même
   S8, le meilleur signal, qui est derrière depuis 2021.
 - **Le tri de l'application n'a pas changé.** Il ne suit aucun de ces résultats. Une seule règle y a
@@ -407,7 +410,7 @@ réservées à un compte.
 ### Et en direct, à partir de 2027 ?
 
 Écrit le 1er janvier 2027, avant le premier achat concerné. Les règles de R6 sont figées, et la
-commande de la partie 8 refait le tri d'un jour passé avec les seuls comptes déposés ce jour-là. Les
+commande de la partie 9 refait le tri d'un jour passé avec les seuls comptes déposés ce jour-là. Les
 achats de 2027 et d'après pourront donc être jugés plus tard sans rien noter d'ici là, à condition de
 reprendre le code d'aujourd'hui, que l'historique du projet garde.
 
@@ -424,7 +427,78 @@ D'ici là, une bonne année ne prouve rien et une mauvaise ne condamne rien. Les
 sont publiées nulle part : une liste ressemblerait à une recommandation. Le tri montré dans
 l'application, lui, est déjà suivi en direct par son bilan public.
 
-## 8. Refaire l'essai
+## 8. La liste refaite une fois par an, de 2016 à 2025
+
+Essai fait le 2 janvier 2027. Les parties d'avant jugent chaque achat seul, gardé un an. Celle-ci
+suit un portefeuille : acheter la liste au début de 2016, la refaire chaque année avec les mêmes
+critères, garder les sociétés qui y sont encore, vendre les autres. Deux tris ont été essayés, sans
+rien y régler : celui de l'application, puis « Solide à prix raisonnable » (R1, partie 3), dont les
+critères durent plus longtemps qu'une chute de l'action.
+
+- **Parts égales**, 0,5 % de frais par société achetée, aucun pour une société gardée. Sans les
+  dividendes, fonds compris.
+- **Liste vide** : l'argent attend dans le fonds S&P 500.
+- **Départ principal** : la liste du 31 décembre 2015, puis celle de chaque 31 décembre. Le même
+  essai part aussi des onze autres mois, car un seul mois ne prouve rien.
+- **Condition pour R1, écrite avant son résultat** : devant le fonds, et devant les sociétés jugées
+  sur les mêmes chiffres, pour au moins 10 départs sur 12, avec et sans GameStop.
+
+Ce que deviennent 10 000 dollars après dix ans :
+
+| | Liste du 31 décembre | Douze départs | Départ du milieu | Devant le fonds |
+|---|---|---|---|---|
+| Fonds S&P 500 | 34 590 | 31 772 à 37 017 | 35 011 | |
+| Toutes les sociétés lisibles | 25 237 | 22 578 à 35 613 | 26 656 | 1 sur 12 |
+| **Tri de l'application** | **1 967** | 288 à 24 334 | 6 497 | **0 sur 12** |
+| Le même, sociétés sans nouvelles gardées | 15 516 | 764 à 114 229 | 13 862 | 2 sur 12 |
+| Le même, 10 % au plus par société | 21 928 | 21 928 à 34 855 | 27 955 | 0 sur 12 |
+| Ventes en hausse et action en chute, avant les contrôles | 6 357 | 6 357 à 49 295 | 20 112 | 3 sur 12 |
+| **R1, tout le meilleur cinquième** | **28 020** | 19 779 à 67 303 | 32 210 | **5 sur 12** |
+| La même, sociétés sans nouvelles gardées | 26 946 | 17 866 à 35 637 | 26 609 | 0 sur 12 |
+| R1, les dix premières | 16 072 | 16 072 à 37 575 | 25 243 | 1 sur 12 |
+| La même, sociétés sans nouvelles gardées | 18 526 | 12 286 à 30 405 | 19 146 | 0 sur 12 |
+
+**Le tri de l'application perd presque tout.** Il achète 24 sociétés au départ principal, la moitié
+gagnantes, mais certaines années n'en ont qu'une ou deux, et les perdantes perdent beaucoup. Trois de
+ses dix listes sont vides, et 50 sur 120 en comptant les douze départs : sans le fonds pour attendre,
+il resterait 1 209. « 10 % au plus par société » met le reste dans le fonds : c'est moins brutal, et
+toujours derrière. Autant de sociétés tirées au hasard font mieux 93 fois sur 100.
+
+**R1 échoue.** Devant les sociétés jugées sur les mêmes chiffres, elle ne l'est qu'une fois sur 12.
+Sans GameStop, elle est devant le fonds 4 fois sur 12, et toujours une seule fois devant elles. Ces
+sociétés, toutes achetées à parts égales et sans compter de frais, donnent 38 192 au départ principal.
+Ce n'est pas un tri gagnant : elles battent le fonds 12 fois sur 12 dans la première façon de compter,
+5 fois sur 12 quand les sociétés sans nouvelles sont gardées. Au départ principal, autant de sociétés
+tirées au hasard parmi elles font mieux que R1 72 fois sur 100.
+
+**Garder une société tant qu'elle reste dans la liste** ne sert à rien avec le tri actuel. Sur 200 cas
+de 2012 à 2024, 104 pouvaient être jugés un an après : aucun n'était encore dans la liste. L'action
+chutait encore de 30 % dans 39 cas, les ventes montaient encore d'un quart dans 17, et les deux à la
+fois dans 2. Avec R1, 70 % de celles que l'on peut encore juger un an après y sont toujours.
+
+**Ce qui a changé après les premiers résultats :**
+
+- **« Sociétés sans nouvelles gardées » a été ajouté.** Dans la première façon de compter, une société
+  était vendue dès qu'il manquait ses cours ou ses comptes le jour de la liste. C'était le cas de 2 087
+  des 2 413 sorties de R1. Une société est maintenant gardée tant que son action a des cours, et vendue
+  seulement si elle est jugée et n'est plus dans la liste. Les hausses de plus de 40 % d'un cours au
+  suivant, que le rejeu ne compte pas quand il ne sait pas les expliquer, le sont aussi en dessous de
+  90 %. Elles changent R1 de 2 % au plus, et le tri de l'application de 32 % au plus.
+- **Ces trois lignes suivent le portefeuille sans interruption**, d'une liste à la suivante. Le fonds
+  suivi de même donne 33 987 au départ principal. Les deux départs où le tri de l'application passe
+  devant sont fragiles : l'un tient à 1,5 %, et s'inverse si l'on vend une action remplacée après une
+  faillite.
+- **« 10 % au plus par société » aussi.**
+
+**Limites.** Ce sont deux essais de plus sur des années déjà beaucoup regardées, et les douze départs
+partagent presque les mêmes années : ce ne sont pas douze preuves. Les listes sont courtes, et ne
+portent que sur une partie des sociétés américaines : 1 774 lisibles à la fin de 2015, 215 à la fin de
+2024, dont 277 puis 66 jugées par R1. Le meilleur départ du tri de l'application, 114 229, tient à deux
+années avec une ou deux sociétés en tout. Les règles ont été
+écrites avant chaque résultat, mais pas enregistrées dans le projet, et le calcul a été fait à part :
+la commande de la partie 9 ne l'affiche pas.
+
+## 9. Refaire l'essai
 
 Dans un même dossier, avec les fichiers gratuits de la SEC :
 
@@ -440,8 +514,8 @@ python -m scripts.check_ideas DOSSIER --signals --workers 3
 
 Une demi-heure environ. La commande affiche tous les tableaux, sauf « Sans 2020 », « Sans le plus
 gros gain », les 44 %, les chiffres « depuis 2021 », les parts d'achats gagnants, « À quoi
-tiennent ces avances » et « Et en direct », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
-refaits. Rien n'est téléchargé, rien n'est publié.
+tiennent ces avances », « Et en direct » et toute la partie 8, calculés à part. Sans `--signals`, seuls
+les cinq groupes de la partie 2 sont refaits. Rien n'est téléchargé, rien n'est publié.
 
 Iris n'est pas un conseiller financier. Ces résultats portent sur le passé et ne disent pas ce que
 fera une action.
