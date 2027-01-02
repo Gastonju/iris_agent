@@ -895,10 +895,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Personne n'a répondu.": "Nobody answered.",
     (
-        "Iris n'a rien entendu : le son de l'appel est peut-être resté sur ton téléphone. S'il "
-        "dure encore, continue toi-même : ton micro est de retour."
+        "Iris n'a rien entendu : personne n'a répondu, ou le son est resté sur ton téléphone. Si "
+        "l'appel dure encore, continue toi-même : ton micro est de retour."
     ): (
-        "Iris heard nothing: the sound of the call may have stayed on your phone. If the call is "
+        "Iris heard nothing: nobody answered, or the sound stayed on your phone. If the call is "
         "still on, go on yourself: your microphone is back."
     ),
     "L'appel s'est arrêté avant qu'Iris ait sa réponse.": (

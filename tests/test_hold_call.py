@@ -157,10 +157,10 @@ def test_a_silent_phone_is_not_someone_who_does_not_answer() -> None:
     call = FakeCall([])
     call.is_deaf = True
     assert call.hold() == CallResult(CallEnd.NOTHING_HEARD)
-    # L'opérateur a coupé la sonnerie : là, vraiment personne.
+    # Il a pu décrocher, ne rien entendre et raccrocher : « personne » serait peut-être faux.
     call = FakeCall([])
     call.is_deaf, call.hangs_up_after = True, 0
-    assert call.hold() == CallResult(CallEnd.NO_ANSWER)
+    assert call.hold() == CallResult(CallEnd.NOTHING_HEARD)
 
 
 def test_someone_who_goes_on_is_not_interrupted() -> None:

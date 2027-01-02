@@ -467,7 +467,8 @@ class StepCard(QWidget):
         # Le module a pu fermer l'écran entre-temps.
         if is_agreed or not shiboken6.isValid(self) or self._step.status is not StepStatus.DRAFT:
             return
-        self._is_refused = True
+        # Un casque vient de se relier : la fiche dit déjà quoi faire, et rien n'y a changé.
+        self._is_refused = self._call_need(self._step.action) is None
         # La fiche du module, et non celle d'avant : c'est elle qu'il faut relire.
         self._rebuild()
 

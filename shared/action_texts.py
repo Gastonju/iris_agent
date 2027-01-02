@@ -70,8 +70,8 @@ CALL_PROBLEMS = {
     ),
     StepProblem.NO_ANSWER: "Personne n'a répondu.",
     StepProblem.NOTHING_HEARD: (
-        "Iris n'a rien entendu : le son de l'appel est peut-être resté sur ton téléphone. S'il "
-        "dure encore, continue toi-même : ton micro est de retour."
+        "Iris n'a rien entendu : personne n'a répondu, ou le son est resté sur ton téléphone. Si "
+        "l'appel dure encore, continue toi-même : ton micro est de retour."
     ),
     StepProblem.CALL_CUT: "L'appel s'est arrêté avant qu'Iris ait sa réponse.",
     StepProblem.AI_FAILED: (

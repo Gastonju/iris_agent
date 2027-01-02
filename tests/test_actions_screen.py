@@ -1230,6 +1230,17 @@ def test_the_card_sees_the_headset_go(
     assert button.isEnabled() and actions_step_card.NEED_TEXTS[need] not in shown_text(screen)
 
 
+def test_a_headset_connected_just_before_the_click_is_the_only_reason(show: Show) -> None:
+    actions = FakeActions(_IRIS_TALKS)
+    screen = show(actions)
+    button = shown_button(screen, "Confirmer : Iris appelle")
+    actions.need = TalkNeed.HEADSET
+    button.click()
+    text = shown_text(screen)
+    assert actions_step_card.NEED_TEXTS[TalkNeed.HEADSET] in text
+    assert "venait de changer" not in text
+
+
 @pytest.mark.parametrize("need", list(TalkNeed))
 def test_the_card_says_what_iris_needs_to_talk(show: Show, need: TalkNeed) -> None:
     actions = FakeActions(_IRIS_TALKS)

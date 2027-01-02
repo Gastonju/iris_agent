@@ -122,12 +122,17 @@ class PhoneLink(QObject):
 
     def _work(self, number: str, cancelled: Event, pressed: Event) -> None:
         try:
-            is_called = place_call(self._open_keypad(), number, cancelled)
+            keypad = self._open_keypad()
+            try:
+                is_called = place_call(keypad, number, cancelled)
+            except PressUnknown:
+                # Noté avant de chercher l'appel : un clic sur « Annuler » doit déjà le savoir.
+                pressed.set()
+                logger.warning("Phone Link n'a pas répondu à l'appui.")
+                is_called = _has_started(keypad)
             if is_called:
                 pressed.set()
         except Exception as error:
-            if isinstance(error, PressUnknown):
-                pressed.set()
             # Le type seul : jamais le numéro.
             logger.error("Appel par Phone Link en échec : %s.", type(error).__name__)
             is_called = False
@@ -165,20 +170,17 @@ def place_call(
         PressUnknown: Iris a appuyé, sans savoir si l'appel est parti.
     """
     end, is_shown = time.monotonic() + timeout_s, False
+    # Déjà là : ce n'est pas celui qu'on demande.
+    is_other_call = keypad.is_calling()
     while not cancelled.is_set() and time.monotonic() < end:
         try:
-            if _is_same_number(keypad.number(), number):
-                is_shown = True
-                if not cancelled.is_set() and keypad.press_call():
+            if shown := keypad.number():
+                is_shown = _is_same_number(shown, number)
+                if is_shown and not cancelled.is_set() and keypad.press_call():
                     return True
         except AppNotReady:
             pass
-        except PressUnknown:
-            # La petite fenêtre se ferme peut-être avant de répondre.
-            if _has_started(keypad):
-                return True
-            raise
-        if is_shown and keypad.is_calling():
+        if is_shown and not is_other_call and keypad.is_calling():
             # Le bon numéro était là : la personne a appuyé avant Iris.
             return True
         cancelled.wait(_RETRY_S)
@@ -186,6 +188,7 @@ def place_call(
 
 
 def _has_started(keypad: Keypad) -> bool:
+    """La petite fenêtre se ferme parfois avant d'avoir répondu à l'appui."""
     end = time.monotonic() + _STARTS_S
     while time.monotonic() < end:
         if keypad.is_calling():

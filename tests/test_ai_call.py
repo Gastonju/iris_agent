@@ -349,6 +349,20 @@ def test_a_cancelled_call_that_goes_on_is_said(has_called: bool) -> None:
     assert ("Raccroche toi-même" in scene.card) is has_called
 
 
+@pytest.mark.parametrize("is_pressed", [True, False])
+def test_iris_never_hangs_up_a_call_she_did_not_start(is_pressed: bool) -> None:
+    """Le bouton est resté introuvable, et la personne a appelé quelqu'un d'autre."""
+    scene = Scene()
+    scene.start()
+    _wait(lambda: scene.dialed == 1)
+    scene.phone.finished.disconnect(scene.phone._note)
+    scene.phone.has_called = is_pressed
+    scene.phone.finished.emit(False)
+    assert scene.end().end is CallEnd.NOT_CALLED
+    assert ("raccroché" in scene.devices.done) is is_pressed
+    assert scene.devices.done[-1] == "rendu"
+
+
 def test_an_app_that_never_answers_does_not_call_later(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ai_call_module, "_DIAL_TIMEOUT_S", 0.05)
     scene = Scene()

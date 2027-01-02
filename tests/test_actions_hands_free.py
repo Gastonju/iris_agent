@@ -345,13 +345,60 @@ def test_an_answer_that_does_not_come_is_not_a_second_press(is_on: bool) -> None
     assert (keypad.called, results, phone.has_called) == ([NUMBER], [is_on], True)
 
 
+def test_a_press_without_an_answer_is_known_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """« Annuler » juste après : sans cela, l'appel partait, et Iris ne disait rien."""
+    monkeypatch.setattr("modules.autonomous_actions.adapters.phone_link._STARTS_S", 5.0)
+    keypad = FakeKeypad()
+
+    def no_answer() -> None:
+        raise PressUnknown
+
+    keypad.on_press = no_answer
+    phone = PhoneLink(open_keypad=lambda: keypad)
+    phone.call(NUMBER)
+    start = time.monotonic()
+    _wait(lambda: phone.has_called)
+    assert time.monotonic() - start < 2
+    keypad.is_on = True
+    _wait_thread("phone-link")
+
+
 @pytest.mark.parametrize(("shown", "is_called"), [(NUMBER, True), ("+33699999999", False)])
 def test_a_call_started_by_the_person_counts(shown: str, is_called: bool) -> None:
     """Vu en vrai le 2027-01-01 : Gaston a appuyé lui-même, et Iris se taisait."""
     # Le grand clavier reste là pendant l'appel, vide. Un autre numéro : l'appel n'est pas le nôtre.
     keypad = FakeKeypad(shown, "")
-    keypad.is_lit, keypad.is_on = False, True
+    keypad.is_lit = False
+    read = keypad.number
+
+    def number() -> str:
+        # Elle appuie une fois le numéro montré.
+        number, keypad.is_on = read(), True
+        return number
+
+    keypad.number = number  # type: ignore[method-assign]
     assert place_call(keypad, NUMBER, Event(), timeout_s=0.1) is is_called
+
+
+def test_the_call_of_someone_else_does_not_count() -> None:
+    """Iris parlerait à la mauvaise personne."""
+    # Un appel était déjà là.
+    keypad = FakeKeypad()
+    keypad.is_lit, keypad.is_on = False, True
+    assert not place_call(keypad, NUMBER, Event(), timeout_s=0.05)
+    # La personne tape un autre numéro, et l'appelle.
+    keypad = FakeKeypad(NUMBER, "+33699999999")
+    keypad.is_lit = False
+    read = keypad.number
+
+    def number() -> str:
+        shown = read()
+        keypad.is_on = shown != NUMBER
+        return shown
+
+    keypad.number = number  # type: ignore[method-assign]
+    assert not place_call(keypad, NUMBER, Event(), timeout_s=0.05)
+    assert keypad.called == []
 
 
 @pytest.mark.parametrize("shown", ["0800003631", "3631"])

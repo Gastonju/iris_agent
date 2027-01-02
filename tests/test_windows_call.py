@@ -66,9 +66,10 @@ class FakeSound:
         if self.losses:
             self.losses -= 1
             raise OSError
-        self.is_listening = True
         for sound in self.sounds:
             on_sound(sound)
+        # Une fois tout envoyé : le test compte ce qui est arrivé.
+        self.is_listening = True
         stopped.wait(5)
         self.is_listening = False
 

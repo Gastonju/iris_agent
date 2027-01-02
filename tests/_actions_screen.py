@@ -247,7 +247,7 @@ class FakeActions(QObject):
         step = next((one for one in self.steps if one.id == step_id), None)
         if step is None or step.status is not StepStatus.DRAFT or step.action != seen:
             return False
-        if missing_fields(seen, NOW):
+        if self.call_need(seen) is not None or missing_fields(seen, NOW):
             return False
         self.confirmed.append(seen)
         opens = isinstance(seen, Booking) or (

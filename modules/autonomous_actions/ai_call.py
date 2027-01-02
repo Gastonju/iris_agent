@@ -442,6 +442,8 @@ class AiCall(QObject):
         if call is None or not call.is_dialed or call.answered.is_set():
             return
         call.is_placed = is_placed
+        # Iris n'a rien pressé : un appel en cours serait celui de la personne, pas à raccrocher.
+        call.is_dialed = is_placed or self._phone.has_called
         call.answered.set()
         if is_placed:
             self._show(RINGING, (_TAKE_OVER, self.take_over), (_HANG_UP, self.hang_up))

@@ -78,7 +78,7 @@ class CallEnd(StrEnum):
     # Iris a fait ce qu'on lui demandait et a dit au revoir.
     DONE = "done"
     NO_ANSWER = "no_answer"
-    # Rien n'est arrivé du téléphone : quelqu'un a peut-être répondu. À la personne de continuer.
+    # Aucun son du téléphone : Iris ne sait pas si on a répondu. À la personne de continuer.
     NOTHING_HEARD = "nothing_heard"
     # L'autre a raccroché, ou ne parle plus.
     CUT = "cut"
@@ -159,8 +159,8 @@ class _Conversation:
     def hold(self) -> CallResult:
         heard = self._listen(_ANSWER_S)
         if not heard:
-            is_deaf = not (self._tools.line.has_sound() or self._tools.line.is_over())
-            return self._ended(CallEnd.NOTHING_HEARD if is_deaf else CallEnd.NO_ANSWER)
+            is_heard = self._tools.line.has_sound()
+            return self._ended(CallEnd.NO_ANSWER if is_heard else CallEnd.NOTHING_HEARD)
         self._add(Turn(is_iris=False, text=heard))
         self._greet()
         while not self._is_finished():
