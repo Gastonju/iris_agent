@@ -16,7 +16,7 @@ import pytest
 from shared import table_file, workbook
 from shared.clean_text import one_line
 from shared.table_cells import Habits, simple_text
-from shared.table_file import read_table_file
+from shared.table_file import open_table, read_table_file
 from shared.table_problem import FileProblem, TableFileError
 
 _TODAY = date(2026, 12, 29)
@@ -162,7 +162,7 @@ def test_sheets_come_in_the_order_the_person_sees(tmp_path: Path, target: str) -
 def test_a_bank_statement_keeps_the_names_of_its_sheets(tmp_path: Path) -> None:
     sheets = [("Compte courant", _row("a")), ("Livret A", _row("b"))]
     path = _workbook(tmp_path / "comptes.xlsx", sheets)
-    assert read_table_file(path, _TODAY) == [["Compte courant"], ["a"], ["Livret A"], ["b"]]
+    assert open_table(path, _TODAY).rows == [["Compte courant"], ["a"], ["Livret A"], ["b"]]
     # Un courtier ne s'en sert pas.
     assert read_table_file(path) == [["a"], ["b"]]
 

@@ -19,6 +19,7 @@ import pytest
 
 from modules.portfolio.adapters.claude_bundle import LINK_PROGRAM
 from modules.writing_coach.language_tool import language_tool_dir
+from shared.pdf_program import READER_PROGRAM
 from shared.voice.voice import voice_dir
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -127,12 +128,13 @@ def test_a_private_file_is_packaged_where_iris_looks_for_it(
 
 
 @pytest.mark.usefixtures("data_dir")
-def test_the_program_that_claude_starts_is_packaged_and_removed_with_iris() -> None:
+def test_the_two_small_programs_are_packaged_and_removed_with_iris() -> None:
     tools = FakeTools()
     tools.run_spec()
     assert tools.programs == {
         "iris-agent": [str(_ROOT / "main.py")],
         LINK_PROGRAM: [str(_ROOT / "iris_mcp.py")],
+        READER_PROGRAM: [str(_ROOT / "iris_pdf.py")],
     }
     installer = _INSTALLER.read_text(encoding="utf-8")
     for name in tools.programs:

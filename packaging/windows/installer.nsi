@@ -40,6 +40,8 @@ LangString IRIS_IS_OPEN ${LANG_ENGLISH} "Iris is open. Right-click its icon near
 LangString IRIS_IS_OPEN ${LANG_FRENCH} "Iris est ouvert. Fais un clic droit sur son icône près de l'horloge, choisis Quitter, puis clique sur Réessayer."
 LangString CLAUDE_IS_OPEN ${LANG_ENGLISH} "Claude is using Iris. Quit Claude, then click Retry."
 LangString CLAUDE_IS_OPEN ${LANG_FRENCH} "Claude se sert d'Iris. Quitte Claude, puis clique sur Réessayer."
+LangString IRIS_IS_READING ${LANG_ENGLISH} "Iris is finishing reading a file. Wait a few minutes, then click Retry."
+LangString IRIS_IS_READING ${LANG_FRENCH} "Iris finit de lire un fichier. Attends quelques minutes, puis clique sur Réessayer."
 
 ; Les fichiers d'un programme ouvert ne se remplacent pas : on demande de le fermer,
 ; sans jamais le tuer.
@@ -60,6 +62,8 @@ LangString CLAUDE_IS_OPEN ${LANG_FRENCH} "Claude se sert d'Iris. Quitte Claude, 
   !insertmacro WaitUntilClosed "iris-agent" IRIS_IS_OPEN
   ; Lancé par Claude, même quand la fenêtre d'Iris est fermée.
   !insertmacro WaitUntilClosed "iris-mcp" CLAUDE_IS_OPEN
+  ; S'arrête tout seul quelques minutes après Iris, au plus tard.
+  !insertmacro WaitUntilClosed "iris-pdf" IRIS_IS_READING
 !macroend
 
 Page directory
@@ -107,6 +111,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\_internal"
   Delete "$INSTDIR\iris-agent.exe"
   Delete "$INSTDIR\iris-mcp.exe"
+  Delete "$INSTDIR\iris-pdf.exe"
   Delete "$INSTDIR\shared.key"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

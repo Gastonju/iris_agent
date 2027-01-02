@@ -28,7 +28,7 @@ from modules.tutor import (
 )
 from modules.tutor import tutor as tutor_module
 from modules.tutor.ai_desk import AiDesk
-from modules.tutor.companion import Showing, Sight
+from modules.tutor.companion import Companion, Showing, Sight
 from modules.tutor.course import Course, CoursePart, course_from_pdf, pdf_key
 from modules.tutor.course_reading import ReadingState
 from modules.tutor.lesson import (
@@ -44,16 +44,17 @@ from modules.tutor.lesson_view import LessonView
 from modules.tutor.notebook import Notebook
 from modules.tutor.outline import Idea, IdeaKind, Outline, Theme
 from modules.tutor.page import FIELD_MARK, Page, PageWindow
-from modules.tutor.panel_views import AI_OFF_TEXTS, AnswerBox
+from modules.tutor.panel_views import AI_OFF_TEXTS, AnswerBox, WaitingView
 from modules.tutor.plan_view import PlanView
 from modules.tutor.practice_choice import PracticeChoice
 from modules.tutor.progress import IdeaProgress, IdeaState, ThemeProgress
 from modules.tutor.quiz import Choice, QuizQuestion, QuizSeries
 from modules.tutor.quiz_view import QuizActions, QuizReport, QuizView
-from modules.tutor.study_page import exercises_of
+from modules.tutor.study_page import Exercise, exercises_of
 from modules.tutor.teacher import Teacher
 from modules.tutor.tutor import Tutor
 from scripts.dev_tutor import demo_ask
+from shared import pdf_program
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n import DEFAULT_LANGUAGE, translator
@@ -62,7 +63,7 @@ from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.module_status import ModuleStatus
 from shared.page_corner.page_corner import PageCorner
-from shared.pdf_text.pdf_file import PdfProblem
+from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.side_panel.parts import text_label
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, THEMES, theme_manager
 from tests._figure_ai import use_figure_ai
@@ -84,9 +85,11 @@ from tests._tutor_scene import (
     right_review,
     wrong_review,
 )
+from tests._tutor_sound import wait_for_threads
 from tests._web_site import diagram_png, use_web_site
 from tests._writing_coach_scene import wait_for
 
+_PDF_ADDRESS = "https://cours.test/td-1.pdf"
 _QUESTION = {
     "is_right": True,
     "feedback": "",
@@ -469,9 +472,13 @@ def test_an_answer_that_arrives_after_closing_is_dropped(
     tutor = make_tutor(ai)
     _see(tutor, Showing.STUCK)
     _click(tutor.corner.card, "Un indice")
+    # Sans rien laisser faire à la fenêtre : la réponse est prête, pas encore reçue.
+    deadline = time.monotonic() + 5
+    while not ai.texts and time.monotonic() < deadline:
+        time.sleep(0.01)
     tutor.panel.close()
-    wait_for(qt_app, lambda: len(ai.texts) == 1)
     QTest.qWait(50)
+    assert len(ai.texts) == 1
     assert not tutor.panel.window.isVisible()
     assert "Indice 1" not in _texts(tutor.panel.window)
 
@@ -1176,6 +1183,112 @@ def test_switching_off_is_remembered(make_tutor: MakeTutor) -> None:
     restarted.stop()
     restarted.start()
     assert restarted.status is ModuleStatus.PAUSED
+
+
+class _EndlessReader:
+    """Un PDF piégé : le petit programme n'en finit pas, tant qu'on ne l'arrête pas."""
+
+    def __init__(self) -> None:
+        self.started = 0
+        self.still_open = 0
+
+    def __call__(self, _question: bytes, cancelled: threading.Event, _longest_s: float) -> bytes:
+        if not cancelled.is_set():
+            self.started += 1
+            self.still_open += 1
+            cancelled.wait(20)
+            self.still_open -= 1
+        raise PdfError(PdfProblem.UNREADABLE)
+
+
+@pytest.fixture
+def endless(monkeypatch: pytest.MonkeyPatch, _pdf_read_here: None) -> _EndlessReader:
+    reader = _EndlessReader()
+    monkeypatch.setattr(pdf_program, "_run", reader)
+    monkeypatch.setattr(session, "_TICK_S", 0.01)
+    return reader
+
+
+def _create_from_a_file(tutor: Tutor, pdf: Path) -> None:
+    """La création attend la lecture commencée dès l'ajout du fichier."""
+    tutor.room.ask_for_course()
+    tutor.room._draft.add_files([pdf])
+    tutor.room.create_course()
+
+
+def _open_from_the_browser(tutor: Tutor, pdf: Path) -> None:
+    tutor.room.open_with_pdf(pdf, QApplication.primaryScreen())
+
+
+def _open_from_a_site(tutor: Tutor, _pdf_of_the_site: Path) -> None:
+    tutor.room.open_with_page("TD 1", "Le texte.", _PDF_ADDRESS, QApplication.primaryScreen())
+
+
+def _ask_for_a_hint(tutor: Tutor, pdf: Path) -> None:
+    exercise = Exercise("Exercice 1", "Exercice 1. Calculer.", pdf=pdf)
+    tutor.panel.help_with("TD 1", exercise, QApplication.primaryScreen())
+
+
+def _be_accompanied(tutor: Tutor, pdf: Path) -> None:
+    reader = FakeReader()
+    reader.page = Page("TD 1.pdf", "Exercice 1. Calculer.", pdf=pdf)
+    tutor._create_reader = lambda: reader
+    tutor.set_enabled(True)
+    tutor._post(Companion.accompany)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        _create_from_a_file,
+        _open_from_the_browser,
+        _open_from_a_site,
+        _ask_for_a_hint,
+        _be_accompanied,
+    ],
+)
+def test_switching_off_stops_the_reading_of_a_pdf(
+    make_tutor: MakeTutor,
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    endless: _EndlessReader,
+    read: Callable[[Tutor, Path], None],
+) -> None:
+    """Piégé, il occuperait le PC cinq minutes de plus, Tutor éteint."""
+    ai = FakeAi()
+    tutor = make_tutor(ai)
+    pdf = _pdf(tmp_path)
+    use_web_site(monkeypatch, {_PDF_ADDRESS: pdf.read_bytes()})
+    read(tutor, pdf)
+    wait_for(qt_app, lambda: endless.still_open == 1)
+    before = time.monotonic()
+    tutor.set_enabled(False)
+    assert time.monotonic() - before < 2
+    wait_for_threads("tutor-ai", "pdf-ahead", "tutor")
+    qt_app.processEvents()
+    assert (endless.started, endless.still_open, ai.texts) == (1, 0, [])
+    # La fenêtre n'attend plus un cours qui ne viendra pas.
+    room = tutor.room.window
+    assert not any(view.isVisibleTo(room) for view in room.findChildren(WaitingView))
+
+
+def test_closing_the_panel_stops_the_reading_of_a_pdf(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path, endless: _EndlessReader
+) -> None:
+    """Fermer et recliquer ajoutait à chaque fois un petit programme."""
+    ai = FakeAi()
+    tutor = make_tutor(ai)
+    for clicks in (1, 2):
+        _ask_for_a_hint(tutor, _pdf(tmp_path))
+        wait_for(qt_app, lambda: endless.still_open == 1)
+        # Un second clic sans fermer remplace la première demande.
+        _ask_for_a_hint(tutor, _pdf(tmp_path))
+        wait_for(qt_app, lambda done=2 * clicks: endless.started == done)
+        tutor.panel.close()
+        wait_for(qt_app, lambda: endless.still_open == 0)
+    wait_for_threads("tutor-ai")
+    assert ai.texts == []
 
 
 def test_a_stopped_session_no_longer_shows_anything(make_tutor: MakeTutor) -> None:

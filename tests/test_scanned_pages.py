@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Event
 
 import pytest
 from PySide6.QtCore import QRectF
@@ -18,14 +17,9 @@ from tests._pdf_files import sentence, write_pdf
 
 
 class _FakeReader:
-    """Donne la taille de l'image, et peut arrêter la lecture."""
-
-    def __init__(self, cancelled: Event | None = None) -> None:
-        self._cancelled = cancelled
+    """Donne la taille de l'image."""
 
     def read(self, picture: QImage) -> PrintedText:
-        if self._cancelled is not None:
-            self._cancelled.set()
         word = QRectF(0, 0, picture.width(), 14)
         return PrintedText(f"{picture.width()} x {picture.height()}", (word,))
 
@@ -57,13 +51,6 @@ def test_a_huge_page_is_drawn_small(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     # Le mot fait toute la largeur : sa place est rendue en points, comme celle de la page.
     [word] = read.areas
     assert (round(word.width()), round(word.height())) == (596, 28)
-
-
-def test_reading_stops_when_cancelled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cancelled = Event()
-    monkeypatch.setattr(scanned_pages, "picture_reader", lambda: _FakeReader(cancelled))
-    document = _opened(write_pdf(tmp_path / "livre.pdf", *[""] * 9))
-    assert len(read_scanned_pages(document, range(9), cancelled)) < 9
 
 
 def test_a_computer_without_a_reader_reads_nothing(tmp_path: Path) -> None:

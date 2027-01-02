@@ -52,6 +52,8 @@ class Problem(StrEnum):
     PAGE_LEFT = "page_left"
     PROTECTED = "protected"
     SCANNED = "scanned"
+    TOO_LONG = "too_long"
+    NO_READER = "no_reader"
     NOT_ALLOWED = "not_allowed"
     CANCELLED = "cancelled"
 

@@ -86,6 +86,11 @@ SENSITIVE_PATH_PREFIXES = (
     "shared/email_address.py",
     "shared/voice/microphone.py",
     "iris_mcp.py",  # ce que Claude peut lire dans Iris
+    # Le programme à part où s'ouvrent les relevés et les cours en PDF, et ce qui l'arrête.
+    "iris_pdf.py",
+    "shared/pdf_program.py",
+    "shared/pdf_answers.py",
+    "shared/process_limits.py",
     "modules/planner/adapters/",  # les agendas Google et Outlook
     "shared/accounts/",  # l'accès aux comptes en ligne
     # L'argent de la personne : ce qu'Iris lit dans ses relevés, la forme

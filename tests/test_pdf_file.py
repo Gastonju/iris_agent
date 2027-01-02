@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
-from threading import Event
 
 import pytest
 from PySide6.QtPdf import QPdfDocument
@@ -38,9 +37,7 @@ def _read_as_pictures(monkeypatch: pytest.MonkeyPatch, text: str) -> list[int]:
     """Donne `text` à chaque page lue comme une image, et note lesquelles le sont."""
     read: list[int] = []
 
-    def read_scanned(
-        _: QPdfDocument, pages: Sequence[int], __: Event | None
-    ) -> dict[int, PrintedText]:
+    def read_scanned(_: QPdfDocument, pages: Sequence[int]) -> dict[int, PrintedText]:
         read.extend(pages)
         return dict.fromkeys(pages, PrintedText(text))
 
@@ -65,6 +62,30 @@ def test_a_mark_on_every_page_does_not_hide_a_scan(
     _read_as_pictures(monkeypatch, _LONG_TEXT)
     scan = write_pdf(tmp_path / "scan.pdf", *[sentence("Scanned with a phone, page 1")] * 2)
     assert read_pdf(scan) == (_LONG_TEXT.strip(),) * 2
+
+
+def test_a_scanned_book_never_keeps_all_its_pictures_in_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Qt ne les oublie qu'en fermant le fichier : il est rouvert de temps en temps."""
+    opened: list[QPdfDocument] = []
+    groups: list[list[int]] = []
+
+    def read_scanned(document: QPdfDocument, pages: Sequence[int]) -> dict[int, PrintedText]:
+        assert all(known.status() is QPdfDocument.Status.Null for known in opened)
+        assert document.status() is QPdfDocument.Status.Ready
+        opened.append(document)
+        groups.append(list(pages))
+        return {page: PrintedText(f"{page} : {_LONG_TEXT}") for page in pages}
+
+    monkeypatch.setattr(pdf_file, "read_scanned_pages", read_scanned)
+    monkeypatch.setattr(pdf_file, "_SCANNED_AT_ONCE", 2)
+    book = write_pdf(tmp_path / "livre.pdf", *[""] * 5)
+    for pdf in (book, book.read_bytes()):
+        assert read_pdf(pdf) == tuple(f"{page} : {_LONG_TEXT}".strip() for page in range(5))
+        assert groups == [[0, 1], [2, 3], [4]]
+        opened.clear()
+        groups.clear()
 
 
 def test_a_real_title_is_better_than_its_picture(

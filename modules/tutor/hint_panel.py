@@ -26,7 +26,7 @@ from modules.tutor.panel_views import (
 )
 from modules.tutor.study_page import Exercise, as_written_in_pdf
 from modules.tutor.teacher import Teacher
-from shared.ask_ai import AiProblem
+from shared.ask_ai import AiError, AiProblem
 from shared.side_panel.ai_off_view import AiOffView
 from shared.side_panel.side_panel import SidePanel
 
@@ -145,6 +145,7 @@ class HintPanel(QObject):
         self._show(ExerciseListView(self._exercises, self._on_choose))
 
     def _show_help(self, current: _Help) -> None:
+        self._desk.forget()
         # Un PDF n'a pas de champ : la réponse s'écrit dans le panneau.
         needs_box = not current.exercise.fields and not current.is_solved
         box = AnswerBox(lambda text: self._read(current, text)) if needs_box else None
@@ -152,7 +153,6 @@ class HintPanel(QObject):
         if current.show_again is None:
             self._ask_first_hint(current)
         else:
-            self._desk.forget()
             current.show_again()
 
     # ─── Demandes à l'IA ──────────────────────────────────────────────────────
@@ -160,9 +160,13 @@ class HintPanel(QObject):
     def _ask_first_hint(self, current: _Help) -> None:
         subjects = [subject.name for subject in self._notebook.subjects()]
         notions = self._notebook.notion_names()
+        cancelled = self._desk.cancelled
 
         def _look(teacher: Teacher) -> tuple[Exercise, FirstHint]:
-            exercise = as_written_in_pdf(current.exercise)
+            exercise = as_written_in_pdf(current.exercise, cancelled)
+            if cancelled.is_set():
+                # Panneau fermé pendant la lecture : inutile de déranger l'IA.
+                raise AiError(AiProblem.FAILED)
             return exercise, teacher.first_hint(exercise, subjects, notions)
 
         self._wait("Iris regarde l'exercice…")

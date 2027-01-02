@@ -7,10 +7,12 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
+from threading import Event
 
 from modules.tutor.page import FIELD_MARK, AnswerField, Page
 from modules.tutor.study_signs import is_exercise_file
-from shared.pdf_text.pdf_file import PdfError, read_pdf
+from shared.pdf_program import read_pdf_safely
+from shared.pdf_text.pdf_file import PdfError
 
 # Edge colle les lignes d'un PDF en ligne : « …of growthProblem 2. ». D'où la majuscule.
 _LINE_START = r"(?:^[^\w\n]{0,3}|(?<=[\w.:;?!)])(?-i:(?=[A-Z])))"
@@ -105,13 +107,17 @@ def page_title(window_title: str) -> str:
     return title if file_name == title else " ".join(file_name.replace("_", " ").split())
 
 
-def exercises_of(page: Page) -> tuple[Exercise, ...]:
+def exercises_of(page: Page, cancelled: Event | None = None) -> tuple[Exercise, ...]:
     """Exercices numérotés de la page, dans l'ordre. Sans numéro, la page entière.
 
     Un PDF de cet ordinateur est lu dans son fichier : le navigateur n'en donne pas toujours
     toutes les pages, ni les retours à la ligne.
+
+    Args:
+        page: La page affichée.
+        cancelled: Arrête la lecture du PDF.
     """
-    if page.pdf is not None and (text := _text_of(page.pdf)):
+    if page.pdf is not None and (text := _text_of(page.pdf, cancelled)):
         page = replace(page, text=text, fields=())
     found, intro = _headers(page.text), ""
     if not found and is_exercise_file(page.title):
@@ -145,15 +151,19 @@ def current_exercise(page: Page, exercises: tuple[Exercise, ...]) -> Exercise:
     return started[-1] if started else exercises[0]
 
 
-def as_written_in_pdf(exercise: Exercise) -> Exercise:
+def as_written_in_pdf(exercise: Exercise, cancelled: Event | None = None) -> Exercise:
     """Le même exercice, lu dans son fichier : à l'écran, un navigateur mélange les formules.
 
     Bloquant : jamais sur le fil Qt.
+
+    Args:
+        exercise: L'exercice, tel que la page le montre.
+        cancelled: Arrête la lecture.
     """
     if exercise.pdf is None:
         return exercise
     try:
-        text = "\n".join(read_pdf(exercise.pdf))
+        text = "\n".join(read_pdf_safely(exercise.pdf, cancelled=cancelled))
     except PdfError:
         return exercise
     written = exercises_of(Page(exercise.pdf.name, text))
@@ -161,20 +171,23 @@ def as_written_in_pdf(exercise: Exercise) -> Exercise:
     return exercise if same is None else replace(exercise, text=same.text, intro=same.intro)
 
 
-def _text_of(pdf: Path) -> str:
+def _text_of(pdf: Path, cancelled: Event | None) -> str:
     """Texte d'un PDF, vide s'il n'est pas lisible."""
     try:
-        return _text_of_version(pdf, pdf.stat().st_mtime_ns)
+        return _text_of_version(pdf, pdf.stat().st_mtime_ns, cancelled)
     except OSError:
         return ""
 
 
 @lru_cache(maxsize=8)
-def _text_of_version(pdf: Path, version: int) -> str:
-    """Gardé en mémoire : les exercices de la page sont cherchés deux fois par seconde."""
+def _text_of_version(pdf: Path, version: int, cancelled: Event | None) -> str:
+    """Gardé en mémoire : les exercices de la page sont cherchés deux fois par seconde.
+
+    `cancelled` compte aussi : ce qu'un Tutor éteint n'a pas fini de lire, le suivant le relit.
+    """
     del version
     try:
-        return "\n".join(read_pdf(pdf, with_formulas=False))
+        return "\n".join(read_pdf_safely(pdf, with_formulas=False, cancelled=cancelled))
     except PdfError:
         return ""
 

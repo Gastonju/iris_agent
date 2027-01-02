@@ -1,8 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
 """Spec PyInstaller : gèle Iris en exécutables autonomes (mode onedir).
 
-Deux programmes dans le même dossier, qui partagent leurs fichiers : `iris-agent` est Iris, et
-`iris-mcp` est la petite partie que Claude lance pour lire ses fiches (`iris_mcp.py`).
+Trois programmes dans le même dossier, qui partagent leurs fichiers : `iris-agent` est Iris,
+`iris-mcp` est la petite partie que Claude lance pour lire ses fiches (`iris_mcp.py`), et `iris-pdf`
+celle où Iris ouvre les PDF, à l'abri (`iris_pdf.py`).
 
 Partagée entre tous les OS cibles (Windows/macOS/Linux) — un seul fichier,
 jamais de spec dupliquée par OS : seule la commande qui l'invoque
@@ -87,7 +88,7 @@ def freeze(script, name, datas):
         bootloader_ignore_signals=False,
         strip=False,
         upx=False,
-        # Aucun des deux n'ouvre de fenêtre noire : Claude parle au second par des tuyaux.
+        # Aucun n'ouvre de fenêtre noire : on parle aux deux petits par des tuyaux.
         console=False,
         icon=str(PROJECT_ROOT / "assets" / "icon" / "icon.png"),
     )
@@ -114,6 +115,7 @@ iris = freeze(
 coll = COLLECT(
     *iris,
     *freeze("iris_mcp.py", "iris-mcp", []),
+    *freeze("iris_pdf.py", "iris-pdf", []),
     *prepared,
     strip=False,
     upx=False,

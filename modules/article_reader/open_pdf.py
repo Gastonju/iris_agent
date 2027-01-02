@@ -12,21 +12,18 @@ import os
 import platform
 import re
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event
 from typing import Any, Protocol
 from urllib.parse import unquote, urlsplit
 
-from PySide6.QtPdf import QPdfDocument
-
 from modules.article_reader.reading import Problem, ReadingError, SourceText
 from shared import ui_automation
 from shared.pdf_figures import figures_of
-from shared.pdf_text.pdf_file import PdfError, read_pdf
-from shared.pdf_text.pdf_formulas import ordered_passage, without_shuffled_formulas
+from shared.pdf_program import PdfQuestion, ask_pdf_program, read_pdf_safely
+from shared.pdf_text.pdf_file import PdfError
+from shared.pdf_text.pdf_formulas import has_shuffled_formulas, without_shuffled_formulas
 from shared.text_selection.pdf_readers import CHROMIUM_PDF_VIEWER_URL, is_pdf_window
 from shared.web_file import web_pdf
 
@@ -229,16 +226,18 @@ def read_pdf_file(pdf: Path | bytes, cancelled: Event) -> SourceText:
 
     Args:
         pdf: Fichier, ou son contenu.
-        cancelled: Arrête la lecture des pages scannées et des schémas.
+        cancelled: Arrête la lecture.
 
     Raises:
-        ReadingError: Fichier protégé, abîmé, ou sans texte lisible.
+        ReadingError: Fichier protégé, abîmé, trop long, piégé ou sans texte lisible, petit
+            programme absent, ou lecture abandonnée.
     """
     try:
-        pages = read_pdf(pdf, max_pages=None, cancelled=cancelled)
+        pages = read_pdf_safely(pdf, every_page=True, cancelled=cancelled)
         source = SourceText(pages, numbered=True, figures=figures_of(pdf))
     except PdfError as error:
-        raise ReadingError(Problem(error.problem.value)) from None
+        problem = Problem.CANCELLED if cancelled.is_set() else Problem(error.problem.value)
+        raise ReadingError(problem) from None
     except OSError:
         raise ReadingError(Problem.UNREADABLE) from None
     return source.with_figures(None, cancelled)
@@ -249,6 +248,9 @@ def read_web_pdf(address: str, cancelled: Event) -> SourceText | None:
 
     Returns:
         `None` si le site ne le donne pas, souvent parce qu'il demande un compte.
+
+    Raises:
+        ReadingError: Lecture abandonnée.
     """
     pdf = web_pdf(address, cancelled)
     if pdf is None:
@@ -256,40 +258,40 @@ def read_web_pdf(address: str, cancelled: Event) -> SourceText | None:
     try:
         return read_pdf_file(pdf, cancelled)
     except ReadingError as error:
+        if error.problem is Problem.CANCELLED:
+            raise
         logger.info("PDF du site illisible : %s.", error.problem)
         return None
 
 
-def read_passage(passage: str, path: Path | None) -> SourceText:
-    """Texte sélectionné, formules lisibles.
+def read_passage(
+    passage: str, path: Path | None = None, cancelled: Event | None = None
+) -> SourceText:
+    """Texte sélectionné, formules lisibles. Bloquant avec un fichier : jamais sur le fil Qt.
 
     Args:
         passage: Texte tel que l'application l'a copié.
         path: PDF affiché, d'où le passage vient peut-être.
+        cancelled: Arrête la recherche du passage dans ce PDF.
+
+    Raises:
+        ReadingError: Lecture abandonnée.
     """
     ordered = None
-    if path is not None:
+    if path is not None and has_shuffled_formulas(passage):
         try:
-            with _opened(path) as document:
-                ordered = ordered_passage(document, passage)
-        except ReadingError:
+            ordered = ask_pdf_program(
+                PdfQuestion.PASSAGE, path, _text_of_answer, cancelled=cancelled, passage=passage
+            )
+        except PdfError:
+            if cancelled is not None and cancelled.is_set():
+                raise ReadingError(Problem.CANCELLED) from None
             logger.info("PDF affiché illisible : le passage est lu tel quel.")
     return SourceText((ordered or without_shuffled_formulas(passage),))
 
 
-@contextmanager
-def _opened(path: Path) -> Iterator[QPdfDocument]:
-    document = QPdfDocument()
-    error = document.load(str(path))
-    if error is QPdfDocument.Error.IncorrectPassword:
-        raise ReadingError(Problem.PROTECTED)
-    if error is not QPdfDocument.Error.None_:
-        logger.info("PDF illisible : %s.", error.name)
-        raise ReadingError(Problem.UNREADABLE)
-    try:
-        yield document
-    finally:
-        document.close()
+def _text_of_answer(found: Any) -> str:
+    return str(found["text"] or "")
 
 
 def checked_source(source: SourceText) -> SourceText:

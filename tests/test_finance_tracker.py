@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from threading import Event
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -22,7 +23,7 @@ from shared.app_settings import SettingsStore
 from shared.bookkeeping import PartChoice
 from shared.launcher.finance_controls import FinanceControls
 from shared.module_status import ModuleStatus
-from shared.table_file import FileProblem
+from shared.table_file import FileProblem, OpenedTable
 from tests._finance import MAIN, SAVINGS, TODAY, ledger, operation
 from tests._finance_desk import FIRST_FILE, SECOND_FILE, Desk, keep_new
 from tests._holdings import FakeVault
@@ -278,6 +279,22 @@ def test_cancelling_throws_away_an_answer_that_comes_late(desk: Desk) -> None:
     finance.forget_file()
     desk.later.go()
     assert (finance.is_reading_file, finance.statement, finance.file_problem) == (False, None, None)
+
+
+def test_cancelling_stops_the_reading_of_a_pdf(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    finance = desk.open()
+    given_up: list[bool] = []
+
+    def open_table(_path: Path, _today: date, cancelled: Event) -> OpenedTable:
+        for stop in (lambda: None, finance.forget_file):
+            stop()
+            given_up.append(cancelled.is_set())
+        return OpenedTable([])
+
+    monkeypatch.setattr("modules.finance_tracker.finance_tracker.open_table", open_table)
+    finance.read_file(desk.folder / "releve.pdf")
+    desk.later.go()
+    assert given_up == [False, True]
 
 
 def test_two_files_read_at_once_show_the_last(desk: Desk) -> None:

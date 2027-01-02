@@ -21,7 +21,7 @@ from modules.finance_tracker.use_cases.read_statement import read_statement
 from modules.finance_tracker.use_cases.read_surroundings import has_a_number
 from modules.finance_tracker.use_cases.save_statement import add_statement, find_account
 from shared.bookkeeping import PartChoice
-from shared.table_file import read_table_file
+from shared.table_file import open_table
 from tests._finance import MAIN, SAVINGS, TODAY, found, ledger, operation
 from tests._finance import statement as read_before
 from tests._statement_text import amounts, labels, read
@@ -163,7 +163,7 @@ def test_the_sheets_of_a_workbook_are_accounts(tmp_path: Path) -> None:
         ("Livret A", head + _row("14/12/2026", "INTERETS", "20,00")),
     ]
     path = _workbook(tmp_path / "comptes.xlsx", sheets)
-    statement = read_statement(read_table_file(path, TODAY), TODAY)
+    statement = read_statement(open_table(path, TODAY).rows, TODAY)
     assert _named(statement) == {"Compte courant": ["1850.00"], "Livret A": ["20.00"]}
 
 

@@ -76,7 +76,7 @@ class TutorSession:
             self._on_status(ModuleStatus.UNAVAILABLE)
             return
         self._on_status(ModuleStatus.RUNNING)
-        self._follow(Companion(reader))
+        self._follow(Companion(reader, stopping=self._stopping))
 
     def _follow(self, companion: Companion) -> None:
         shown = NOTHING

@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import TypeVar
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QSize, QSizeF, Qt
 from PySide6.QtGui import QFont, QImage, QImageReader, QImageWriter, QPainter
@@ -25,6 +26,8 @@ _MAX_JPEG_BYTES = 150_000
 _QUALITIES = (80, 65, 50, 35, 20)
 _MAX_IMAGE_PIXELS = 40_000_000
 _IMAGE_FORMATS = frozenset({b"png", b"jpeg", b"webp", b"gif"})
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -52,9 +55,13 @@ def draw_sheets(figures: Sequence[FigureDrawing], max_sheets: int) -> list[Figur
         figures: Figures, au plus `max_sheets * FIGURES_PER_SHEET`.
         max_sheets: Nombre d'images au plus.
     """
-    count = max(1, math.ceil(len(figures) / max_sheets))
-    groups = (figures[start : start + count] for start in range(0, len(figures), count))
-    return [_sheet(group) for group in groups]
+    return [_sheet(group) for group in _groups(figures, max_sheets)]
+
+
+def rooms(count: int, max_sheets: int) -> list[QSizeF]:
+    """Place que `draw_sheets` donnera à chaque figure : de quoi les dessiner d'avance."""
+    groups = _groups(range(count), max_sheets)
+    return [_room(len(group)) for group in groups for _ in group]
 
 
 def readable_picture(
@@ -127,8 +134,19 @@ def light_jpeg(image: QImage) -> bytes:
     return data
 
 
+def _groups(figures: Sequence[_T], max_sheets: int) -> list[Sequence[_T]]:
+    """Les figures de chaque image."""
+    count = max(1, math.ceil(len(figures) / max_sheets))
+    return [figures[start : start + count] for start in range(0, len(figures), count)]
+
+
+def _room(count: int) -> QSizeF:
+    """Place de chaque figure sur une image qui en porte `count`."""
+    return QSizeF(MAX_WIDTH_PX, MAX_HEIGHT_PX / count - _LABEL_PX)
+
+
 def _sheet(figures: Sequence[FigureDrawing]) -> FigureSheet:
-    room = QSizeF(MAX_WIDTH_PX, MAX_HEIGHT_PX / len(figures) - _LABEL_PX)
+    room = _room(len(figures))
     pictures = [figure.draw(room) for figure in figures]
     width = max(picture.width() for picture in pictures)
     height = sum(picture.height() + _LABEL_PX for picture in pictures)

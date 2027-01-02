@@ -56,6 +56,10 @@ PDF_PROBLEM_MESSAGES = {
     PdfProblem.PROTECTED: "Ce PDF est protégé par un mot de passe. Colle plutôt le texte du cours.",
     PdfProblem.SCANNED: "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte. Colle "
     "plutôt le texte du cours.",
+    PdfProblem.TOO_LONG: "Ce PDF est trop long à lire. Essaie un fichier plus court, ou colle le "
+    "texte du cours.",
+    PdfProblem.NO_READER: "Il manque à Iris la pièce qui lit les PDF. Réinstalle Iris, ou colle le "
+    "texte du cours.",
 }
 NO_VIDEO_TEXT = (
     "Iris ne peut pas encore écouter une vidéo en direct sur cet ordinateur. Choisis le fichier de "

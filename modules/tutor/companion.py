@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
+from threading import Event
 
 from modules.tutor.page import AnswerField, Page, PageReader, PageWindow, shows_pdf
 from modules.tutor.study_page import Exercise, current_exercise, exercises_of
@@ -110,15 +111,23 @@ class _Work:
 class Companion:
     """Appelé plusieurs fois par seconde, dit à chaque fois ce qu'il faut afficher."""
 
-    def __init__(self, reader: PageReader, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        reader: PageReader,
+        clock: Callable[[], float] = time.monotonic,
+        *,
+        stopping: Event | None = None,
+    ) -> None:
         """Prépare le suivi.
 
         Args:
             reader: Donne la page affichée.
             clock: Horloge, en secondes.
+            stopping: Levé quand le Tutor s'éteint : la lecture d'un PDF s'arrête aussitôt.
         """
         self._reader = reader
         self._clock = clock
+        self._stopping = stopping
         self._pages: dict[tuple[int, str], _KnownPage] = {}
         self._works: dict[tuple[tuple[int, str], str], _Work] = {}
         self._last_tick = clock()
@@ -240,7 +249,7 @@ class Companion:
         if page is None or is_video(page.address):
             # Le texte d'une page de vidéos est celui des commentaires et des autres vidéos.
             return Sight(Showing.PILL, window, page)
-        exercises = exercises_of(page)
+        exercises = exercises_of(page, self._stopping)
         current = current_exercise(page, exercises)
         for exercise in exercises:
             work = self._work(window, exercise)

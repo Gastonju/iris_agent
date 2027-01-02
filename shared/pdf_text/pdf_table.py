@@ -128,8 +128,7 @@ def read_pdf_table(path: Path, today: date, max_pages: int) -> list[list[str]]:
         max_pages: Au-delà, le fichier est refusé en entier.
 
     Raises:
-        PdfError: Fichier absent, abîmé, protégé, ou fait d'images.
-        TooManyPagesError: Il a plus de `max_pages` pages, ou une page démesurée.
+        PdfError: Fichier absent, abîmé, protégé, fait d'images, ou trop long (voir `read_words`).
     """
     pages = read_words(path, max_pages)
     height = median(word.height for words in pages for word in words) or 1.0

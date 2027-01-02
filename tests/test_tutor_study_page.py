@@ -172,11 +172,11 @@ def test_an_unreadable_scan_is_not_read_again_and_again(
 ) -> None:
     readings: list[Path] = []
 
-    def read(path: Path, *, with_formulas: bool) -> tuple[str, ...]:
+    def read(path: Path, **_: object) -> tuple[str, ...]:
         readings.append(path)
         raise PdfError(PdfProblem.SCANNED)
 
-    monkeypatch.setattr(study_page, "read_pdf", read)
+    monkeypatch.setattr(study_page, "read_pdf_safely", read)
     page = replace(_page("TD.pdf", ""), pdf=write_pdf(tmp_path / "TD.pdf", ""))
     for _ in range(3):
         exercises_of(page)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -22,6 +23,7 @@ from modules.tutor.course import (
     with_figures,
 )
 from shared.ask_ai import AiError, AiProblem
+from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from tests._figure_ai import use_figure_ai
 from tests._pdf_files import curve, sentence, write_pdf
 from tests._web_site import diagram_png, use_web_site
@@ -111,7 +113,13 @@ def test_a_student_who_waits_does_not_wait_for_the_pictures(
 
 def test_a_pdf_is_read_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     read: list[Path] = []
-    monkeypatch.setattr("modules.tutor.course.read_pdf", lambda path: read.append(path) or ("Un",))
+
+    def read_pdf(path: Path, *, cancelled: Event | None) -> tuple[str, ...]:
+        del cancelled
+        read.append(path)
+        return ("Un",)
+
+    monkeypatch.setattr("modules.tutor.course.read_pdf_safely", read_pdf)
     path = tmp_path / "cours.pdf"
     path.write_bytes(b"un")
     assert pdf_pages(path) == pdf_pages(path) == ("Un",)
@@ -120,6 +128,34 @@ def test_a_pdf_is_read_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     path.write_bytes(b"deux")
     pdf_pages(path)
     assert len(read) == 2
+
+
+def test_a_pdf_that_cannot_be_read_is_waited_for_only_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Iris l'a déjà lu d'avance jusqu'à la limite : l'élève n'attend pas cinq minutes de plus."""
+    read: list[Path] = []
+
+    def read_pdf(path: Path, *, cancelled: Event | None) -> tuple[str, ...]:
+        del cancelled
+        read.append(path)
+        raise PdfError(PdfProblem.TOO_LONG)
+
+    monkeypatch.setattr("modules.tutor.course.read_pdf_safely", read_pdf)
+    path = tmp_path / "cours.pdf"
+    path.write_bytes(b"un")
+    for readings in (1, 1, 2):
+        with pytest.raises(PdfError) as caught:
+            pdf_pages(path)
+        assert (caught.value.problem, len(read)) == (PdfProblem.TOO_LONG, readings)
+    # Une lecture abandonnée ne dit rien du fichier.
+    given_up = Event()
+    given_up.set()
+    path.write_bytes(b"deux")
+    for readings in (3, 4):
+        with pytest.raises(PdfError):
+            pdf_pages(path, given_up)
+        assert len(read) == readings
 
 
 _WEB_COURSE = "https://cours.test/chapitre-4"
