@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from functools import partial
 
@@ -22,12 +23,17 @@ from shared.launcher.dashboard import (
 from shared.launcher.finance_controls import CategoryTotalItem, FinanceControls, MonthReportItem
 from shared.launcher.finance_page import (
     FinancePage,
+    MonthBar,
+    MonthChoice,
     build_no_operation_card,
+    knows_month,
     make_amount_field,
+    month_to_show,
     typed_amount,
 )
 from shared.launcher.finance_words import (
     OPERATIONS,
+    OVERVIEW,
     SPENDING,
     TO_SORT,
     amount_text,
@@ -35,10 +41,8 @@ from shared.launcher.finance_words import (
     counted,
     currency_unit,
     missing_text,
-    month_title,
     over_text,
     refused_amount_text,
-    until_text,
 )
 from shared.launcher.holdings_form import plain_number
 from shared.launcher.widgets import make_label, make_line, make_paragraph, swap_widget
@@ -52,20 +56,28 @@ class BudgetPage(FinancePage):
     """Ce qui reste à dépenser, puis une ligne par catégorie."""
 
     def __init__(
-        self, theme: Theme, finance: FinanceControls, on_open: Callable[[str, str], None]
+        self,
+        theme: Theme,
+        finance: FinanceControls,
+        choice: MonthChoice,
+        on_open: Callable[[str, str], None],
     ) -> None:
-        """Construit la page, sur le dernier mois connu.
+        """Construit la page, sur le mois choisi.
 
         Args:
             theme: Thème actif.
             finance: Le module.
+            choice: Le mois regardé, partagé avec les autres onglets.
             on_open: Appelé avec le titre d'un onglet à ouvrir, et la seule catégorie à y montrer.
         """
         super().__init__(theme, finance)
+        self._choice = choice
         # Rien de ce qui se clique n'est refait : cliquer fait d'abord quitter le champ, dont le
         # budget s'enregistre, et la page change avant la fin du clic.
+        self._months = MonthBar(theme, self._open_month)
+        self._layout.insertWidget(0, self._months)
         see = make_more_button(theme, category_name(TO_SORT), tr("Les classer"))
-        see.clicked.connect(lambda: on_open(OPERATIONS, TO_SORT))
+        see.clicked.connect(lambda: self._sort(on_open))
         self._unsorted, layout = make_chart_card(theme, category_name(TO_SORT), action=see)
         self._unsorted_text = make_paragraph("", theme.slate_600, size=12)
         layout.addWidget(self._unsorted_text)
@@ -79,6 +91,23 @@ class BudgetPage(FinancePage):
         for card in (self._unsorted, self._card):
             self._layout.addWidget(card)
         self.refresh()
+
+    def _open_month(self, month: date) -> None:
+        self._choice.open(month, self._finance.months)
+        self.refresh()
+
+    def _report(self) -> MonthReportItem | None:
+        finance = self._finance
+        if not finance.months:
+            return None
+        return finance.report(month_to_show(finance, self._choice.month))
+
+    def _sort(self, on_open: Callable[[str, str], None]) -> None:
+        """Là où un clic suffit pour plusieurs opérations, tant qu'Iris en propose."""
+        if self._finance.proposed:
+            on_open(OVERVIEW, "")
+        else:
+            on_open(OPERATIONS, TO_SORT)
 
     def _build_lines(self, layout: QVBoxLayout) -> dict[str, _BudgetLine]:
         grid = QGridLayout()
@@ -108,12 +137,13 @@ class BudgetPage(FinancePage):
     def refresh(self) -> None:
         """Met à jour les lignes sur place, sans toucher à un champ en cours de saisie."""
         super().refresh()
-        months = self._finance.months
-        report = self._finance.report(months[-1]) if months else None
+        report = self._report()
+        self._months.setVisible(report is not None)
         self._card.setVisible(report is not None)
         self._unsorted.setVisible(report is not None and report.unsorted > 0)
         if report is None:
             return
+        self._months.show_month(self._finance.months, report)
         self._unsorted_text.setText(
             counted(
                 report.unsorted,
@@ -124,41 +154,51 @@ class BudgetPage(FinancePage):
             )
         )
         totals = {total.category: total for total in report.totals}
+        is_known = knows_month(self._finance, report)
         for category, line in self._lines.items():
-            line.show_total(totals.get(category), report.currency)
+            line.show_total(totals.get(category), report.currency, is_known=is_known)
 
     def _content(self) -> list[QWidget]:
-        theme, finance = self._theme, self._finance
-        if not finance.months:
-            return [build_no_operation_card(theme, finance)]
-        report = finance.report(finance.months[-1])
-        days = until_text(report.until, report.since)
-        title = " · ".join(filter(None, (month_title(report.month), days)))
-        widgets: list[QWidget] = [make_paragraph(title, theme.slate_900, size=16, bold=True)]
-        if report.missing:
-            widgets.append(make_paragraph(missing_text(report.missing), theme.amber_dark))
-        return [*widgets, self._figures(report)]
+        report = self._report()
+        if report is None:
+            return [build_no_operation_card(self._theme, self._finance)]
+        figures = self._figures(report)
+        if not report.missing:
+            return [figures]
+        return [make_paragraph(missing_text(report.missing), self._theme.amber_dark), figures]
 
     def _figures(self, report: MonthReportItem) -> QWidget:
         """Ce qui reste, ou de combien c'est dépassé. Sans aucun budget, la dépense du mois."""
         theme, currency = self._theme, report.currency
+        is_known = knows_month(self._finance, report)
         # Seules les catégories qui ont un budget se comparent à lui.
         planned = [total for total in report.totals if total.budget is not None]
         whole = sum((total.budget or _NOTHING for total in planned), _NOTHING)
         spent = sum((total.spent for total in planned), _NOTHING)
         is_over = spent > whole
+        # Sans relevé, la dépense est inconnue : seul le total des budgets peut se dire.
         figures = [
-            (tr("Dépassement") if is_over else tr("Reste du budget"), abs(whole - spent), ""),
-            (tr("Dépensé sur ces budgets"), spent, tr("Dans les catégories qui en ont un.")),
+            (
+                tr("Dépassement") if is_over else tr("Reste du budget"),
+                abs(whole - spent) if is_known else None,
+                "",
+            ),
+            (
+                tr("Dépensé sur ces budgets"),
+                spent if is_known else None,
+                tr("Dans les catégories qui en ont un."),
+            ),
             (tr("Total des budgets"), whole, ""),
         ]
         if not planned:
-            figures = [(tr("Dépensé"), report.spent, tr("Toutes catégories confondues."))]
+            spent_in_all = report.spent if is_known else None
+            figures = [(tr("Dépensé"), spent_in_all, tr("Toutes catégories confondues."))]
         # Une carte forte est de la couleur d'Iris : celle d'un dépassement est rouge.
         strong = replace(theme, teal=theme.red) if is_over else theme
         cards: list[QWidget] = []
         for title, amount, note in figures:
-            figure = Figure(title, amount_text(amount, currency), note=note)
+            text = "–" if amount is None else amount_text(amount, currency)
+            figure = Figure(title, text, note=note)
             cards.append(make_figure_card(theme if cards else strong, figure, is_strong=not cards))
         return make_row(*cards)
 
@@ -209,24 +249,25 @@ class _BudgetLine:
         self._unit = make_label("", color=theme.slate_600, size=12)
         grid.addWidget(self._unit, row, 4, middle)
 
-    def show_total(self, total: CategoryTotalItem | None, currency: str) -> None:
+    def show_total(self, total: CategoryTotalItem | None, currency: str, *, is_known: bool) -> None:
         """Montre où en est la catégorie.
 
         Args:
             total: Ce qu'elle a coûté ce mois-ci, `None` si elle n'a ni opération ni budget.
             currency: Devise montrée.
+            is_known: Faux pour un mois sans relevé : sa dépense est inconnue, ce n'est pas zéro.
         """
         spent = total.spent if total else _NOTHING
         budget, excess = (total.budget, total.excess) if total else (None, _NOTHING)
-        self._spent.setText(amount_text(spent, currency))
+        self._spent.setText(amount_text(spent, currency) if is_known else "–")
         self._unit.setText(currency_unit(currency))
         self._over.setText(over_text(excess, currency))
         self._over.setVisible(bool(excess))
         rest = amount_text(_NOTHING if budget is None else budget - spent, currency)
         self._note.setText(tr("reste {amount}").format(amount=rest))
-        self._note.setVisible(budget is not None and not excess)
+        self._note.setVisible(is_known and budget is not None and not excess)
         bar = QWidget()
-        if budget is not None:
+        if is_known and budget is not None:
             color = self._theme.red if excess else self._theme.chart[0]
             # Une catégorie plus remboursée que payée n'a rien pris sur son budget.
             bar = Bar(self._theme, float(max(spent, _NOTHING)), float(budget), color)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date, timedelta
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook
@@ -50,6 +51,7 @@ from shared.launcher.ideas_page import (
     OBSTACLE_LABELS,
     REGION_LABELS,
     THEME_LABELS,
+    IdeasPage,
     arguments_against,
     bets_text,
     build_new_ideas_card,
@@ -123,19 +125,133 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
     translator.set_language(DEFAULT_LANGUAGE)
 
 
-def _page(module: Portfolio) -> PortfolioScreen:
-    """L'onglet « Sociétés à étudier », tel qu'il s'ouvre dans la fenêtre."""
+def _buttons(widget: QWidget) -> set[str]:
+    """Textes des boutons affichés."""
+    return {b.text() for b in widget.findChildren(QPushButton) if b.isVisibleTo(widget)}
+
+
+def _page(module: Portfolio, *, is_open: bool = True) -> PortfolioScreen:
+    """L'onglet « Sociétés à étudier », dans la fenêtre, avec sa liste ouverte s'il y en a une."""
     screen = PortfolioScreen(theme_manager.current, module, lambda: None)
     shown_button(screen, "Sociétés à étudier").click()
-    # Ce que fait l'application au tour de boucle suivant : l'onglet d'avant disparaît.
+    if is_open and "Voir la liste" in _buttons(screen):
+        shown_button(screen, "Voir la liste").click()
+    # Ce que fait l'application au tour de boucle suivant : ce qui a été remplacé disparaît.
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     return screen
+
+
+class TestThePastFirst:
+    """Ce tri a perdu sur le passé : cela se lit en grand, et la liste attend un clic."""
+
+    def test_the_list_opens_only_after_a_click(self, make: Make) -> None:
+        ideas = (idea("1", name="First Inc."), idea("2", name="Other Inc."))
+        module = make(ideas=ideas, bets=1.2)
+        page = _page(module, is_open=False)
+        said = shown_text(page)
+        assert "2 sociétés à étudier\nLeurs ventes montent fort" in said
+        for hidden in ("First Inc.", "Other Inc.", "De 100,00 €", "l'équivalent de"):
+            assert hidden not in said, hidden
+        assert "Filtrer" not in _buttons(page)
+        # Ce qui aide à juger le tri, lui, n'attend pas de clic.
+        for told in ("Les limites de ce tri", "Ce que les sociétés trouvées sont devenues"):
+            assert told in said, told
+        shown_button(page, "Voir la liste").click()
+        said = shown_text(page)
+        assert "First Inc." in said and "Other Inc." in said
+        assert "Filtrer" in _buttons(page) and "Voir la liste" not in _buttons(page)
+        module.changed.emit()
+        assert "First Inc." in shown_text(page)
+
+    def test_a_single_company_is_written_in_the_singular(self, make: Make) -> None:
+        assert "1 société à étudier\n" in shown_text(_page(make(), is_open=False))
+
+    def test_the_share_that_made_money_is_the_first_thing_read(self, make: Make) -> None:
+        page = _page(make())
+        said = shown_text(page)
+        in_order = (
+            "46 %\ndes sociétés trouvées par ce tri ont gagné de l'argent en un an",
+            "55 %\ndes sociétés prises au hasard en ont gagné",
+            "vient des dates d'achat, et la chance peut expliquer le reste.",
+            "35 / 104\nont fait mieux que ce fonds en un an",
+            "−16 points",
+            "1 sur 5",
+            "Ce sont des sociétés à étudier, pas de bonnes affaires.",
+            "Leurs ventes montent fort",
+            "Company Inc.",
+        )
+        places = [said.index(text) for text in in_order]
+        assert places == sorted(places)
+        assert ideas_page.PAST_WARNING in told_text(page)
+        found, at_random = (bar._share for bar in page.findChildren(Bar)[:2])
+        assert (round(found, 2), at_random) == (0.46, 0.55)
+
+    def test_a_closed_list_says_that_a_filter_is_on(self, make: Make) -> None:
+        """Sinon « 1 société » se lirait comme tout ce que le tri a trouvé."""
+        module = make(ideas=(idea("1"), proven_idea("2")))
+        filtered = "Ton filtre est actif"
+        said = shown_text(_page(module, is_open=False))
+        assert "2 sociétés à étudier" in said and filtered not in said
+        module.choose_region("united_states", True)
+        said = shown_text(_page(module, is_open=False))
+        assert "1 société à étudier" in said and filtered in said
+
+    def test_a_closed_list_says_it_is_in_euros(self, make: Make) -> None:
+        page = _page(make(), is_open=False)
+        pick(page, "Devise", "Yen")
+        assert "Voici la liste en euros." in shown_text(page)
+
+    def test_a_company_is_new_until_it_has_been_shown(
+        self, make: Make, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        module, seen = make(), []
+        monkeypatch.setattr(module, "mark_seen", lambda: seen.append(True))
+        page = IdeasPage(theme_manager.current, module, on_company=print)
+        assert not seen
+        shown_button(page, "Voir la liste").click()
+        assert seen
+
+    def test_with_no_company_the_reason_and_the_choices_need_no_click(self, make: Make) -> None:
+        page = _page(make(ideas=()), is_open=False)
+        said = shown_text(page)
+        assert "Filtrer" in _buttons(page) and "Voir la liste" not in _buttons(page)
+        assert said.index("46 %") < said.index("Rien à étudier cette semaine")
+
+    def test_changing_a_choice_that_left_nothing_does_not_close_the_list(self, make: Make) -> None:
+        module = make()
+        module.choose_theme("health", True)
+        page = _page(module, is_open=False)
+        assert "Aucune société dans tes choix en ce moment." in shown_text(page)
+        shown_button(page, "Filtrer (1)").click()
+        shown_button(page, "Santé").click()
+        assert "De 100,00 €" in shown_text(page) and "Tes thèmes" in shown_text(page)
+
+    def test_the_big_figures_say_the_same_as_the_warning(self) -> None:
+        """Ils sont écrits à deux endroits : en changer un seul tromperait."""
+        warning = ideas_page.PAST_WARNING
+        won, found = ideas_page._PAST_WON, ideas_page._PAST_FOUND
+        assert f"Sur les {found} sociétés américaines trouvées, {won} ont gagné" in warning
+        assert f"soit {percent(won / found)}" in warning.replace("46 %", percent(0.46))
+        assert f"{ideas_page._PAST_WON_AT_RANDOM * 100:.0f} %" in warning
+        assert f"{ideas_page._PAST_AHEAD} seulement ont fait mieux" in warning
+        (lead, margin), (half, lost) = ideas_page.PAST_FIGURES
+        assert lead == "−16 points" and "16 points de moins" in warning
+        assert "de 5 à 26" in margin and "de 5 à 26" in warning
+        assert half == "1 sur 5" and f"une sur cinq {lost}" in warning
+
+    def test_the_figures_are_the_same_in_english(self) -> None:
+        for text in (
+            ideas_page.PAST_WARNING,
+            *(t for pair in ideas_page.PAST_FIGURES for t in pair),
+        ):
+            english = re.sub("month by month|one in five", "", _EN_TRANSLATIONS[text])
+            assert re.findall(r"\d+", english) == re.findall(r"\d+", text), text
 
 
 class TestIdeaCard:
     """Une idée n'est jamais montrée sans ce qui la contredit, ses dates et ses sources."""
 
-    def test_everything_needed_to_judge_it_is_there_without_a_click(self, make: Make) -> None:
+    def test_everything_needed_to_judge_it_is_on_its_card(self, make: Make) -> None:
         said = shown_text(_page(make()))
         for text in (
             DISCLAIMER,
@@ -242,7 +358,7 @@ class TestIdeaCard:
     def test_a_forecast_is_drawn_up_to_its_top(self, make: Make) -> None:
         found = idea(growth=0.5, growth_before=0.2, forecast=SalesForecast(140, 160, 100))
         page = _page(make(ideas=(found,)))
-        assert [round(bar._share, 2) for bar in page.findChildren(Bar)][:3] == [0.33, 0.83, 1.0]
+        assert [round(bar._share, 2) for bar in page.findChildren(Bar)][2:5] == [0.33, 0.83, 1.0]
 
     def test_a_year_that_is_not_the_latest_says_its_date(self, make: Make) -> None:
         """S'il manque un trimestre, le calcul part du dernier exercice : neuf mois d'écart."""
@@ -404,24 +520,6 @@ class TestIdeaCard:
         assert "L'action sur un an : inconnu" in said
         assert "Ces comptes-là doivent sortir avant le 30 mars 2027 environ." in said
         assert "attendus vers" not in said
-
-    def test_the_bad_result_on_the_past_is_said_before_any_idea(self, make: Make) -> None:
-        page = _page(make())
-        said = shown_text(page)
-        found = "35 / 104\nsociétés ont fait mieux, un an après, qu'un fonds"
-        limit = "Ce sont des sociétés à étudier, pas de bonnes affaires."
-        assert said.index(found) < said.index(limit) < said.index("Company Inc.")
-        assert ideas_page.PAST_WARNING in told_text(page)
-
-    def test_the_big_figures_say_the_same_as_the_warning(self) -> None:
-        """Ils sont écrits à deux endroits : en changer un seul tromperait."""
-        warning = ideas_page.PAST_WARNING
-        assert f"Sur les {ideas_page._PAST_FOUND} sociétés" in warning
-        assert f"{ideas_page._PAST_AHEAD} seulement ont fait mieux" in warning
-        (lead, margin), (half, lost) = ideas_page.PAST_FIGURES
-        assert lead == "−16 points" and "16 points de moins" in warning
-        assert "de 5 à 26" in margin and "de 5 à 26" in warning
-        assert half == "1 sur 5" and f"une sur cinq {lost}" in warning
 
     def test_the_official_documents_are_one_click_away(self, make: Make) -> None:
         announcement = FILING.replace("0001-index", "0002-index")
@@ -880,7 +978,7 @@ class TestRecord:
 def _record(module: Portfolio) -> list[str]:
     """Les quatre gros chiffres du bilan : chacun est juste avant ce qu'il veut dire."""
     said = shown_text(_page(module)).splitlines()
-    notes = ("trouvées depuis", "ont gardé leur", "ont fait mieux que", "d'écart moyen")
+    notes = ("trouvées depuis", "ont gardé leur", "ont fait mieux que le", "d'écart moyen")
     return [said[next(i for i, t in enumerate(said) if t.startswith(n)) - 1] for n in notes]
 
 
@@ -989,7 +1087,7 @@ def test_every_text_of_the_page_is_translated() -> None:
         *ideas_page.PAST_PERIODS.values(),
         *ideas_page.EVENT_TEXTS.values(),
     }
-    texts |= {ideas_page.PAST_WARNING, ideas_page.SHORT_PAST_WARNING}
+    texts |= {ideas_page.PAST_WARNING, ideas_page.SHORT_PAST_WARNING, ideas_page.LIST_TEXT}
     texts |= {text for figure in ideas_page.PAST_FIGURES for text in figure}
     texts |= {*ideas_page.TRACKED_TITLES}
     texts |= {*REGION_LABELS.values(), *CURRENCY_LABELS.values(), "sans raison visible"}
@@ -1012,6 +1110,7 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
     module = make(ideas=(_complete_idea(), *others), bets=1.2)
     screen = PortfolioScreen(THEMES[theme_name], module, lambda: None)
     shown_button(screen, "Companies to study").click()
+    shown_button(screen, "View the list").click()
     said = shown_text(screen)
     for text in (
         "−40%\nsince 30 September 2026\nThis share\n−40%\nIts neighbours\nunknown\n"
@@ -1026,7 +1125,9 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
         "4 companies, but the equivalent of 1.2 bets: they rise and fall together.",
         "Is it selling?\n+60%\nin sales over a year",
         "Its forecast\n+30 to +35%\n1.20bn USD in the quarter ended 30 September 2026",
-        "35 / 104\ncompanies did better, a year later, than a fund",
+        "46%\nof the companies this search found made money in a year\n55%\n"
+        "of companies picked at random did\nPart of that gap",
+        "35 / 104\ndid better than that fund in a year",
         "Iris is not a financial adviser.",
         "Based on its accounts of 5 November 2026",
     ):

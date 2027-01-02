@@ -6,8 +6,9 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 
 import pytest
-from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QColor, QImage, QMouseEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from modules.portfolio.use_cases import measure_risk
@@ -333,6 +334,45 @@ def test_an_incomplete_value_is_an_outline() -> None:
     assert len(outline) <= 6 < len(whole)
     paper, inside = QColor(_THEME.bg_card).rgb(), image.pixel(_WIDE * 3 // 4, whole[0] + 40)
     assert inside not in (paper, QColor(_FIRST).rgb())
+
+
+def test_two_bars_side_by_side_share_their_scale() -> None:
+    columns = [Column("a", 10, "+5", _FIRST, beside=(5, _SECOND)), Column("b", 4, "4", _FIRST)]
+    image = _drawn(Columns(_THEME, columns))
+    first, second = _columns_of(image, _FIRST), _columns_of(image, _SECOND)
+    pair = [x for x in first if x < _WIDE // 2]
+    assert pair[-1] < second[0] and second[-1] < _WIDE // 2
+    tall, short = (
+        len(_rows_of(image, color, xs[len(xs) // 2]))
+        for color, xs in ((_FIRST, pair), (_SECOND, second))
+    )
+    assert short == pytest.approx(tall / 2, abs=2)
+
+
+def test_the_line_never_strikes_an_amount_through() -> None:
+    column = Column("a", 90, "90", _FIRST)
+    alone = _drawn(Columns(_THEME, [column], highest=100), _WIDE - 10)
+    # Une ligne sans nom garde dix pixels à droite : le montant est à la même place.
+    crossed = _drawn(Columns(_THEME, [column], highest=100, level=Level(100, "")))
+    middle, tall = (_WIDE - 10) // 2, 30
+    amount = QRect(middle - 9, 0, 18, tall)
+    assert crossed.copy(amount) == alone.copy(amount)
+    aside = QRect(0, 0, middle - 20, tall)
+    assert crossed.copy(aside) != alone.copy(aside)
+
+
+def test_a_click_gives_the_rank_of_the_column(qt_app: QApplication) -> None:
+    del qt_app
+    chosen: list[int] = []
+    columns = [Column(name, 1, "1", _FIRST, detail=f"mois {name}") for name in "abc"]
+    drawn = Columns(_THEME, columns, chosen=1, on_choose=chosen.append)
+    assert drawn.accessibleName() == "mois a, mois b, mois c"
+    _drawn(drawn)
+    for share in (0.1, 0.5, 0.9):
+        place = QPoint(round(drawn.width() * share), 5)
+        QTest.mouseClick(drawn, Qt.MouseButton.LeftButton, pos=place)
+    QTest.mouseClick(drawn, Qt.MouseButton.RightButton)
+    assert chosen == [0, 1, 2]
 
 
 def test_a_loss_hangs_below_zero() -> None:

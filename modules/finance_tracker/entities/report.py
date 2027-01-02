@@ -66,13 +66,13 @@ class MonthReport:
 
 @dataclass(frozen=True)
 class MonthTotal:
-    """Un mois, en deux chiffres, pour l'historique."""
+    """Un mois dans l'historique. Ses champs disent la même chose que ceux de `MonthReport`."""
 
     month: date
     income: Decimal = field(repr=False)
     spent: Decimal = field(repr=False)
-    # Voir `MonthReport.is_complete`.
     is_complete: bool
+    totals: tuple[CategoryTotal, ...]
 
 
 @dataclass(frozen=True)

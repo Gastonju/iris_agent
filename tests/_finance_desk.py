@@ -9,6 +9,7 @@ from modules.finance_tracker.adapters.ledger_file import LedgerFile
 from modules.finance_tracker.bank_connection import BankAccess
 from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.finance_tracker import FinanceTracker
+from modules.finance_tracker.use_cases.guess_shops import ShopGuide
 from shared.app_settings import SettingsStore
 from shared.bookkeeping import PartChoice
 from tests._finance import TODAY
@@ -49,11 +50,19 @@ class Desk:
         self.settings = SettingsStore(folder / "settings.json")
         self.file = LedgerFile(folder / "finance", self.vault)
         self.access = access or BankAccess(load_key=lambda: None)
+        self.guide: ShopGuide | None = None
         self.changes = 0
 
     def make(self) -> FinanceTracker:
         """Le module, pas encore allumé."""
-        return FinanceTracker(self.settings, self.file, self.later, lambda: TODAY, self.access)
+        return FinanceTracker(
+            self.settings,
+            self.file,
+            self.later,
+            lambda: TODAY,
+            self.access,
+            load_guide=lambda: self.guide,
+        )
 
     def open(self, saved: Ledger | None = None) -> FinanceTracker:
         """Le module, allumé, avec ce livre si l'on en donne un."""

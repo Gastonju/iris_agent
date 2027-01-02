@@ -20,7 +20,13 @@ from shared.launcher.finance_dues import DuesPage
 from shared.launcher.finance_import import ImportPage
 from shared.launcher.finance_operations import OperationsPage
 from shared.launcher.finance_overview import OverviewPage
-from shared.launcher.finance_page import KEPT_HERE, FinancePage, import_button, quiet_button
+from shared.launcher.finance_page import (
+    KEPT_HERE,
+    FinancePage,
+    MonthChoice,
+    import_button,
+    quiet_button,
+)
 from shared.launcher.finance_words import (
     ACCOUNTS,
     BUDGET,
@@ -98,6 +104,7 @@ class FinanceScreen(QWidget):
         self._layout.addStretch(1)
         # Onglet choisi, et ce qui est vraiment montré : un relevé à vérifier passe avant lui.
         self._tab, self._view = OVERVIEW, ""
+        self._choice = MonthChoice()
         # Ce dont dépend l'en-tête affiché.
         self._head: tuple[object, ...] = ()
         self._refresh()
@@ -184,11 +191,11 @@ class FinanceScreen(QWidget):
         if view == EMPTY:
             return _WelcomePage(theme, finance)
         if view == OVERVIEW:
-            return OverviewPage(theme, finance, on_open=self._open)
+            return OverviewPage(theme, finance, self._choice, on_open=self._open)
         if view == OPERATIONS:
             return OperationsPage(theme, finance, category)
         if view == BUDGET:
-            return BudgetPage(theme, finance, on_open=self._open)
+            return BudgetPage(theme, finance, self._choice, on_open=self._open)
         if view == DUES:
             return DuesPage(theme, finance)
         return AccountsPage(theme, finance, on_erased=lambda: self._open(OVERVIEW))

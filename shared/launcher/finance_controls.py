@@ -129,7 +129,7 @@ class MonthReportItem(Protocol):
 
 
 class MonthTotalItem(Protocol):
-    """Un mois, en deux chiffres."""
+    """Un mois dans l'historique."""
 
     @property
     def month(self) -> date:
@@ -144,6 +144,11 @@ class MonthTotalItem(Protocol):
     @property
     def spent(self) -> Decimal:
         """Argent sorti."""
+        ...
+
+    @property
+    def totals(self) -> Sequence[CategoryTotalItem]:
+        """Une par catégorie qui a une opération ou un budget, la plus grande en premier."""
         ...
 
     @property
@@ -437,6 +442,11 @@ class BankControls(Protocol):
         ...
 
     @property
+    def may_be_open(self) -> bool:
+        """Un accès à une banque est peut-être ouvert, et Iris ne peut pas le fermer."""
+        ...
+
+    @property
     def country(self) -> str:
         """Pays choisi, en deux lettres. Vide avant."""
         ...
@@ -575,7 +585,17 @@ class FinanceControls(ModuleControls, Protocol):
 
     @property
     def unsorted(self) -> Sequence[UnsortedMerchant]:
-        """Marchands à classer, ceux qui pèsent le plus en premier."""
+        """Marchands à classer dont Iris ne sait rien, ceux qui pèsent le plus en premier."""
+        ...
+
+    @property
+    def guessed(self) -> Sequence[UnsortedMerchant]:
+        """Marchands dont Iris a deviné la catégorie, ceux qui pèsent le plus en premier."""
+        ...
+
+    @property
+    def proposed(self) -> Sequence[UnsortedMerchant]:
+        """Marchands à classer dont Iris propose la catégorie, sans l'avoir comptée."""
         ...
 
     @property
@@ -604,6 +624,14 @@ class FinanceControls(ModuleControls, Protocol):
             category: Catégorie choisie.
             for_all: Vrai pour toutes celles du même marchand, passées et à venir.
         """
+        ...
+
+    def accept_guesses(self) -> bool:
+        """Retient d'un coup tout ce qu'Iris a deviné dans la devise montrée."""
+        ...
+
+    def accept_proposals(self) -> bool:
+        """Retient d'un coup tout ce qu'Iris propose dans la devise montrée."""
         ...
 
     def remove_operation(self, key: str) -> bool:

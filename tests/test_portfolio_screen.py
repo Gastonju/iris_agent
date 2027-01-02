@@ -154,6 +154,7 @@ class TestTabs:
         module._ask()
         assert module.new_ideas == 1
         shown_button(screen, "Sociétés à étudier").click()
+        shown_button(screen, "Voir la liste").click()
         assert module.new_ideas == 0
 
     def test_the_state_of_the_module_follows_what_it_does(self, module: Portfolio) -> None:

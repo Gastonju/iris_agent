@@ -505,8 +505,11 @@ def test_history_holds_twelve_months_at_most_and_ends_with_the_one_asked() -> No
     assert [month.month for month in history] == [date(2026, number, 1) for number in range(1, 13)]
     assert [month.spent for month in history] == [Decimal(n) for n in range(4, 16)]
     # Décembre n'est pas fini, et octobre 2025 a commencé le 31.
-    assert history[-1] == MonthTotal(_DECEMBER, Decimal(40), Decimal(15), is_complete=False)
-    assert history[-2] == MonthTotal(_NOVEMBER, Decimal(0), Decimal(14), is_complete=True)
+    december, november = (
+        (CategoryTotal(Category.TO_SORT, Decimal(amount)),) for amount in (15, 14)
+    )
+    assert history[-1] == MonthTotal(_DECEMBER, Decimal(40), Decimal(15), False, december)
+    assert history[-2] == MonthTotal(_NOVEMBER, Decimal(0), Decimal(14), True, november)
 
     early = total_months(book, {}, "EUR", date(2025, 12, 5), TODAY)
     assert [month.spent for month in early] == [Decimal(1), Decimal(2), Decimal(3)]
@@ -579,7 +582,9 @@ def test_every_operation_counts_exactly_once(
             unsorted = [each for each in here if categories[each.key] is Category.TO_SORT]
             assert report.unsorted == len(unsorted)
             last = total_months(book, categories, currency, month, later)[-1]
-            assert last == MonthTotal(month, report.income, report.spent, report.is_complete)
+            assert last == MonthTotal(
+                month, report.income, report.spent, report.is_complete, report.totals
+            )
             for day in (report.since, report.until):
                 assert day is None or day.replace(day=1) == month
         history = total_months(book, categories, currency, later, later)

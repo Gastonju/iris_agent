@@ -11,7 +11,7 @@ import logging
 import threading
 import uuid
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -36,10 +36,16 @@ from modules.finance_tracker.entities.report import (
     UpcomingDue,
 )
 from modules.finance_tracker.use_cases import edit_ledger, save_statement
-from modules.finance_tracker.use_cases.classify import classify, list_unsorted
+from modules.finance_tracker.use_cases.classify import classify, list_guessed, list_unsorted
 from modules.finance_tracker.use_cases.column_contents import MONEY
 from modules.finance_tracker.use_cases.find_dues import find_silent_accounts, find_upcoming
 from modules.finance_tracker.use_cases.follow_bank import add_answer
+from modules.finance_tracker.use_cases.guess_shops import (
+    ShopGuide,
+    guess_shops,
+    left_to_accept,
+    propose,
+)
 from modules.finance_tracker.use_cases.name_merchant import merchant_of, read_label
 from modules.finance_tracker.use_cases.read_statement import read_statement
 from modules.finance_tracker.use_cases.report_months import list_months, report_month, total_months
@@ -89,8 +95,8 @@ class _Reading:
 class _Book:
     """Un livre, et ce qui s'en calcule une seule fois. Un changement en donne un autre."""
 
-    def __init__(self, ledger: Ledger) -> None:
-        self.ledger = ledger
+    def __init__(self, ledger: Ledger, guide: ShopGuide | None = None) -> None:
+        self.ledger, self._guide = ledger, guide
         self._known: dict[tuple[object, ...], object] = {}
 
     @cached_property
@@ -104,7 +110,30 @@ class _Book:
 
     @cached_property
     def categories(self) -> dict[str, Category]:
+        known = {key: idea for key, idea in self._ideas.items() if key not in self.proposed}
+        return self.certain | self._guesses | known
+
+    @cached_property
+    def guessed(self) -> dict[str, Category]:
+        return left_to_accept(self.ledger, self._guesses)
+
+    @cached_property
+    def proposed(self) -> dict[str, Category]:
+        """Pas comptées : elles attendent un oui."""
+        return left_to_accept(self.ledger, self._ideas)
+
+    @cached_property
+    def certain(self) -> dict[str, Category]:
+        """Sans ce qui est deviné."""
         return classify(self.ledger)
+
+    @cached_property
+    def _guesses(self) -> dict[str, Category]:
+        return guess_shops(self.ledger, self.certain, self._guide) if self._guide else {}
+
+    @cached_property
+    def _ideas(self) -> dict[str, Category]:
+        return propose(self.ledger, self.certain | self._guesses, self._guide)
 
     @cached_property
     def merchants(self) -> dict[str, str]:
@@ -134,8 +163,9 @@ class FinanceTracker(QObject):
     """Tout ce que le module montre et change, pour la fenêtre d'Iris. Sur le fil Qt seulement."""
 
     changed = Signal()
-    # Émis par un autre fil : le livre et la clé de la banque, puis le relevé lu.
+    # Émis par un autre fil : le livre et la clé de la banque, le guide, puis le relevé lu.
     _opened = Signal(object, object)
+    _guide_read = Signal(object)
     _was_read = Signal(object, object)
 
     def __init__(
@@ -145,6 +175,7 @@ class FinanceTracker(QObject):
         run: Run | None = None,
         today: Callable[[], date] = date.today,
         access: BankAccess | None = None,
+        load_guide: Callable[[], ShopGuide | None] = lambda: None,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
@@ -154,11 +185,15 @@ class FinanceTracker(QObject):
             run: Exécute un travail lent (un fil à part par défaut).
             today: Date du jour.
             access: Clé, réseau et accord de la connexion directe.
+            load_guide: Lit le guide des commerces. Sans lui, Iris ne devine rien.
         """
         super().__init__()
         self._settings, self._today = settings, today
         self._file, self._run = file or LedgerFile(), run or _in_thread
         self._access = access or BankAccess()
+        self._load_guide = load_guide
+        self._guide: ShopGuide | None = None
+        self._is_guide_asked = False
         self._bank = BankConnection(self._access, self, self._run)
         self._bank.changed.connect(self._on_bank_changed)
         self._is_on = self._is_opening = self._is_locked = False
@@ -171,6 +206,7 @@ class FinanceTracker(QObject):
         self.file_problem: FileProblem | None = None
         self.is_reading_file = False
         self._opened.connect(self._on_opened)
+        self._guide_read.connect(self._on_guide_read)
         self._was_read.connect(self._on_read)
         self._retry = QTimer(self)
         self._retry.setSingleShot(True)
@@ -188,8 +224,8 @@ class FinanceTracker(QObject):
 
     def stop(self) -> None:
         """Oublie tout ce qui a été lu : rien ne reste en mémoire."""
-        self._is_on = self._is_locked = False
-        self._undo = None
+        self._is_on = self._is_locked = self._is_guide_asked = False
+        self._undo = self._guide = None
         self._drop_file()
         read_label.cache_clear()
         self._bank.stop()
@@ -239,7 +275,7 @@ class FinanceTracker(QObject):
             is_silent = self._bank.key is None and self._bank.is_allowed
         else:
             is_silent = found is None
-            self._book = _Book(found) if found is not None else None
+            self._book = _Book(found, self._guide) if found is not None else None
         if is_silent:
             self._retry.start(_RETRY_MS)
         self._is_locked = self._is_on and self._book is None
@@ -251,6 +287,26 @@ class FinanceTracker(QObject):
             self._bank.close_left()
         self._forget_book()
         if (self.status, self.state, self.connection) != before:
+            self.changed.emit()
+        self._ask_guide()
+
+    def _ask_guide(self) -> None:
+        """Lit le guide des commerces, une fois, dès qu'il y a quelque chose à deviner."""
+        if self._is_on and not self._is_guide_asked and self.ledger.operations:
+            self._is_guide_asked = True
+            self._run(self._read_guide)
+
+    def _read_guide(self) -> None:
+        guide: ShopGuide | None = None
+        try:
+            guide = self._load_guide()
+        finally:
+            self._guide_read.emit(guide)
+
+    def _on_guide_read(self, guide: ShopGuide | None) -> None:
+        # Le module s'est peut-être éteint entre-temps.
+        if self._is_on and self._book is not None and guide is not None:
+            self._guide, self._book = guide, _Book(self._book.ledger, guide)
             self.changed.emit()
 
     def _forget_book(self) -> None:
@@ -386,6 +442,8 @@ class FinanceTracker(QObject):
                     account=shown[line.account].name,
                     category=kind,
                     is_chosen=line.choice is not None or is_learned,
+                    is_guessed=line.key in book.guessed,
+                    idea=book.proposed.get(line.key, ""),
                 )
             )
         return tuple(found)
@@ -395,7 +453,25 @@ class FinanceTracker(QObject):
         """Marchands à classer, ceux qui pèsent le plus en premier."""
         currency, book = self.chosen_currency, self._shown
         return book.once(
-            lambda: list_unsorted(book.ledger, book.categories, currency), "unsorted", currency
+            lambda: list_unsorted(book.ledger, book.categories | book.proposed, currency),
+            "unsorted",
+            currency,
+        )
+
+    @property
+    def guessed(self) -> tuple[UnsortedMerchant, ...]:
+        """Marchands dont Iris a deviné la catégorie, ceux qui pèsent le plus en premier."""
+        currency, book = self.chosen_currency, self._shown
+        return book.once(
+            lambda: list_guessed(book.ledger, book.guessed, currency), "guessed", currency
+        )
+
+    @property
+    def proposed(self) -> tuple[UnsortedMerchant, ...]:
+        """Marchands à classer dont Iris propose la catégorie, sans l'avoir comptée."""
+        currency, book = self.chosen_currency, self._shown
+        return book.once(
+            lambda: list_guessed(book.ledger, book.proposed, currency), "proposed", currency
         )
 
     @property
@@ -429,6 +505,24 @@ class FinanceTracker(QObject):
                 ledger, key, Category(category), for_all=for_all
             )
         )
+
+    def accept_guesses(self) -> bool:
+        """Retient d'un coup tout ce qu'Iris a deviné dans la devise montrée."""
+        return self._accept(self._shown.guessed)
+
+    def accept_proposals(self) -> bool:
+        """Retient d'un coup tout ce qu'Iris propose dans la devise montrée."""
+        return self._accept(self._shown.proposed)
+
+    def _accept(self, found: Mapping[str, Category]) -> bool:
+        currency = self.chosen_currency
+        shown = {account.key for account in self.accounts if account.currency == currency}
+        guesses = {
+            line.key: found[line.key]
+            for line in self.ledger.operations
+            if line.key in found and line.account in shown
+        }
+        return self._change(lambda ledger: edit_ledger.accept_guesses(ledger, guesses))
 
     def remove_operation(self, key: str) -> bool:
         """Efface une opération."""
@@ -491,16 +585,14 @@ class FinanceTracker(QObject):
     def upcoming(self) -> tuple[UpcomingDue, ...]:
         """Paiements attendus dans les 60 jours, du plus proche au plus lointain."""
         book, today = self._shown, self._today()
-        return book.once(
-            lambda: find_upcoming(book.ledger, book.categories, today), "upcoming", today
-        )
+        return book.once(lambda: find_upcoming(book.ledger, book.certain, today), "upcoming", today)
 
     @property
     def silent_accounts(self) -> tuple[SilentAccount, ...]:
         """Comptes sans nouvelles, dont Iris n'annonce plus les prélèvements."""
         book, today = self._shown, self._today()
         return book.once(
-            lambda: find_silent_accounts(book.ledger, book.categories, today), "silent", today
+            lambda: find_silent_accounts(book.ledger, book.certain, today), "silent", today
         )
 
     @property
@@ -685,8 +777,8 @@ class FinanceTracker(QObject):
         Même si la clé n'a pas été lue. Une fois retiré, tant qu'il y a quelque chose à en dire.
         """
         bank = self._bank
-        is_shown = bank.key is not None or bank.is_allowed or bank.is_leaving or bank.problem
-        return bank if is_shown else None
+        is_left = bank.is_leaving or bank.problem or bank.may_be_open
+        return bank if bank.key is not None or bank.is_allowed or is_left else None
 
     @property
     def ledger(self) -> Ledger:
@@ -749,12 +841,13 @@ class FinanceTracker(QObject):
         return self._book or _Book(Ledger())
 
     def _show(self, ledger: Ledger) -> None:
-        self._book = _Book(ledger)
+        self._book = _Book(ledger, self._guide)
         session = self.statement.session if self.statement else ""
         if session and all(link.session != session for link in ledger.links):
             # Sa banque est déconnectée : ce qu'elle a donné ne peut plus se ranger.
             self._drop_file()
         self.changed.emit()
+        self._ask_guide()
 
     def _drop_file(self) -> None:
         self._ticket = object()

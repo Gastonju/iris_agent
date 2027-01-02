@@ -6,7 +6,7 @@ import statistics
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from scripts.check_ideas.hypotheses import (
@@ -44,7 +44,7 @@ class Trial:
             Ne décide de rien, pour ne pas changer la règle écrite d'avance.
         judged_periods: Le même, pour chaque période.
         fund: Le même, face au fonds.
-        is_kept: Vrai si les trois conditions sont réunies.
+        is_kept: Vrai si les conditions écrites d'avance sont réunies.
     """
 
     name: str
@@ -54,7 +54,7 @@ class Trial:
     judged: Result | None
     judged_periods: tuple[Result | None, ...]
     fund: Result | None
-    is_kept: bool
+    is_kept: bool = False
 
 
 def try_all(moments: Iterable[Moment], fund: Mapping[date, float]) -> list[Trial]:
@@ -71,30 +71,14 @@ def try_all(moments: Iterable[Moment], fund: Mapping[date, float]) -> list[Trial
     by_day: dict[date, list[Moment]] = defaultdict(list)
     for moment in compared:
         by_day[moment.day].append(moment)
-    ranks = {day: _rank_signals(found) for day, found in by_day.items()}
-
-    by_chance = _at_random(compared)
+    ranks = {day: rank_signals(found) for day, found in by_day.items()}
 
     def attempt(name: str, chosen: list[Moment], known: list[Moment], replicated: bool) -> None:
-        bought = once_a_year(chosen)
-        whole = measure(bought, by_chance)
-        if whole is None:
+        trial = weigh(name, chosen, known, compared, fund)
+        if trial is None:
             return
-        among_known = _at_random(known)
-        periods = _by_period(bought, by_chance)
-        ahead = whole.lead > 0 and all(result and result.lead > 0 for result in periods)
-        trials.append(
-            Trial(
-                name,
-                len(known) / len(compared),
-                whole,
-                periods,
-                measure(bought, among_known),
-                _by_period(bought, among_known),
-                measure(bought, against_fund(fund)),
-                replicated and ahead,
-            )
-        )
+        ahead = trial.whole.lead > 0 and all(part and part.lead > 0 for part in trial.periods)
+        trials.append(replace(trial, is_kept=replicated and ahead))
 
     trials: list[Trial] = []
     for hypothesis in HYPOTHESES:
@@ -109,8 +93,47 @@ def try_all(moments: Iterable[Moment], fund: Mapping[date, float]) -> list[Trial
     return trials
 
 
-def _at_random(moments: Iterable[Moment]) -> Callable[[Moment], float]:
-    """Repère : ce qu'ont rapporté en moyenne ces sociétés, achetées le même jour."""
+def weigh(
+    name: str,
+    chosen: Iterable[Moment],
+    known: Sequence[Moment],
+    compared: Sequence[Moment],
+    fund: Mapping[date, float],
+) -> Trial | None:
+    """Mesure un groupe de sociétés face aux autres, sans dire s'il est gardé.
+
+    Args:
+        name: Son code.
+        chosen: Sociétés choisies, chaque mois.
+        known: Celles qui pouvaient l'être : tout ce qu'il faut pour choisir est connu.
+        compared: Toutes les sociétés comparées.
+        fund: Cours du fonds de comparaison, par jour.
+
+    Returns:
+        L'essai, `None` sans aucun achat.
+    """
+    bought = once_a_year(chosen)
+    by_chance, among_known = at_random(compared), at_random(known)
+    whole = measure(bought, by_chance)
+    if whole is None:
+        return None
+    return Trial(
+        name,
+        len(known) / len(compared),
+        whole,
+        _by_period(bought, by_chance),
+        measure(bought, among_known),
+        _by_period(bought, among_known),
+        measure(bought, against_fund(fund)),
+    )
+
+
+def at_random(moments: Iterable[Moment]) -> Callable[[Moment], float]:
+    """Repère : ce qu'ont rapporté en moyenne ces sociétés, achetées le même jour, frais compris.
+
+    Args:
+        moments: Les sociétés du repère, chaque mois.
+    """
     gains: dict[date, list[float]] = defaultdict(list)
     for moment in moments:
         gains[moment.day].append(moment.gain)
@@ -127,8 +150,12 @@ def _by_period(
     )
 
 
-def _rank_signals(moments: Sequence[Moment]) -> _Ranks:
-    """Classe les sociétés d'un même mois. Un signal « oui ou non » ne garde que les « oui »."""
+def rank_signals(moments: Sequence[Moment]) -> _Ranks:
+    """Classe les sociétés d'un même mois. Un signal « oui ou non » ne garde que les « oui ».
+
+    Args:
+        moments: Les sociétés comparées, toutes du même jour.
+    """
     ranks: _Ranks = {}
     for hypothesis in HYPOTHESES:
         signal = hypothesis.signal

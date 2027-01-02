@@ -39,6 +39,7 @@ CATEGORY_LABELS = {
     "taxes": "Impôts",
     "bank_fees": "Frais bancaires",
     "cash": "Retraits d'espèces",
+    "transfers": "Virements à quelqu'un",
     "other": "Divers",
     INCOME: "Revenus",
     _INTERNAL: "Entre tes comptes",
@@ -220,6 +221,10 @@ BANK_PROBLEM_TEXTS = {
     ),
     "not_allowed": "Iris n'a pas ton accord pour passer par ce service.",
     "not_saved": "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.",
+    "maybe_open": (
+        "La réponse s'est perdue en route. L'accès à la banque que tu connectais est peut-être "
+        "ouvert quand même : pour le couper, retire ton accord sur son site."
+    ),
     "not_closed": (
         "Iris n'a pas pu finir la déconnexion : il réessaiera tout seul. Pour ne pas attendre, "
         "retire aussi ton accord sur le site de ta banque."
@@ -230,6 +235,10 @@ BANK_PROBLEM_TEXTS = {
     ),
     "unreadable": "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.",
 }
+
+# La déconnexion n'est pas finie : se dit aussi là où l'accord se donne et se retire.
+BANK_NOT_CLOSED = ("not_closed", "no_key")
+BANK_MAY_BE_OPEN, BANK_NO_KEY = BANK_PROBLEM_TEXTS["maybe_open"], BANK_PROBLEM_TEXTS["no_key"]
 
 # Pourquoi un montant tapé est refusé.
 NO_AMOUNT = "Écris un montant au-dessus de zéro, comme 250 ou 49,90."

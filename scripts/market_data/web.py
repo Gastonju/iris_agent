@@ -59,6 +59,10 @@ class DownloadError(Exception):
     """La source n'a pas donné le fichier attendu."""
 
 
+class MissingFileError(DownloadError):
+    """La source répond que ce fichier n'existe pas."""
+
+
 @dataclass(frozen=True)
 class Usage:
     """Ce qu'un site a coûté cette nuit."""
@@ -176,6 +180,7 @@ def download(
         Le fichier, effacé tout seul une fois fermé.
 
     Raises:
+        MissingFileError: Le fichier n'existe pas.
         DownloadError: Adresse refusée, fichier trop gros, source injoignable ou trop lente.
     """
     _check_address(url, host)
@@ -193,7 +198,8 @@ def download(
             # Une demande refusée le sera encore : seule une panne, ou un site qui demande de
             # ralentir, mérite un autre essai.
             if not _is_temporary(error.code):
-                raise DownloadError(f"réponse {error.code} de {host}") from error
+                refusal = MissingFileError if error.code == http.client.NOT_FOUND else DownloadError
+                raise refusal(f"réponse {error.code} de {host}") from error
             asked_wait = _retry_after(error.headers)
             reason = f"réponse {error.code}"
         except (OSError, http.client.HTTPException) as error:

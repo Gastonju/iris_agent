@@ -6,6 +6,7 @@ Une demande impossible lève `ValueError` : rien n'est corrigé en silence.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import replace
 from decimal import Decimal
 
@@ -86,6 +87,22 @@ def choose_category(ledger: Ledger, key: str, category: Category, *, for_all: bo
         or (is_apart and (known.category is Category.INCOME) != (category is Category.INCOME))
     )
     return replace(ledger, operations=lines, corrections=(*others, Correction(merchant, category)))
+
+
+def accept_guesses(ledger: Ledger, guesses: Mapping[str, Category]) -> Ledger:
+    """Retient d'un coup les catégories devinées, pour ces opérations-là seulement.
+
+    Rien n'est appris du marchand : le forfait prélevé par Orange n'est pas un achat en boutique.
+
+    Args:
+        ledger: Le livre.
+        guesses: Les catégories devinées, par numéro d'opération.
+    """
+    lines = tuple(
+        replace(line, choice=guesses[line.key]) if line.key in guesses else line
+        for line in ledger.operations
+    )
+    return replace(ledger, operations=lines)
 
 
 def remove_operation(ledger: Ledger, key: str) -> Ledger:

@@ -1,4 +1,4 @@
-# « Sociétés à étudier » : ce que le passé dit du tri, et de dix autres signaux
+# « Sociétés à étudier » : ce que le passé dit du tri, de dix autres signaux et de deux nouveaux tris
 
 Essai fait le 31 décembre 2026, avec `python -m scripts.check_ideas DOSSIER --signals`. Toutes les
 lignes sont ici, y compris celles qui échouent.
@@ -20,8 +20,19 @@ lignes sont ici, y compris celles qui échouent.
   points, et sa marge d'erreur ne comprend pas zéro. Depuis 2021, il est pourtant derrière : −3,0
   points, ou −0,8 à armes égales. Il n'est connu que pour 42 % des sociétés, et sans ses cinq plus
   gros gains sur 3 412 achats, il lui reste moins d'un point.
-- **Rien ici ne prouve donc qu'un autre tri ferait mieux.** Celui de l'application ne suit aucun de
-  ces résultats. Une seule règle y a changé : la croissance achetée (partie 2).
+- **Un nouveau tri a ensuite été écrit, puis essayé (partie 6). Il échoue de peu.** Il demande des
+  comptes sans défaut visible, un secteur mieux orienté que les autres et des résultats bien reçus.
+  Il aurait bien mieux fait que le tri actuel, mais son avance sur des sociétés comparables n'est pas
+  sûre : +3,0 points, avec une marge d'erreur de −0,3 à +6,8. La même recette avec des ventes en
+  hausse de 25 % échoue nettement. La tendance du secteur, seule, réussit, mais sans GameStop sa
+  marge comprend zéro.
+- **Un tri qui n'apprend que du passé a été essayé le 1er janvier 2027 (partie 7). Il échoue aussi.**
+  Ses dix meilleures sociétés du mois ont 8 points d'avance, mais GameStop en fait plus de la moitié,
+  et sans lui elle n'est plus sûre.
+- **En comptant tous les essais faits sur ces années, rien n'est au-dessus de la chance**, pas même
+  S8, le meilleur signal, qui est derrière depuis 2021.
+- **Le tri de l'application n'a pas changé.** Il ne suit aucun de ces résultats. Une seule règle y a
+  bougé : la croissance achetée (partie 2).
 
 ## 1. Les règles, écrites avant les résultats
 
@@ -83,6 +94,14 @@ Un an après, face au S&P 500 :
 
 La correction change à peine le résultat : elle rend le tri plus juste, pas meilleur. Face à un fonds
 Monde, dont il manque plus de cours, les idées sont à −10,3 points (−22,1 à +2,4) sur 83 achats.
+
+Un an après, 48 des 104 achats du tri ont gagné de l'argent, frais d'un demi-point compris : 46 %,
+contre 55 % des 3 299 achats au hasard. Ce sont les deux grands chiffres de la page « Sociétés à
+étudier ». Les 104 achats portent sur 97 sociétés, certaines trouvées deux fois. Ils n'ont pas lieu
+les mêmes mois que les achats au hasard ; aux mêmes mois, le hasard donne 53 %. Cet écart de 7 points
+a une marge de −16 à +2 : il peut venir de la chance, et la page l'écrit sous les deux chiffres. Le
+retard sur le fonds, lui, reste un retard d'un bout à l'autre de sa marge. Ces parts ont été calculées
+à part, sur les mêmes achats : la commande ne les affiche pas.
 
 Parmi les actions en chute (−2,2), demander en plus des ventes en hausse coûte 4 points, et les
 contrôles 9 de plus. Les marges d'erreur se recouvrent : c'est un constat, pas une preuve.
@@ -214,7 +233,198 @@ Limites de la mesure :
 chaque signal et l'effet publié sont dans
 [`hypotheses.py`](../scripts/check_ideas/hypotheses.py).
 
-## 6. Refaire l'essai
+## 6. Un nouveau tri, avec le secteur et l'accueil des résultats
+
+Le tri actuel ne regarde que les comptes et la chute de l'action. Celui-ci ajoute deux critères
+publiés et retrouvés par l'étude indépendante, même en gardant l'action un an :
+
+- **la tendance du secteur** (S11) : ce qu'a fait en six mois l'action du milieu, parmi les autres
+  sociétés du même métier ;
+- **la réaction aux derniers résultats** (S8).
+
+Les règles sont dans [`new_search.py`](../scripts/check_ideas/new_search.py), enregistré (`0643cd0`)
+avant le premier essai. La condition pour réussir est plus dure que celle de la partie 1. Face aux
+seules sociétés pour lesquelles les mêmes chiffres sont connus le même jour, il faut :
+
+1. au moins 100 achats ;
+2. une avance dont la marge d'erreur ne comprend pas zéro ;
+3. une avance sur chacune des deux périodes ;
+4. une avance qui reste sans la meilleure année.
+
+| | | Achats | Connu | Avance à armes égales (marge) | 2012-2018 | 2019-2025 | Sans la meilleure année | Réussi |
+|---|---|---|---|---|---|---|---|---|
+| S11 | Tendance du secteur : meilleur cinquième | 7 018 | 90 % | +1,7 (+0,4 à +3,2) | +1,2 | +2,8 | +1,2 | **oui** |
+| R3 | Croissance confirmée | 115 | 20 % | +6,9 (−5,8 à +29,4) | +2,2 | +14,4 | −1,4 | non |
+| R4 | Comptes solides confirmés | 798 | 20 % | +3,0 (−0,3 à +6,8) | +2,1 | +6,3 | +1,9 | **non** |
+
+- **R4** : aucun des obstacles du tri actuel, et dans la meilleure moitié pour S11 et pour S8. Ni
+  chute de l'action, ni hausse des ventes.
+- **R3** : la même, avec des ventes en hausse d'au moins 25 %. Toute son avance vient de 2025, et
+  surtout de Bloom Energy, multipliée par près de sept en un an.
+
+**Ce qui a changé après le premier résultat.** Au premier calcul, R4 réussissait : +4,2 points (+0,5
+à +8,4). La relecture a montré que le code ne suivait pas la règle écrite. Il comparait R4 à des
+sociétés dont le secteur et la réaction étaient connus, mais dont une moitié avait des comptes trop
+peu clairs pour que R4 puisse les juger. Une fois la règle suivie au mot, la marge comprend zéro. Le
+verdict dépend donc de la façon de comparer : c'est une raison de plus de ne pas s'y fier.
+
+Ce que chaque tri aurait donné un an après, frais compris et sans les dividendes :
+
+| | Achats | Ont gagné de l'argent | Gain moyen | Gain du milieu | Ont perdu la moitié ou plus |
+|---|---|---|---|---|---|
+| Tri actuel (R0) | 104 | 46 % | −2,7 % | −12,5 % | 22 % |
+| Toutes les sociétés comparées | 16 021 | 55 % | +10,3 % | +4,1 % | 10 % |
+| R4 | 798 | 63 % | +14,0 % | +10,0 % | 3 % |
+
+Ces trois lignes ne portent pas sur les mêmes jours : seules les avances se comparent vraiment.
+
+Avance en points sur des sociétés prises au hasard, par année d'achat :
+
+| | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| S11 | +1,6 | +1,4 | −0,1 | +1,4 | +2,5 | −2,8 | +5,2 | +17,6 | −8,5 | +8,2 | +0,3 | +1,9 | −5,9 | +17,8 |
+| R3 | −0,6 | +39,0 | −3,1 | +15,5 | +5,7 | +18,1 | −36,6 | +43,9 | −30,2 | −23,1 | +5,5 | +2,8 | −73,2 | +351,6 |
+| R4 | +1,3 | +5,7 | +3,9 | +5,9 | −4,9 | +4,4 | +2,6 | +13,8 | −27,1 | +0,4 | +17,0 | +6,9 | −33,7 | +135,0 |
+| Achats de R4 | 108 | 98 | 175 | 115 | 81 | 26 | 33 | 22 | 27 | 31 | 39 | 24 | 10 | 9 |
+
+### À quoi tiennent ces avances
+
+Calculé après coup. Ces chiffres ne décident de rien, et retirer les meilleurs achats d'un seul côté
+est sévère : n'importe quel groupe y perdrait.
+
+- **Des comptes sans défaut font une bonne partie du travail.** Face aux seules sociétés sans
+  obstacle, l'avance de R4 tombe à +1,7 point (−0,1 à +4,3).
+- **Depuis 2019, l'avance de R4 tient à deux achats.** Sans Bloom Energy et Micron, achetés en 2025,
+  elle passe de +6,3 à +0,1 point pour cette période. Quatre achats sur cinq datent d'avant 2019.
+- **Sans ses dix meilleurs achats, R4 n'a plus d'avance** : −0,2 point.
+- **Face au S&P 500, R4 est à +2,2 points**, mais la marge va de −1,7 à +7,2.
+- **La tendance du secteur tient surtout à GameStop**, acheté le 30 juin 2020 et multiplié par 47 en
+  un an. Sans lui, elle garde +1,0 point, et sa marge comprend zéro (−1,0 à +2,8).
+- **L'essai n'était pas tout à fait neuf.** Le résultat de S8 sur ces mêmes années était connu quand
+  les règles ont été écrites.
+
+### Limites propres à cet essai
+
+- **Les avis d'analystes n'y sont pas.** Aucune source gratuite trouvée le 31 décembre 2026
+  n'autorise à les redonner, même sous forme de chiffre calculé. La réaction aux résultats en tient
+  lieu en partie.
+- **L'actualité du monde non plus.** Les titres de presse gratuits n'existent que depuis 2020
+  environ, et la liste des évènements a été écrite en 2026, en connaissant la suite. La tendance du
+  secteur en tient lieu en partie.
+- **Le métier d'une société est le dernier connu**, pas celui du jour. Il diffère pour 3,5 % des
+  sociétés-mois. D'après la relecture, le corriger augmenterait un peu les avances de S11 et de R4.
+- **Deux achats de R4 ont les cours d'un autre titre** : Coherent en 2022, vendu au prix de son
+  action de préférence, et NextEra Partners en 2019, qui reçoit ceux de sa mère. Corrigés, l'avance
+  est de +2,8 points.
+- **R4 retiendrait plus de sociétés que l'application n'en montre.** Aucune façon d'en choisir dix
+  n'a été essayée.
+
+## 7. Un tri qui n'apprend que du passé
+
+Les essais d'avant choisissaient leurs critères une fois pour toutes. Celui-ci les choisit au 1er
+janvier de chaque année, d'après les seuls achats dont le résultat était déjà connu ce jour-là, puis
+s'en sert pendant un an. L'année jugée n'a donc jamais servi à choisir les critères de cette
+année-là. Les règles sont dans [`walk_forward.py`](../scripts/check_ideas/walk_forward.py),
+enregistré (`7ef7da2`) avant le premier essai.
+
+**Ce n'est pourtant pas un essai neuf.** La liste des critères possibles, elle, a été écrite en
+connaissant leurs résultats de 2012 à 2025. Les deux meilleurs, S8 et S11, comptent beaucoup : après
+coup, R6 tombe à +4,2 points sans S8 (−0,6 à +9,1) et à +2,4 sans S11 (−2,6 à +7,3). Comme dans la
+partie 6, le métier d'une société est le dernier connu, pas celui du jour.
+
+- **Critères possibles** : les huit signaux qu'une étude indépendante a retrouvés, et la tendance du
+  secteur (S11). Un critère est gardé s'il était en avance jusque-là, à armes égales.
+- **Note** : la moyenne des rangs d'une société pour les critères gardés. Un rang inconnu compte
+  comme celui du milieu, et il en faut au moins la moitié de connus.
+- **R5** achète le meilleur cinquième des notes du mois. **R6** achète les dix meilleures : c'est ce
+  que l'application pourrait montrer.
+- **Années jugées** : 2016 à 2025, pour avoir de quoi apprendre avant.
+
+Une cinquième condition s'ajoute aux quatre de la partie 6. Plus on essaie de recettes sur les mêmes
+années, plus l'une d'elles paraît bonne par chance : avec sept recettes sans aucun effet, cela arrive
+près d'une fois sur trois. La part des tirages au sort où l'avance disparaît est donc multipliée par
+le nombre d'essais de sa sorte, et il faut rester sous 5 %.
+
+| | | Achats | Avance à armes égales (marge) | 2016-2018 | 2019-2025 | Sans la meilleure année | Cinquième condition | Réussi |
+|---|---|---|---|---|---|---|---|---|
+| R5 | Meilleur cinquième | 3 466 | +0,9 (−3,7 à +5,6) | −1,2 | +2,5 | −0,7 | 100 % | non |
+| R6 | Dix sociétés par mois | 538 | +8,2 (+2,7 à +13,9) | +0,7 | +12,1 | +6,2 | 5,2 % | **non** |
+
+Avance en points sur toutes les sociétés comparées, et pas à armes égales, par année d'achat :
+
+| | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| R5 | −2,2 | −2,0 | +2,0 | +6,4 | −17,5 | +15,2 | +6,4 | +7,4 | −7,4 | +5,0 |
+| R6 | −1,6 | +0,3 | +5,0 | +6,2 | +15,1 | +12,0 | +17,0 | +17,4 | −11,5 | +31,9 |
+| Achats de R6 | 75 | 57 | 54 | 41 | 56 | 63 | 54 | 45 | 50 | 43 |
+
+S1, S7, S8, S10 et S11 sont gardés tous les ans. S6 l'est aussi, sauf en 2017 et en 2021. S3 et S5
+arrivent en 2022. S4 n'est jamais gardé.
+
+**R6 échoue, et plus nettement que ce 5,2 % ne le dit.** Ce qui suit est calculé après coup et ne
+décide de rien :
+
+- **La cinquième condition est trop indulgente.** Avec dix années seulement, la part des tirages où
+  l'avance disparaît est plus petite que la vraie chance. Un tri sans aucun effet paraîtrait aussi
+  bon que R6 dans 2 % des cas, et non 0,7 % : 14 % en comptant les sept recettes. La règle reste celle
+  qui a été enregistrée, et elle disait déjà non.
+- **Un seul achat fait plus de la moitié de l'avance** : GameStop, acheté au tri du 30 avril 2020 et
+  multiplié par 29 en un an. Sans lui, il reste +3,2 points, avec une marge de −5,6 à +11,4, et
+  l'année 2020 passe de +15 à −33 à armes égales.
+- **Sans ses cinq meilleurs achats sur 538, R6 n'a plus d'avance** : −0,7 point. Les quatre autres
+  sont Western Digital, Micron, Viasat et Abercrombie & Fitch.
+- **Face au S&P 500**, son avance de 8,5 points n'est pas sûre non plus : la marge va de −0,7 à +20,4.
+- **Ce n'est pas le hasard du tirage** : avec 200 000 tirages au lieu de 5 000, la cinquième
+  condition donne 5,1 %.
+- **Ce qui est encourageant** : 323 achats sur 538 ont gagné de l'argent, 60 %, contre 52 % des
+  sociétés jugées les mêmes mois ; 4 % ont perdu la moitié ou plus.
+
+### Les essais d'avant, avec la même correction
+
+Chance de paraître aussi bon sans aucun effet, à armes égales. Sans effet, chaque année aurait pu
+donner aussi bien l'avance contraire : toutes ces combinaisons sont comptées.
+
+| | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S10 | S11 | R0 | R1 | R2 | R3 | R4 | R5 | R6 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Un seul essai | 24 % | 60 % | 46 % | 87 % | 44 % | 33 % | 11 % | 1,0 % | 67 % | 8 % | 3,2 % | 99 % | 35 % | 88 % | 31 % | 8 % | 38 % | 2,0 % |
+| Tous essais comptés | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 11 % | 100 % | 90 % | 35 % | 100 % | 100 % | 100 % | 100 % | 54 % | 100 % | 14 % |
+
+Aucun ne reste sous 5 %. Multiplier est sévère : cela fait comme si les essais n'avaient rien en
+commun, alors que R1, R4, R5 et R6 se servent des mêmes signaux. Mais les signaux et les recettes sont
+comptés à part, 11 et 7, ce qui l'est moins. Ce tableau ne change aucun des verdicts déjà donnés plus
+haut, qui suivaient leurs propres règles.
+
+### D'où viennent ces deux idées
+
+Apprendre seulement du passé et compter tous les essais sont des méthodes connues (Bailey et López de
+Prado, « The Deflated Sharpe Ratio », 2014 ; Harvey et Liu, « Backtesting », 2015). Elles sont
+rappelées par deux recueils d'outils pour assistants, [LLMQuant/skills](https://github.com/LLMQuant/skills)
+et [quantskills](https://github.com/quantskills), lus le 1er janvier 2027. Aucun code n'en a été
+repris : celui du second est sous licence GPL. Les recettes vues dans ces recueils n'ont pas de
+résultat vérifiable pour des actions américaines gardées un an, ou demandent des données payantes ou
+réservées à un compte.
+
+### Et en direct, à partir de 2027 ?
+
+Écrit le 1er janvier 2027, avant le premier achat concerné. Les règles de R6 sont figées, et la
+commande de la partie 8 refait le tri d'un jour passé avec les seuls comptes déposés ce jour-là. Les
+achats de 2027 et d'après pourront donc être jugés plus tard sans rien noter d'ici là, à condition de
+reprendre le code d'aujourd'hui, que l'historique du projet garde.
+
+- **Premier tri jugé** : le 31 janvier 2027. Son résultat sera connu en février 2028.
+- **Critères de 2027** : la règle garde tout sauf S4. Aucun des autres n'est près d'être écarté :
+  leur avance passée va de 1,3 à 3,8 points.
+- **Une année ne dira presque rien.** En tirant au sort des années parmi celles de 2016 à 2025, un
+  tri sans aucun effet est en avance une fois sur deux après un an ; R6, s'il vaut vraiment ce qu'il
+  a montré, deux fois sur trois.
+- **Il faudrait une dizaine d'années pour trancher** : la marge d'erreur de R6 serait alors au-dessus
+  de zéro huit fois sur dix. Si GameStop était un coup de chance, ce ne serait que trois fois sur dix.
+
+D'ici là, une bonne année ne prouve rien et une mauvaise ne condamne rien. Les dix sociétés du mois ne
+sont publiées nulle part : une liste ressemblerait à une recommandation. Le tri montré dans
+l'application, lui, est déjà suivi en direct par son bilan public.
+
+## 8. Refaire l'essai
 
 Dans un même dossier, avec les fichiers gratuits de la SEC :
 
@@ -228,8 +438,9 @@ Dans un même dossier, avec les fichiers gratuits de la SEC :
 python -m scripts.check_ideas DOSSIER --signals --workers 3
 ```
 
-Une demi-heure environ. La commande affiche tous les tableaux, sauf « Sans 2020 », « Sans le plus gros
-gain », les 44 % et les chiffres « depuis 2021 », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
+Une demi-heure environ. La commande affiche tous les tableaux, sauf « Sans 2020 », « Sans le plus
+gros gain », les 44 %, les chiffres « depuis 2021 », les parts d'achats gagnants, « À quoi
+tiennent ces avances » et « Et en direct », calculés à part. Sans `--signals`, seuls les cinq groupes de la partie 2 sont
 refaits. Rien n'est téléchargé, rien n'est publié.
 
 Iris n'est pas un conseiller financier. Ces résultats portent sur le passé et ne disent pas ce que

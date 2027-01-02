@@ -17,7 +17,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -405,8 +405,7 @@ class TestMonth:
             if day:
                 days[DECEMBER] = DECEMBER.replace(day=day)
         said = shown_text(open_screen(finance))
-        # Au-dessus des chiffres du mois, et au-dessus des barres.
-        assert text in said and said.count("Chiffres ") == bool(text) * 2
+        assert text in said and said.count("Chiffres ") == bool(text)
 
     def test_an_incomplete_month_is_drawn_apart(self) -> None:
         assert "pointillés" not in shown_text(open_screen(two_months()))
@@ -443,8 +442,12 @@ class TestMonth:
         # Une courbe avec un faux zéro au milieu tromperait : elle n'est pas dessinée.
         assert not _drawings(screen, Sparkline)
         (year,) = _drawings(screen, Columns)
-        assert _plain(year.accessibleName()) == "oct. 650 2026, nov. – 2026, déc. 1 018 2026"
-        assert "Un tiret : mois sans relevé." in shown_text(screen)
+        assert _plain(year.accessibleName()) == (
+            "Octobre 2026 : Dépensé 650,00 € · Reçu 0,00 € · Reste du mois −650,00 €, "
+            "Novembre 2026 : –, "
+            "Décembre 2026 : Dépensé 1 018,00 € · Reçu 2 000,00 € · Reste du mois 982,00 €"
+        )
+        assert "Un tiret : il manque un relevé." in shown_text(screen)
         _press(named(screen, QPushButton, "Mois précédent"))
         said = shown_text(screen)
         assert "Novembre 2026" in said and "Dépensé\n–\nReçu\n–\nReste du mois\n–" in said
@@ -497,11 +500,142 @@ class TestMonth:
         finance.changed.emit()
         assert "Novembre 2026" in shown_text(screen)
 
-    def test_twelve_bars_at_most_and_the_last_day_known(self) -> None:
-        screen = open_screen(full_year())
+    def test_every_month_is_drawn_and_a_click_opens_it(self) -> None:
+        screen = open_screen(two_months())
+        said = shown_text(screen)
+        assert "Mois par mois, en €\nAu-dessus de chaque mois, ce qu'il en reste." in said
+        # Juste sous les chiffres du mois, avant ce qui demande un geste.
+        assert said.index("Reste du mois") < said.index("Mois par mois") < said.index("Où part")
         (year,) = _drawings(screen, Columns)
-        assert len(year.accessibleName().split(", ")) == 12
-        assert "Dépensé chaque mois, en €\nChiffres jusqu'au 28 décembre 2026" in shown_text(screen)
+        assert isinstance(year, Columns)
+        drawn = [(column.value, column.beside, column.text) for column in year._columns]
+        spent = theme_manager.current.chart[0]
+        assert [(got, paid, _plain(left)) for got, paid, left in drawn] == [
+            (2000, (850, spent), "+1 150"),
+            (2000, (1018, spent), "+982"),
+        ]
+        assert year._chosen == 1
+        QTest.mouseClick(year, Qt.MouseButton.LeftButton, pos=QPoint(5, 60))
+        assert "Novembre 2026\n\nDépensé\n850,00 €" in shown_text(screen)
+        (year,) = _drawings(screen, Columns)
+        assert isinstance(year, Columns) and year._chosen == 0
+
+    def test_one_category_is_followed_month_by_month(self) -> None:
+        finance = two_months()
+        finance.lines.append(line(date(2026, 11, 20), "PHARMACIE", "-12.00", "health"))
+        screen = open_screen(finance)
+        pick(screen, "À suivre mois par mois", "Courses")
+        (year,) = _drawings(screen, Columns)
+        assert isinstance(year, Columns) and year._level is not None
+        assert _plain(year.accessibleName()) == (
+            "Novembre 2026 : 200,00 € sur 200,00 €, Décembre 2026 : 218,00 € sur 200,00 €"
+        )
+        theme = theme_manager.current
+        # Le budget de 200 € est atteint en novembre, dépassé en décembre.
+        assert (year._level.value, year._level.name) == (200, "Budget 200")
+        assert [column.color for column in year._columns] == [theme.chart[0], theme.red]
+        assert "En rouge : budget dépassé." in shown_text(screen)
+        # Le choix tient quand on change de mois.
+        _press(named(screen, QPushButton, "Mois précédent"))
+        assert named(screen, QPushButton, "À suivre mois par mois").text().startswith("Courses")
+        # Un mois sans dépense vaut zéro. Une catégorie suivie le reste, même vidée.
+        pick(screen, "À suivre mois par mois", "Santé")
+        (year,) = _drawings(screen, Columns)
+        assert _plain(year.accessibleName()) == "Novembre 2026 : 12,00 €, Décembre 2026 : 0,00 €"
+        finance.lines.pop()
+        finance.changed.emit()
+        choice = named(screen, QPushButton, "À suivre mois par mois")
+        assert choice.text().startswith("Santé")
+        (year,) = _drawings(screen, Columns)
+        assert _plain(year.accessibleName()) == "Novembre 2026 : 0,00 €, Décembre 2026 : 0,00 €"
+
+    def test_a_category_paid_back_in_full_can_be_followed(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 11, 20), "MANTEAU", "-120.00", "shopping"),
+            line(date(2026, 12, 20), "MANTEAU", "120.00", "shopping"),
+        ]
+        screen = open_screen(finance)
+        pick(screen, "À suivre mois par mois", "Shopping")
+        (year,) = _drawings(screen, Columns)
+        assert isinstance(year, Columns)
+        assert [column.value for column in year._columns] == [120, -120]
+
+    def test_a_category_is_not_zero_while_a_statement_is_missing(self) -> None:
+        finance = two_months()
+        # Le livret a son relevé d'octobre, pas le compte courant.
+        finance.lines.append(line(date(2026, 10, 31), "INTERETS", "1.20", "income"))
+        finance.missing = {date(2026, 10, 1): ("Compte courant",)}
+        finance.since = {date(2026, 10, 1): date(2026, 10, 31)}
+        screen = open_screen(finance)
+        (year,) = _drawings(screen, Columns)
+        assert _plain(year.accessibleName()).startswith("Octobre 2026 (mois incomplet) : Dépensé")
+        pick(screen, "À suivre mois par mois", "Courses")
+        (year,) = _drawings(screen, Columns)
+        assert _plain(year.accessibleName()).startswith("Octobre 2026 : –, Novembre 2026 : 200")
+        assert "Un tiret : il manque un relevé." in shown_text(screen)
+
+    def test_back_on_the_last_month_a_newer_one_is_shown(self) -> None:
+        finance = two_months()
+        screen = open_screen(finance, "Budget")
+        _press(named(screen, QPushButton, "Mois précédent"))
+        _press(named(screen, QPushButton, "Mois suivant"))
+        finance.lines.append(line(date(2027, 1, 2), "LOYER", "-650.00", "housing"))
+        finance.changed.emit()
+        assert "Janvier 2027" in shown_text(screen)
+
+    def test_the_last_arrow_never_hands_the_keyboard_to_a_budget(self) -> None:
+        screen = open_screen(two_months(), "Budget")
+        screen.show()
+        screen.activateWindow()
+        settle()
+        before = named(screen, QPushButton, "Mois précédent")
+        after = named(screen, QPushButton, "Mois suivant")
+        before.setFocus()
+        for pressed, other in ((before, after), (after, before)):
+            assert pressed.hasFocus()
+            QTest.keyClick(pressed, Qt.Key.Key_Space)
+            assert not pressed.isEnabled() and other.hasFocus()
+        screen.close()
+
+    def test_a_small_amount_keeps_its_cents(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 11, 20), "FRAIS DE TENUE", "-2.50", "bank_fees"),
+            line(date(2026, 12, 20), "FRAIS DE TENUE", "-10.00", "bank_fees"),
+        ]
+        screen = open_screen(finance)
+        pick(screen, "À suivre mois par mois", "Frais bancaires")
+        (year,) = _drawings(screen, Columns)
+        assert isinstance(year, Columns)
+        assert [column.text for column in year._columns] == ["2,50", "10"]
+
+    def test_the_budget_opens_on_the_same_month_and_back(self) -> None:
+        screen = open_screen(two_months())
+        pick(screen, "À suivre mois par mois", "Logement")
+        _press(named(screen, QPushButton, "Mois précédent"))
+        _press(shown_button(screen, "Budget"))
+        assert "Novembre 2026" in shown_text(screen)
+        _press(named(screen, QPushButton, "Mois suivant"))
+        _press(shown_button(screen, "Vue d'ensemble"))
+        assert "Décembre 2026" in shown_text(screen)
+        choice = named(screen, QPushButton, "À suivre mois par mois")
+        assert choice.text().startswith("Logement")
+
+    def test_twelve_months_at_most_and_the_oldest_ones_too(self) -> None:
+        finance = full_year()
+        screen = open_screen(finance)
+        for _month in finance.months[:-1]:
+            (year,) = _drawings(screen, Columns)
+            assert isinstance(year, Columns) and year._chosen is not None
+            title = year._columns[year._chosen].detail.split(" : ")[0]
+            assert title.removesuffix(" (mois incomplet)") in shown_text(screen)
+            # Jamais moins que douze tant qu'il y en a autant.
+            assert len(year._columns) == 12
+            _press(named(screen, QPushButton, "Mois précédent"))
+        assert "Novembre 2025" in shown_text(screen)
+        (year,) = _drawings(screen, Columns)
+        assert year.accessibleName().startswith("Novembre 2025")
 
     def test_an_account_without_any_operation(self) -> None:
         said = shown_text(open_screen(FakeFinance(upcoming=[_RENT])))
@@ -610,17 +744,95 @@ class TestSpending:
         pick(screen, "Catégorie de QUINCAILLERIE BONVIS", "Logement")
         assert REFUSED not in shown_text(screen)
 
-    def test_five_merchants_then_the_others_in_the_operations(self) -> None:
+    def test_five_merchants_then_the_others_on_demand(self) -> None:
         finance = two_months()
         finance.lines += [
             line(date(2026, 12, 9), f"MARCHAND {rank}", f"-{rank}.00") for rank in range(1, 7)
         ]
         screen = open_screen(finance)
         said = shown_text(screen)
-        assert "MARCHAND 3" in said and "MARCHAND 2" not in said and "et 2 de plus" in said
+        assert "MARCHAND 3" in said and "MARCHAND 2" not in said
+        _press(shown_button(screen, "Voir plus (2)"))
+        assert "MARCHAND 1" in shown_text(screen)
         _press(named(screen, QPushButton, "Tout voir : Opérations"))
         assert "8 opérations · Argent entré moins argent sorti : −171,00 €" in shown_text(screen)
         assert named(screen, QPushButton, "Catégorie").text().startswith("À classer")
+
+    def test_what_iris_guessed_is_accepted_in_one_click(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 12, 9), "ZORGLUBAR", "-21.00", "outings", is_guessed=True),
+            line(date(2026, 12, 3), "ZORGLUBAR", "-9.00", "outings", is_guessed=True),
+            line(date(2026, 12, 4), "MIRLITON", "-12.00", "shopping", is_guessed=True),
+        ]
+        screen = open_screen(finance)
+        said = shown_text(screen)
+        assert "2 commerces classés par Iris" in said and "se trompe environ une fois sur" in said
+        assert "ZORGLUBAR\n2 opérations\n−30,00 €" in said
+        guess = named(screen, QPushButton, "Catégorie de ZORGLUBAR")
+        assert guess.text().startswith("Sorties et restaurants")
+        # Une erreur se corrige sur place, puis tout le reste s'accepte d'un clic.
+        pick(screen, "Catégorie de MIRLITON", "Études")
+        assert "1 commerce classé par Iris" in shown_text(screen)
+        _press(shown_button(screen, "Tout accepter"))
+        assert [asked[0] for asked in finance.asked] == ["choose_category", "accept_guesses"]
+        said = shown_text(screen)
+        assert "classé par Iris" not in said and "À classer\nTous mois confondus" in said
+
+    def test_what_iris_proposes_waits_for_one_click(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 12, 9), "ZORGLUBAR", "-21.00", idea="outings"),
+            line(date(2026, 12, 4), "DURAND PAUL", "-80.00", idea="transfers"),
+            line(date(2026, 12, 4), "MIRLITON", "-12.00", "shopping", is_guessed=True),
+        ]
+        screen = open_screen(finance)
+        said = shown_text(screen)
+        assert "2 propositions d'Iris" in said and "ces montants restent dans « À classer »" in said
+        # Ce dont Iris est sûr, ce qu'il propose, puis ce dont il ne sait rien.
+        last = said.index("Tous mois confondus. Ton choix")
+        assert said.index("classé par Iris") < said.index("propositions") < last
+        assert "ZORGLUBAR" not in said[last:]
+        idea = named(screen, QPushButton, "Catégorie de DURAND PAUL")
+        assert idea.text().startswith("Virements")
+        pick(screen, "Catégorie de ZORGLUBAR", "Études")
+        assert "1 proposition d'Iris" in shown_text(screen)
+        _press(named(screen, QPushButton, "Tout accepter : 1 proposition d'Iris"))
+        assert [asked[0] for asked in finance.asked] == ["choose_category", "accept_proposals"]
+        said = shown_text(screen)
+        assert "proposition" not in said and "1 commerce classé par Iris" in said
+
+    def test_a_double_click_accepts_only_one_card(self) -> None:
+        finance = two_months()
+        finance.lines += [
+            line(date(2026, 12, 9), "ZORGLUBAR", "-21.00", "outings", is_guessed=True),
+            line(date(2026, 12, 4), "DURAND PAUL", "-80.00", idea="transfers"),
+        ]
+        screen = open_screen(finance)
+        _press(named(screen, QPushButton, "Tout accepter : 1 commerce classé par Iris"))
+        # La carte des propositions vient de prendre sa place, sous la souris.
+        proposed = "Tout accepter : 1 proposition d'Iris"
+        _press(named(screen, QPushButton, proposed))
+        assert finance.asked == [("accept_guesses",)]
+        # Attendre le bouton, pas une durée : une machine chargée la dépasse sans le rallumer.
+        for _ in range(100):
+            if named(screen, QPushButton, proposed).isEnabled():
+                break
+            QTest.qWait(50)
+        _press(named(screen, QPushButton, proposed))
+        assert finance.asked == [("accept_guesses",), ("accept_proposals",)]
+
+    def test_guesses_are_shown_a_few_at_a_time(self) -> None:
+        finance = FakeFinance(
+            [
+                line(date(2026, 12, 9), f"MARCHAND {rank}", f"-{rank}.00", "other", is_guessed=True)
+                for rank in range(1, 9)
+            ]
+        )
+        screen = open_screen(finance)
+        assert "MARCHAND 4" in shown_text(screen) and "MARCHAND 3" not in shown_text(screen)
+        _press(shown_button(screen, "Voir plus (3)"))
+        assert "MARCHAND 1" in shown_text(screen) and "Voir plus" not in shown_text(screen)
 
     def test_the_last_statement_can_be_undone(self, questions: Questions) -> None:
         finance = two_months()
@@ -801,6 +1013,16 @@ class TestOperations:
         key = "2026-12-02-PISCINE--4.00"
         assert finance.asked == [("choose_category", key, "health", True)]
 
+    def test_a_guessed_category_says_so_and_is_corrected_at_once(self) -> None:
+        finance = FakeFinance(
+            [line(date(2026, 12, 2), "MIRLITON", "-4.00", "other", is_guessed=True)]
+        )
+        screen = open_screen(finance, "Opérations")
+        assert "Compte courant · Catégorie devinée par Iris\n−4,00 €" in shown_text(screen)
+        pick(screen, "Catégorie de MIRLITON", "Santé")
+        assert finance.asked == [("choose_category", "2026-12-02-MIRLITON--4.00", "health", True)]
+        assert "devinée par Iris" not in shown_text(screen)
+
     @pytest.mark.parametrize(
         ("answer", "for_all"), [("Celle-ci et les suivantes", True), ("Seulement celle-ci", False)]
     )
@@ -904,7 +1126,7 @@ class TestBudget:
         said = shown_text(screen)
         for text in (
             # Le chiffre qui sert, d'abord.
-            "Décembre 2026\nReste du budget\n32,00 €\nDépensé sur ces budgets\n868,00 €",
+            "Reste du budget\n32,00 €\nDépensé sur ces budgets\n868,00 €",
             "Total des budgets\n900,00 €",
             "Courses\ndépassé de 18,00 €\n218,00 €\n€",
             "Logement\nreste 50,00 €\n650,00 €\n€",
@@ -932,7 +1154,7 @@ class TestBudget:
         finance = two_months(budgets={}, accounts=(MAIN, DOLLARS))
         screen = open_screen(finance, "Budget")
         said = shown_text(screen)
-        assert "Décembre 2026\nDépensé\n1 018,00 €\nToutes catégories confondues." in said
+        assert "Dépensé\n1 018,00 €\nToutes catégories confondues." in said
         assert "Total des budgets" not in said and "Transport\n0,00 €\n€" in said
         # Chaque case dit sa devise, même encore vide.
         finance.lines.append(line(DECEMBER, "HOTEL", "-80.00", "travel", account="dollars"))
@@ -1018,15 +1240,57 @@ class TestBudget:
         finance.lines.pop()
         assert "Les classer →" not in button_texts(open_screen(finance, "Budget"))
 
+    def test_sorting_starts_with_what_iris_proposes(self) -> None:
+        finance = two_months()
+        finance.lines.append(line(date(2026, 12, 4), "DURAND PAUL", "-80.00", idea="transfers"))
+        screen = open_screen(finance, "Budget")
+        _press(shown_button(screen, "Les classer →"))
+        assert "1 proposition d'Iris" in shown_text(screen)
+        assert "Iris propose : Virements à quelqu'un" in shown_text(
+            open_screen(finance, "Opérations")
+        )
+
     def test_an_incomplete_month_is_said(self) -> None:
         finance = two_months()
         finance.until[DECEMBER], finance.missing[DECEMBER] = date(2026, 12, 28), ("Livret",)
         said = shown_text(open_screen(finance, "Budget"))
-        assert "Décembre 2026 · Chiffres jusqu'au 28 décembre 2026" in said
+        assert "Décembre 2026\nChiffres jusqu'au 28 décembre 2026" in said
         assert "Il manque sans doute un relevé de ce mois pour : Livret." in said
         finance.since[DECEMBER] = date(2026, 12, 18)
         said = shown_text(open_screen(finance, "Budget"))
-        assert "Décembre 2026 · Chiffres du 18 décembre 2026 au 28 décembre 2026" in said
+        assert "Décembre 2026\nChiffres du 18 décembre 2026 au 28 décembre 2026" in said
+
+    def test_a_month_without_statement_is_unknown_and_not_all_left(self) -> None:
+        finance = two_months()
+        finance.missing = {date(2026, 10, 1): ("Compte courant",)}
+        finance.lines.append(line(date(2026, 9, 3), "LOYER", "-650.00", "housing"))
+        screen = open_screen(finance, "Budget")
+        for _month in range(2):
+            _press(named(screen, QPushButton, "Mois précédent"))
+        said = shown_text(screen)
+        assert "Octobre 2026" in said
+        assert "Reste du budget\n–\nDépensé sur ces budgets\n–" in said
+        assert "Total des budgets\n200,00 €" in said
+        assert "0,00 €" not in said.replace("200,00 €", "") and "reste" not in said
+
+    def test_past_months_are_one_click_away(self) -> None:
+        finance = two_months()
+        screen = open_screen(finance, "Budget")
+        assert "Décembre 2026" in shown_text(screen)
+        # Le budget encore dans son champ s'enregistre, et le clic n'est pas perdu.
+        field = named(screen, QLineEdit, "Budget : Logement")
+        field.setFocus()
+        QTest.keyClicks(field, "700")
+        field.editingFinished.emit()
+        _press(named(screen, QPushButton, "Mois précédent"))
+        said = shown_text(screen)
+        assert "Novembre 2026" in said and "Décembre 2026" not in said
+        assert "Courses\nreste 0,00 €\n200,00 €" in said
+        assert "Logement\nreste 50,00 €\n650,00 €" in said
+        # Un changement du module laisse la page sur ce mois.
+        finance.changed.emit()
+        assert "Novembre 2026" in shown_text(screen)
+        assert not named(screen, QPushButton, "Mois précédent").isEnabled()
 
     def test_a_refunded_category_leaves_its_whole_budget(self) -> None:
         finance = two_months(budgets={"health": "50"})

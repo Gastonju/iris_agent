@@ -2282,21 +2282,32 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "À savoir avant de lire : ce même tri, refait de 2012 à 2025": (
         "Before you read: this same search, run again from 2012 to 2025"
     ),
+    "des sociétés trouvées par ce tri ont gagné de l'argent en un an": (
+        "of the companies this search found made money in a year"
+    ),
+    "des sociétés prises au hasard en ont gagné": "of companies picked at random did",
     (
-        "sociétés ont fait mieux, un an après, qu'un fonds qui suit les 500 plus grandes "
-        "sociétés américaines"
-    ): "companies did better, a year later, than a fund that tracks the 500 largest US companies",
+        "Une partie de cet écart vient des dates d'achat, et la chance peut expliquer le reste. "
+        "Elle explique mal leur retard sur un fonds qui suit les 500 plus grandes sociétés "
+        "américaines :"
+    ): (
+        "Part of that gap comes from the purchase dates, and luck could explain the rest. It "
+        "hardly explains how far they fell behind a fund that tracks the 500 largest US companies:"
+    ),
+    "Ton filtre est actif : il peut en cacher d'autres.": (
+        "Your filter is on: it may be hiding others."
+    ),
+    "ont fait mieux que ce fonds en un an": "did better than that fund in a year",
+    "Voir la liste": "View the list",
     "−16 points": "−16 points",
-    "en moyenne, un an après, face à ce fonds (marge d'erreur : de 5 à 26)": (
-        "on average, a year later, against that fund (margin of error: 5 to 26)"
+    "en moyenne face à ce fonds (marge d'erreur : de 5 à 26)": (
+        "on average against that fund (margin of error: 5 to 26)"
     ),
     "1 sur 5": "1 in 5",
     "a perdu la moitié de sa valeur": "lost half its value",
     "Ce sont des sociétés à étudier, pas de bonnes affaires.": (
         "These are companies to study, not bargains."
     ),
-    "Mieux que le fonds": "Better than the fund",
-    "Moins bien": "Worse",
     "Est-ce que ça vend ?": "Is it selling?",
     "de ventes sur un an": "in sales over a year",
     "Sa prévision": "Its forecast",
@@ -5423,17 +5434,21 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Ce que le tri des idées a donné sur le passé.
     (
         "À savoir avant de lire : Iris a refait ce tri sur le passé, mois par mois, de 2012 à "
-        "2025. Sur les 104 sociétés américaines trouvées, 35 seulement ont fait mieux, un an "
-        "après, qu'un fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 16 points de "
-        "moins (marge d'erreur : de 5 à 26), et une sur cinq a perdu la moitié de sa valeur. Avec "
-        "les dividendes, l'écart serait un peu plus grand. Ce sont des sociétés à étudier, pas de "
-        "bonnes affaires."
+        "2025. Sur les 104 sociétés américaines trouvées, 48 ont gagné de l'argent en un an, soit "
+        "46 %. En prenant des sociétés au hasard, c'était 55 %, et 53 % aux mêmes dates. Sur les "
+        "104, 35 seulement ont fait mieux qu'un fonds qui suit les 500 plus grandes. En moyenne, "
+        "elles ont fait 16 points de moins que lui (marge d'erreur : de 5 à 26), et une sur cinq a "
+        "perdu la moitié de sa valeur. Un demi-point de frais est retiré à chaque achat. Avec les "
+        "dividendes, l'écart avec le fonds serait un peu plus grand. Ce sont des sociétés à "
+        "étudier, pas de bonnes affaires."
     ): (
         "Before you read: Iris ran this search again on the past, month by month, from 2012 to "
-        "2025. Of the 104 US companies it found, only 35 did better a year later than a fund that "
-        "tracks the 500 largest. On average they did 16 points worse (margin of error: 5 to 26), "
-        "and one in five lost half its value. With dividends, the gap would be slightly wider. "
-        "These are companies to study, not bargains."
+        "2025. Of the 104 US companies it found, 48 made money in a year, or 46%. Picking "
+        "companies at random, it was 55%, and 53% on the same dates. Of the 104, only 35 did "
+        "better than a fund that tracks the 500 largest. On average they did 16 points worse than "
+        "it (margin of error: 5 to 26), and one in five lost half its value. Half a point of costs "
+        "is taken off each purchase. With dividends, the gap with the fund would be slightly "
+        "wider. These are companies to study, not bargains."
     ),
     (
         "Refait sur le passé, ce tri a donné en moyenne de moins bons résultats qu'un fonds large. "

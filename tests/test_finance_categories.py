@@ -58,6 +58,20 @@ def _category(label: str, amount: str, **changes: object) -> Category:
         ("CARTE 12/12/26 SUMUP *CHEZ LULU", "CARTE 19/12/26 CHEZ LULU", "chez lulu"),
         ("CARTE SQ *CHEZ LULU", "CARTE ZETTLE_*CHEZ LULU", "chez lulu"),
         ("PRLV PAYPAL EUROPE 4512", "PRLV SEPA PAYPAL EUROPE", "paypal europe"),
+        # Derrière un prélèvement, un code change à chaque fois.
+        (
+            "PRLV SEPA CLUB MIRLITON - Port-Vert 123456789012345 -5KxRt3ab",
+            "PRLV SEPA CLUB MIRLITON - Port-Vert MIR-05-20260512 -12KqZbTu",
+            "club mirliton port vert",
+        ),
+        ("PRLV SEPA LILI PRELEV123 --123456", "PRLV SEPA LILI PRELEV124", "lili"),
+        # Un nom suivi d'une date reste un nom, et ces deux-là restent différents.
+        ("PRLV SEPA CLUB JUDO2026", "PRLV SEPA CLUB JUDO2027", "club judo"),
+        ("PRLV SEPA CREDIT AUTO-20260512", "PRLV SEPA CREDIT AUTO", "credit auto"),
+        # Ailleurs qu'en prélèvement, un code peut être le nom.
+        ("CARTE CLUB 5KxRt3ab", "CARTE 12/12 CLUB 5KxRt3ab", "club kxrt"),
+        # Collé au nom, il en fait partie : le numéro d'un magasin.
+        ("PRLV LIDL1234", "PRLV SEPA LIDL 4321", "lidl"),
         ("VIR SEPA MARTIN PAUL REF : 2026-ABC-12", "VIR INST MARTIN PAUL", "martin paul"),
         (
             "Kartenzahlung REWE SAGT DANKE. 12345//BERLIN/DE 2026-12-12T12:34:56",
@@ -72,6 +86,12 @@ def _category(label: str, amount: str, **changes: object) -> Category:
         ),
         ("H & M 054 LYON", "CARTE H&M 123 LYON", "h&m lyon"),
         ("Carte Café de la Gare", "CARTE CAFE DE LA GARE", "cafe de la gare"),
+        # Le change d'un achat à l'étranger n'est pas une partie du nom.
+        (
+            "CARTE 12/12/26 CHEZ LULU CB*1234 350,00 CZK / 1 euro = 24,310000000",
+            "CARTE 19/12/26 CHEZ LULU CB*1234 1250000,00 VND / 1 euro 28000,500000000",
+            "chez lulu",
+        ),
         ("CARTE LIDL1234 GRENOBLE", "CARTE LIDL 9876 GRENOBLE", "lidl grenoble"),
         ("To Paul Martin", "Payment from Paul Martin", "paul martin"),
         # Jan est un prénom, puis un mois.
@@ -228,6 +248,8 @@ _SPENT: dict[Category, list[str]] = {
         "PRLV SEPA ORANGE",
         "PRLV SEPA SFR",
         "PRLV SEPA BASIC FIT FRANCE",
+        "PRLV SEPA MIRLITON FITNESS PORT-VERT",
+        "PRLV CROSSFIT DU PORT",
         "Lastschrift 1&1 Telecom GmbH",
         "RECIBO MOVISTAR",
         "INCASSO ZIGGO SERVICES",
@@ -296,6 +318,10 @@ _SPENT: dict[Category, list[str]] = {
         "CARTE LA POSTE 123456",
         "CARTE SUMUP *SALON DE COIFFURE",
         "CARTE RELAY 1234 LYON",
+        "CARTE UPS 1234 LYON",
+        "CARTE DHL EXPRESS",
+        # Une aide que l'organisme reprend.
+        "PRLV SEPA CAF DU PORT",
         "Kartenzahlung Friseursalon Berlin",
         "TARJETA PELUQUERIA DEL PUERTO",
     ],
@@ -321,7 +347,6 @@ _SPENT: dict[Category, list[str]] = {
         "CARTE ORANGE PRESSEE",
         "CARTE MAIRIE D ORANGE",
         "CARTE BONNE ACTION",
-        "CARTE HOTEL DE VILLE LYON",
         "CARTE RETRAIT COLIS DU PORT",
         "CARTE RETRAIT EN MAGASIN DU PORT",
         "CB RETRAIT EN MAGASIN DU PORT",

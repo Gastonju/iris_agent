@@ -9,9 +9,9 @@ ici, et rien n'est publié : le résultat sert à savoir si la recette vaut quel
 vendre. Ses règles ne sont jamais réglées sur ce résultat.
 
 Avec `--signals`, toutes les sociétés lisibles sont rejouées, et pas seulement celles en chute : les
-signaux et les recettes de `hypotheses.py` sont alors comparés à des sociétés prises au hasard. Il
-faut en plus la liste des dépôts, `submissions.zip`, et les déclarations des dirigeants, un fichier
-par trimestre dans `form345/`.
+signaux et les recettes de `hypotheses.py`, puis les tris de `new_search.py` et `walk_forward.py`,
+sont alors comparés à des sociétés prises au hasard. Il faut en plus la liste des dépôts,
+`submissions.zip`, et les déclarations des dirigeants, un fichier par trimestre dans `form345/`.
 """
 
 from __future__ import annotations
@@ -21,18 +21,28 @@ import json
 import logging
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 from scripts.check_ideas.declarations import Declared, read_announcements, read_purchases
 from scripts.check_ideas.hypotheses import HYPOTHESES, RECIPES
+from scripts.check_ideas.new_search import CHOICES
+from scripts.check_ideas.new_trial import try_new_search, without_best_year
 from scripts.check_ideas.past_prices import read_past_prices
 from scripts.check_ideas.replay import Moment, read_filers
 from scripts.check_ideas.trial import Trial, try_all
 from scripts.check_ideas.verdict import Result, judge
+from scripts.check_ideas.walk_forward import (
+    LEARNED,
+    after_all_tries,
+    learn,
+    luck,
+    try_walk_forward,
+)
 from scripts.check_ideas.workers import Task, open_accounts, run
 
 logger = logging.getLogger("check_ideas")
@@ -90,7 +100,27 @@ def main() -> None:
     if ideas := judge(moments, world, groups["idées"]):
         logger.info("\nPar année : %s", json.dumps(ideas.by_year))
     if options.signals:
-        _show_trials(try_all(moments, america), moments)
+        titles = {hypothesis.signal.value: hypothesis.title for hypothesis in HYPOTHESES}
+        titles |= {recipe.value: title.split(" :")[0] for recipe, title in RECIPES.items()}
+        trials = try_all(moments, america)
+        _show_trials(trials, titles, moments)
+        logger.info("\nNouveau tri")
+        new = try_new_search(moments, america)
+        _show_recipes(new, CHOICES, moments)
+        logger.info("\nTri qui apprend du passé")
+        for year, criteria in learn(moments).items():
+            logger.info("%d : %s", year, ", ".join(criteria) or "aucun critère")
+        learned = try_walk_forward(moments, america)
+        _show_recipes(learned, LEARNED, moments)
+        logger.info("\nChance de paraître aussi bon sans aucun effet")
+        logger.info("| | Un seul essai | En comptant tous les essais | Cinquième condition |")
+        logger.info("|---|---|---|---|")
+        for trial in (*trials, *new, *learned):
+            if trial.judged:
+                alone, draws = luck(trial.judged), trial.judged.chance
+                shares = (alone, *(after_all_tries(trial.name, share) for share in (alone, draws)))
+                cells = " | ".join(f"{share:.1%}" for share in shares)
+                logger.info("| %s | %s |", trial.name, cells)
 
 
 def _with_declarations(tasks: Iterable[Task], folder: Path, workers: int) -> list[Task]:
@@ -116,10 +146,10 @@ def _month_ends(first: date, last: date) -> Iterator[date]:
         day = (day + timedelta(days=32)).replace(day=1) - timedelta(days=1)
 
 
-def _show_trials(trials: Iterable[Trial], moments: Iterable[Moment]) -> None:
+def _show_trials(
+    trials: Iterable[Trial], titles: Mapping[str, str], moments: Iterable[Moment]
+) -> None:
     """Journalise les tableaux de `docs/ideas-replay.md`, sans oublier ce qui a échoué."""
-    titles = {hypothesis.signal.value: hypothesis.title for hypothesis in HYPOTHESES}
-    titles |= {recipe.value: title.split(" :")[0] for recipe, title in RECIPES.items()}
     found = {trial.name: trial for trial in trials}
     logger.info("\nAvance en points, un an après, sur des sociétés prises au hasard le même mois")
     logger.info(
@@ -144,6 +174,19 @@ def _show_trials(trials: Iterable[Trial], moments: Iterable[Moment]) -> None:
     logger.info("| Sociétés comparées | %s |", " | ".join(str(counts[year]) for year in years))
     kept = [trial.name for trial in found.values() if trial.is_kept]
     logger.info("Gardés : %s", ", ".join(kept) or "aucun")
+
+
+def _show_recipes(
+    trials: Sequence[Trial], titles: Mapping[Any, str], moments: Iterable[Moment]
+) -> None:
+    """Journalise des recettes, puis ce que chacune aurait rapporté."""
+    _show_trials(
+        trials, {code.value: title.split(" :")[0] for code, title in titles.items()}, moments
+    )
+    for trial in trials:
+        rest = without_best_year(trial.judged) if trial.judged else None
+        logger.info("%s %s", trial.name, _summary(trial.whole))
+        logger.info("   sans la meilleure année : %s", "inconnu" if rest is None else _points(rest))
 
 
 def _cells(trial: Trial) -> list[str]:
