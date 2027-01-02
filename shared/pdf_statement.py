@@ -12,6 +12,8 @@ from shared.pdf_program import PdfQuestion, ask_pdf_program
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.table_problem import FileProblem, TableFileError
 
+# Soixante pages se lisent en 36 s. Un relevé piégé page après page n'en finirait pas.
+_LONGEST_S = 10 * 60.0
 _PROBLEMS = {
     PdfProblem.PROTECTED: FileProblem.PROTECTED,
     PdfProblem.TOO_LONG: FileProblem.TOO_LONG,
@@ -49,6 +51,7 @@ def read_pdf_statement(
             path,
             _statement_of,
             cancelled=cancelled,
+            longest_s=_LONGEST_S,
             today=None if today is None else today.isoformat(),
         )
     except PdfError as error:

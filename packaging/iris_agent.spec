@@ -3,7 +3,7 @@
 
 Trois programmes dans le même dossier, qui partagent leurs fichiers : `iris-agent` est Iris,
 `iris-mcp` est la petite partie que Claude lance pour lire ses fiches (`iris_mcp.py`), et `iris-pdf`
-celle où Iris ouvre un relevé ou un cours en PDF, à l'abri (`iris_pdf.py`).
+celle où Iris ouvre les PDF, à l'abri (`iris_pdf.py`).
 
 Partagée entre tous les OS cibles (Windows/macOS/Linux) — un seul fichier,
 jamais de spec dupliquée par OS : seule la commande qui l'invoque

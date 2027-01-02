@@ -24,6 +24,8 @@ _LOCAL_DRIVE = re.compile(r"^/[A-Za-z]:/")
 _MAX_PAGES = 300
 # En dessous, la page est une image, peut-être numérotée.
 _MIN_PAGE_CHARS = 20
+# Qt garde chaque image dessinée tant que le fichier est ouvert : 900 pages scannées, c'est 1 Go.
+_SCANNED_AT_ONCE = 100
 # Un scan porte parfois un petit texte sur chaque page, comme « Scanné avec… ».
 _MAX_CAPTION_CHARS = 100
 # L'image d'un titre redonne le titre, avec des fautes : elle doit en dire bien plus.
@@ -81,13 +83,7 @@ def read_pdf(
     Raises:
         PdfError: Fichier absent, abîmé, protégé, ou sans aucun texte lisible.
     """
-    document = QPdfDocument()
-    error = load_pdf(document, pdf)
-    if error is QPdfDocument.Error.IncorrectPassword:
-        raise PdfError(PdfProblem.PROTECTED)
-    if error is not QPdfDocument.Error.None_:
-        logger.info("PDF illisible : %s.", error.name)
-        raise PdfError(PdfProblem.UNREADABLE)
+    document = _opened(pdf)
     count = document.pageCount()
     pages = [
         _clean(ordered_text(document, page) if with_formulas else document.getAllText(page).text())
@@ -96,13 +92,28 @@ def read_pdf(
     is_scan = all(len(text) < _MAX_CAPTION_CHARS for text in pages)
     enough = _MAX_CAPTION_CHARS if is_scan else _MIN_PAGE_CHARS
     pictures = [page for page, text in enumerate(pages) if len(text) < enough]
-    for page, printed in read_scanned_pages(document, pictures).items():
-        if len(printed.text) > _MIN_GAIN * len(pages[page]):
-            pages[page] = _clean(printed.text)
+    for start in range(0, len(pictures), _SCANNED_AT_ONCE):
+        document.close()
+        document = _opened(pdf)
+        group = pictures[start : start + _SCANNED_AT_ONCE]
+        for page, printed in read_scanned_pages(document, group).items():
+            if len(printed.text) > _MIN_GAIN * len(pages[page]):
+                pages[page] = _clean(printed.text)
     document.close()
     if all(len(page) < _MIN_PAGE_CHARS for page in pages):
         raise PdfError(PdfProblem.SCANNED)
     return tuple(pages)
+
+
+def _opened(pdf: Path | bytes) -> QPdfDocument:
+    document = QPdfDocument()
+    error = load_pdf(document, pdf)
+    if error is QPdfDocument.Error.IncorrectPassword:
+        raise PdfError(PdfProblem.PROTECTED)
+    if error is not QPdfDocument.Error.None_:
+        logger.info("PDF illisible : %s.", error.name)
+        raise PdfError(PdfProblem.UNREADABLE)
+    return document
 
 
 def local_pdf(address: str) -> Path | None:

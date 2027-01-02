@@ -153,7 +153,7 @@ def _pdf_read_here(monkeypatch: pytest.MonkeyPatch) -> None:
     Le vrai petit programme a ses propres tests, dans `test_pdf_program.py`.
     """
 
-    def run(question: bytes, cancelled: Event) -> bytes:
+    def run(question: bytes, cancelled: Event, _longest_s: float) -> bytes:
         reply = pdf_answers.answer(question)
         if cancelled.is_set():
             raise PdfError(PdfProblem.UNREADABLE)

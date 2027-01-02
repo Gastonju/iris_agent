@@ -12,7 +12,7 @@ import sys
 _GLANCE_S = 0.2
 
 
-def limit_this_process(memory: int, seconds: int) -> None:
+def limit_this_process(memory: int, seconds: int, launcher: int) -> None:
     """Ce programme sera arrêté s'il dépasse l'une des bornes, sans fenêtre d'erreur.
 
     Hors de Windows, il le sera aussi quand le programme qui l'a lancé se ferme, même de force ;
@@ -21,6 +21,7 @@ def limit_this_process(memory: int, seconds: int) -> None:
     Args:
         memory: Mémoire au plus, en octets.
         seconds: Temps de calcul au plus, tous fils réunis. Attendre ne compte pas.
+        launcher: Numéro du programme qui l'a lancé, donné par lui : il est peut-être déjà fermé.
     """
     if sys.platform == "win32":
         import win32api
@@ -49,7 +50,7 @@ def limit_this_process(memory: int, seconds: int) -> None:
             allowed = resource.getrlimit(kind)[1]
             least = most if allowed == resource.RLIM_INFINITY else min(most, allowed)
             resource.setrlimit(kind, (least, least))
-        _watch_from_outside(memory)
+        _watch_from_outside(memory, launcher)
 
 
 def tie_to_this_process(pid: int) -> object:
@@ -81,7 +82,7 @@ def tie_to_this_process(pid: int) -> object:
 
 if sys.platform != "win32":
 
-    def _watch_from_outside(memory: int) -> None:
+    def _watch_from_outside(memory: int, launcher: int) -> None:
         """Lance un gardien, qui arrête ce programme si sa mémoire déborde ou si Iris n'est plus là.
 
         Un Mac ne sait pas borner la mémoire, et un fil de ce programme serait bloqué avec lui.
@@ -92,7 +93,7 @@ if sys.platform != "win32":
 
         import psutil
 
-        iris, watched = os.getppid(), psutil.Process()
+        watched = psutil.Process()
         if os.fork():
             return
         try:
@@ -100,7 +101,7 @@ if sys.platform != "win32":
             for stream in range(3):
                 os.close(stream)
             while os.getppid() == watched.pid:
-                if watched.ppid() != iris or watched.memory_info().rss > memory:
+                if watched.ppid() != launcher or watched.memory_info().rss > memory:
                     os.kill(watched.pid, signal.SIGKILL)
                 time.sleep(_GLANCE_S)
         finally:

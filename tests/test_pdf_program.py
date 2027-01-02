@@ -6,6 +6,9 @@ Les seuls essais qui lancent le vrai petit programme. Ailleurs, `conftest.py` le
 from __future__ import annotations
 
 import io
+import itertools
+import json
+import os
 import re
 import subprocess
 import sys
@@ -19,13 +22,14 @@ from typing import Any, cast
 import psutil
 import pytest
 
+import iris_pdf
 from modules.article_reader.open_pdf import read_passage, read_pdf_file, read_web_pdf
 from modules.tutor import course
 from modules.tutor.page import Page
 from modules.tutor.study_page import as_written_in_pdf, exercises_of
 from shared import pdf_answers, pdf_program
 from shared.pdf_figures import PdfFigures
-from shared.pdf_program import read_pdf_safely
+from shared.pdf_program import PdfQuestion, read_pdf_safely
 from shared.pdf_statement import PdfStatement, read_pdf_statement
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.table_file import read_table_file
@@ -191,6 +195,20 @@ def test_a_course_is_read_as_it_was_inside_iris(
     assert len(asked[0][1]) == 2
 
 
+@pytest.mark.parametrize(("weight", "more"), [(30, 30), (100, 100), (5_000, 100)])
+def test_a_heavy_book_gets_more_memory_but_not_all_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, weight: int, more: int
+) -> None:
+    monkeypatch.setattr(iris_pdf, "_MOST_MEMORY", 100)
+    book = tmp_path / "livre.pdf"
+    book.write_bytes(b"x" * weight)
+    assert iris_pdf._memory_for(str(book)) == 100 + more
+    # Déjà en mémoire, ou disparu : rien de plus.
+    book.unlink()
+    for path in (None, str(book)):
+        assert iris_pdf._memory_for(path) == 100
+
+
 def test_an_unexpected_error_stops_the_program_without_a_word() -> None:
     """Une erreur qui sort d'un programme installé ouvre une fenêtre, qui attend un clic."""
     done = subprocess.run(
@@ -208,10 +226,11 @@ def test_a_file_made_to_last_for_hours_is_stopped_once_it_falls_silent(
 ) -> None:
     """Le vrai petit programme, pris dans un vrai piège, ne donne plus signe de vie."""
     monkeypatch.setattr(pdf_program, "_LONGEST_SILENCE_S", 5)
-    monkeypatch.setattr(pdf_program, "LONGEST_READING_S", 60)
+    trap = _nested_patterns(tmp_path / "cours.pdf")
     started = time.monotonic()
     with pytest.raises(PdfError) as caught:
-        read_pdf_safely(_nested_patterns(tmp_path / "cours.pdf"))
+        # Le texte ne suffirait pas : sans lecteur de pages scannées, la page n'est pas dessinée.
+        pdf_program.ask_pdf_program(PdfQuestion.FIGURES, trap, dict, longest_s=60, pages=[1])
     assert caught.value.problem is PdfProblem.TOO_LONG
     assert time.monotonic() - started < 40
     assert program[0].returncode not in (None, 0)
@@ -238,31 +257,48 @@ _SIGN = b"\r\n"
 def test_a_reading_goes_on_as_long_as_it_gives_signs_of_life(
     monkeypatch: pytest.MonkeyPatch, heard: list[bytes | None], reply: bytes | None
 ) -> None:
-    """Chaque attente dure ici vingt-cinq secondes."""
-    clock = SimpleNamespace(now=0.0)
+    """Chaque attente dure ici vingt-cinq secondes, et le PC dort une heure entre deux."""
+    naps = itertools.count(0.0, 3600.0)
 
     class Lines:
         def put(self, _line: bytes) -> None:
             """Ce que dit le faux lecteur est écrit d'avance."""
 
         def get(self, timeout: float) -> bytes:
-            del timeout
-            clock.now += 25
+            assert timeout == 25
             line = heard.pop(0)
             if line is None:
                 raise Empty
             return line
 
     monkeypatch.setattr(pdf_program, "SimpleQueue", Lines)
-    monkeypatch.setattr(pdf_program, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(pdf_program, "_GLANCE_S", 25)
+    monkeypatch.setattr(time, "monotonic", lambda: next(naps))
     silent = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO())
     reader = cast("subprocess.Popen[bytes]", silent)
     if reply is not None:
-        assert pdf_program._reply_of(reader, b"", Event()) == reply
+        assert pdf_program._reply_of(reader, b"", Event(), 1800) == reply
         return
     with pytest.raises(PdfError) as caught:
-        pdf_program._reply_of(reader, b"", Event())
+        pdf_program._reply_of(reader, b"", Event(), 1800)
     assert caught.value.problem is PdfProblem.TOO_LONG
+
+
+def test_a_statement_is_given_up_sooner_than_a_book(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Piégé page après page, il donnerait des signes de vie jusqu'au bout."""
+    allowed: list[float] = []
+
+    def run(_question: bytes, _cancelled: Event, longest_s: float) -> bytes:
+        allowed.append(longest_s)
+        raise PdfError(PdfProblem.TOO_LONG)
+
+    monkeypatch.setattr(pdf_program, "_run", run)
+    assert _problem(tmp_path / "releve.pdf") is FileProblem.TOO_LONG
+    with pytest.raises(PdfError):
+        read_pdf_safely(tmp_path / "livre.pdf")
+    assert allowed == [600, 1800]
 
 
 def test_a_sign_of_life_never_cuts_the_answer() -> None:
@@ -270,8 +306,9 @@ def test_a_sign_of_life_never_cuts_the_answer() -> None:
         "import iris_pdf, time; iris_pdf._BEAT_S = 0; "
         "iris_pdf.answer = lambda _: time.sleep(0.3) or b'x' * 10**7; iris_pdf.main()"
     )
+    question = json.dumps({"path": None, "iris": os.getpid()}).encode() + b"\n"
     done = subprocess.run(
-        [sys.executable, "-c", code], cwd=_ROOT, input=b"", capture_output=True, timeout=60
+        [sys.executable, "-c", code], cwd=_ROOT, input=question, capture_output=True, timeout=60
     )
     *signs_of_life, reply = done.stdout.splitlines()
     assert set(signs_of_life) == {b""} and reply == b"x" * 10**7
@@ -283,8 +320,9 @@ def test_a_reading_given_up_stops_the_program_at_once(
     path = write_pdf(tmp_path / "cours.pdf", sentence("The Solow model explains growth."))
     given_up, popen = Event(), subprocess.Popen
 
-    def start(*args: Any, **options: Any) -> subprocess.Popen[bytes]:
-        reader = popen(*args, **options)
+    def start(_command: list[str], **options: Any) -> subprocess.Popen[bytes]:
+        # Un lecteur qui n'en finit pas : sur un PC rapide, le vrai répondrait avant d'être arrêté.
+        reader = popen([sys.executable, "-c", "import time; time.sleep(60)"], **options)
         given_up.set()
         return reader
 
@@ -311,16 +349,24 @@ def test_a_reading_given_up_stops_the_program_at_once(
     assert course.pdf_pages(path) == ("The Solow model explains growth.",)
 
 
+def test_an_answer_that_comes_once_given_up_is_thrown_away() -> None:
+    given_up = Event()
+    given_up.set()
+    done = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(b"{}\n"))
+    with pytest.raises(PdfError):
+        pdf_program._reply_of(cast("subprocess.Popen[bytes]", done), b"", given_up, 1800)
+
+
 @pytest.mark.parametrize("end", ["", "os.kill(os.getpid(), 9)"])
 def test_the_program_never_outlives_iris(tmp_path: Path, end: str) -> None:
     """Iris quitte, ou est arrêtée de force, pendant une lecture qui n'en finit pas."""
     endless = tmp_path / "endless.py"
     endless.write_text(
         f"""
-import os, sys, time
+import json, os, sys, time
 sys.path.insert(0, {str(_ROOT)!r})
 from shared.process_limits import limit_this_process
-limit_this_process(10**9, 60)
+limit_this_process(10**9, 60, json.loads(sys.stdin.buffer.readline())["iris"])
 print(os.getpid(), file=open({str(tmp_path / "started")!r}, "w"), flush=True)
 time.sleep(60)
 """,
@@ -481,9 +527,10 @@ def test_a_table_with_endless_columns_is_too_long(
     assert _problem(path) is FileProblem.TOO_LONG
 
 
-def _limited(memory: int, work: str) -> int:
+def _limited(memory: int, work: str, launcher: str = "os.getppid()") -> int:
     """Code de fin d'un programme qui se donne une seconde de calcul, puis fait ce travail."""
-    code = f"from shared.process_limits import limit_this_process as f; f({memory}, 1); {work}"
+    limits = f"limit_this_process({memory}, 1, {launcher})"
+    code = f"import os; from shared.process_limits import limit_this_process; {limits}; {work}"
     done = subprocess.run(
         [sys.executable, "-c", code], cwd=_ROOT, capture_output=True, timeout=60, check=False
     )
@@ -494,6 +541,13 @@ def test_the_system_stops_a_program_that_works_too_long() -> None:
     assert _limited(10**9, "sum(range(10))") == 0
     # Un seul calcul, dont Python ne reprend jamais la main.
     assert _limited(10**9, "pow(7, 10**9)") != 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="C'est Iris qui le lie à elle, avant.")
+def test_a_program_whose_iris_is_already_gone_is_stopped() -> None:
+    """Iris tuée juste après l'avoir lancé : son numéro n'est plus celui du parent."""
+    assert _limited(10**9, "import time; time.sleep(1)") == 0
+    assert _limited(10**9, "import time; time.sleep(10)", launcher="0") != 0
 
 
 def test_a_program_that_takes_too_much_memory_is_stopped() -> None:

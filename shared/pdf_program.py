@@ -17,9 +17,9 @@ from __future__ import annotations
 import atexit
 import json
 import logging
+import os
 import subprocess
 import sys
-import time
 from collections.abc import Callable
 from contextlib import suppress
 from enum import StrEnum
@@ -71,6 +71,7 @@ def ask_pdf_program(
     understand: Callable[[Any], _T],
     *,
     cancelled: Event | None = None,
+    longest_s: float = LONGEST_READING_S,
     **details: object,
 ) -> _T:
     """Pose une question sur un PDF. Bloquant : jamais sur le fil Qt.
@@ -80,15 +81,17 @@ def ask_pdf_program(
         pdf: Fichier, ou son contenu.
         understand: Range la réponse. Une erreur de valeur, de type ou de clé la fait refuser.
         cancelled: Arrête le petit programme aussitôt. Déjà levé, rien n'est lancé.
+        longest_s: Au-delà, il est arrêté même s'il avance.
         details: Ce qui précise la question, en JSON.
 
     Raises:
         PdfError: PDF illisible ou piégé, petit programme absent, ou lecture abandonnée.
     """
     is_file = isinstance(pdf, Path)
-    header = {"question": question, "path": str(pdf) if is_file else None, **details}
+    path = str(pdf) if is_file else None
+    header = {"question": question, "path": path, "iris": os.getpid(), **details}
     content = b"" if isinstance(pdf, Path) else pdf
-    reply = _run(json.dumps(header).encode() + b"\n" + content, cancelled or Event())
+    reply = _run(json.dumps(header).encode() + b"\n" + content, cancelled or Event(), longest_s)
     try:
         found = json.loads(reply)
         if "problem" in found:
@@ -127,11 +130,11 @@ def read_pdf_safely(
     )
 
 
-def _run(question: bytes, cancelled: Event) -> bytes:
+def _run(question: bytes, cancelled: Event, longest_s: float) -> bytes:
     """Lance le petit programme, et attend sa réponse. Il ne survit jamais à cette fonction."""
     reader = _start(cancelled)
     try:
-        reply = _reply_of(reader, question, cancelled)
+        reply = _reply_of(reader, question, cancelled, longest_s)
         if not reply:
             with suppress(subprocess.TimeoutExpired):
                 reader.wait(_LAST_BREATH_S)
@@ -179,28 +182,30 @@ def _stop_all() -> None:
             reader.kill()
 
 
-def _reply_of(reader: subprocess.Popen[bytes], question: bytes, cancelled: Event) -> bytes:
+def _reply_of(
+    reader: subprocess.Popen[bytes], question: bytes, cancelled: Event, longest_s: float
+) -> bytes:
     """Sa réponse, vide s'il s'est arrêté sans en donner."""
     lines: SimpleQueue[bytes] = SimpleQueue()
     to_reader, from_reader = cast(IO[bytes], reader.stdin), cast(IO[bytes], reader.stdout)
     # À part : il peut ne jamais lire sa question, ni rien répondre.
     Thread(target=_give, args=(to_reader, question), name="pdf-question", daemon=True).start()
     Thread(target=_hear, args=(from_reader, lines), name="pdf-reply", daemon=True).start()
-    started = last_sign = time.monotonic()
+    # Comptés en coups d'œil, pas à l'horloge : un PC mis en veille n'a pas attendu.
+    waited = silence = 0.0
     while True:
-        try:
+        line = None
+        with suppress(Empty):
             line = lines.get(timeout=_GLANCE_S)
-        except Empty:
-            pass
-        else:
-            if line.strip() or not line:
-                return line
-            last_sign = time.monotonic()
+        # Même si la réponse vient d'arriver : plus personne ne l'attend.
         if cancelled.is_set():
             raise PdfError(PdfProblem.UNREADABLE)
-        now = time.monotonic()
-        if now - last_sign > _LONGEST_SILENCE_S or now - started > LONGEST_READING_S:
-            logger.warning("Lecture d'un PDF arrêtée au bout de %.0f s.", now - started)
+        if line is not None and (line.strip() or not line):
+            return line
+        waited += _GLANCE_S
+        silence = silence + _GLANCE_S if line is None else 0.0
+        if silence > _LONGEST_SILENCE_S or waited > longest_s:
+            logger.warning("Lecture d'un PDF arrêtée au bout de %.0f s.", waited)
             raise PdfError(PdfProblem.TOO_LONG)
 
 

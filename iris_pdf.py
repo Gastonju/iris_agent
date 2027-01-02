@@ -7,9 +7,11 @@ arrête, pas Iris.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
+from pathlib import Path
 from threading import Lock, Thread
 
 from PySide6.QtCore import QCoreApplication
@@ -18,8 +20,8 @@ from shared.pdf_answers import answer
 from shared.pdf_program import LONGEST_READING_S
 from shared.process_limits import limit_this_process
 
-# Mesuré : 440 Mo pour un cours de 300 pages scannées, dans un fichier de 170 Mo. Un fichier plus
-# lourd en demande davantage.
+# Sans compter le fichier. Mesuré : 440 Mo pour un cours de 300 pages scannées, dans un fichier de
+# 170 Mo.
 _MOST_MEMORY = 1024 * 1024 * 1024
 # Iris l'arrête bien avant. Quatre pages scannées se lisent à la fois, et leurs calculs
 # s'additionnent.
@@ -31,10 +33,11 @@ _BEAT_S = 1.0
 def main() -> None:
     """Répond à la seule question posée."""
     try:
-        # Avant d'ouvrir le fichier.
-        limit_this_process(_MOST_MEMORY, _MOST_WORK_S)
-        app = QCoreApplication(sys.argv[:1])
         question = sys.stdin.buffer.read()
+        asked = json.loads(question[: question.index(b"\n")])
+        # Avant d'ouvrir le fichier.
+        limit_this_process(_memory_for(asked["path"]), _MOST_WORK_S, asked["iris"])
+        app = QCoreApplication(sys.argv[:1])
         is_answering = Lock()
         Thread(target=_beat, args=(is_answering,), daemon=True).start()
         reply = answer(question)
@@ -45,6 +48,12 @@ def main() -> None:
     except Exception:
         # Iris installée : une erreur qui sort d'ici ouvrirait une fenêtre sur l'écran.
         sys.exit(1)
+
+
+def _memory_for(path: str | None) -> int:
+    """Mémoire permise. Qt garde les images d'un livre scanné : son poids s'ajoute, sans excès."""
+    weight = Path(path).stat().st_size if path and Path(path).is_file() else 0
+    return _MOST_MEMORY + min(weight, _MOST_MEMORY)
 
 
 def _beat(is_answering: Lock) -> None:
