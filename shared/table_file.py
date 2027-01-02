@@ -1,8 +1,9 @@
 """Ouvre un tableau exporté par une banque ou un courtier : CSV, Excel ou PDF.
 
-Un fichier reçu d'ailleurs n'est jamais sûr : sa taille est bornée avant d'être lue, et un classeur
-passe par `workbook.py`, qui refuse les pièges. Rien n'y est exécuté, rien n'en est gardé. Un
-fichier trop long est refusé en entier : sans ses dernières lignes, des opérations manqueraient.
+Un fichier reçu d'ailleurs n'est jamais sûr : sa taille est bornée avant d'être lue, un classeur
+passe par `workbook.py`, qui refuse les pièges, et un PDF par `pdf_statement.py`, qui le lit dans un
+programme à part. Rien n'y est exécuté, rien n'en est gardé. Un fichier trop long est refusé en
+entier : sans ses dernières lignes, des opérations manqueraient.
 """
 
 from __future__ import annotations
@@ -14,12 +15,11 @@ import locale
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from shared.pdf_text.pdf_file import PdfError, PdfProblem, read_pdf
-from shared.pdf_text.pdf_table import read_pdf_table
-from shared.pdf_text.pdf_words import TooManyPagesError
+from shared.pdf_statement import read_pdf_statement
 from shared.table_cells import Cell, Habits
 from shared.table_problem import FileProblem, TableFileError
 from shared.workbook import MOST_COLUMNS, Limits, all_rows, read_workbook
@@ -35,7 +35,6 @@ _MOST_ROWS = 50_000
 # Un classeur de 30 Ko peut se déplier en millions de cellules vides.
 _MOST_CELLS = 1_000_000
 _MOST_PARTS_OF_A_ROW = 100_000
-_MOST_PAGES = 60
 _DELIMITERS = (";", "\t", ",", "|")
 # Assez de lignes pour reconnaître le séparateur, et de signes pour écrire un jour.
 _ROWS_SEEN = 300
@@ -45,8 +44,22 @@ _OTHER_CELLS = re.compile(r"[;\t|]")
 _WESTERN = "cp1252"
 
 
-def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
-    """Lit les lignes d'un fichier. Bloquant : jamais sur le fil Qt.
+@dataclass(frozen=True)
+class OpenedTable:
+    """Les lignes d'un fichier, et ce qui n'a pas pu en être lu."""
+
+    rows: list[list[Cell]] = field(repr=False)
+    # Pages d'un relevé de compte en PDF qui sont des images, à partir de 1.
+    unread_pages: tuple[int, ...] = ()
+
+
+def read_table_file(path: Path) -> list[list[Cell]]:
+    """Les lignes d'un fichier exporté par un courtier : voir `open_table`, sans la date du jour."""
+    return open_table(path).rows
+
+
+def open_table(path: Path, today: date | None = None) -> OpenedTable:
+    """Lit un fichier. Bloquant, deux minutes au plus pour un PDF : jamais sur le fil Qt.
 
     Args:
         path: Fichier choisi par la personne.
@@ -65,19 +78,20 @@ def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
         if path.stat().st_size > _LARGEST_FILE:
             raise TableFileError(FileProblem.TOO_BIG)
         if suffix == ".pdf":
-            return _read_pdf(path, today)
+            found = read_pdf_statement(path, today)
+            return OpenedTable([list(row) for row in found.rows], found.unread_pages)
         data = path.read_bytes()
         if data.startswith(_OLD_WORKBOOK):
             # Excel range un classeur récent dans un ancien pour le protéger par un mot de passe.
             is_locked = suffix == ".xlsx"
             raise TableFileError(FileProblem.PROTECTED if is_locked else FileProblem.UNSUPPORTED)
         if suffix == ".xlsx" or data.startswith(_WORKBOOK):
-            return _read_workbook(path, with_names=today is not None)
+            return OpenedTable(_read_workbook(path, with_names=today is not None))
         text = _decode(data, is_from_here=today is not None)
         if suffix == ".xls" and text.lstrip().startswith("<"):
             # Une page web, sous le nom d'un vieux classeur : seul un tableur sait l'ouvrir.
             raise TableFileError(FileProblem.UNSUPPORTED)
-        return _read_text(text)
+        return OpenedTable(_read_text(text))
     except OSError as error:
         raise TableFileError(FileProblem.UNREADABLE) from error
 
@@ -154,22 +168,6 @@ def _encoding_of_this_country() -> str:
     usual = codecs.lookup(locale.getencoding()).name
     # Celui d'un Mac ou de Linux ne dit rien du pays.
     return _WESTERN if usual in ("utf-8", "ascii") else usual
-
-
-def _read_pdf(path: Path, today: date | None) -> list[list[Cell]]:
-    try:
-        if today is not None:
-            return [list(row) for row in read_pdf_table(path, today, _MOST_PAGES)]
-        pages = read_pdf(path, with_formulas=False, max_pages=_MOST_PAGES + 1)
-    except TooManyPagesError as error:
-        raise TableFileError(FileProblem.TOO_LONG) from error
-    except PdfError as error:
-        is_locked = error.problem is PdfProblem.PROTECTED
-        problem = FileProblem.PROTECTED if is_locked else FileProblem.UNREADABLE
-        raise TableFileError(problem) from error
-    if len(pages) > _MOST_PAGES:
-        raise TableFileError(FileProblem.TOO_LONG)
-    return [[line] for page in pages for line in page.splitlines() if line.strip()]
 
 
 def _read_workbook(path: Path, with_names: bool) -> list[list[Cell]]:

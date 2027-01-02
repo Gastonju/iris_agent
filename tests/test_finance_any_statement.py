@@ -24,7 +24,7 @@ from modules.finance_tracker.use_cases.find_sides import (
     side_said_in,
 )
 from modules.finance_tracker.use_cases.read_statement import read_statement
-from shared.table_file import read_table_file
+from shared.table_file import open_table
 from tests._finance import TODAY
 from tests._statement_shapes import MOVED, SHAPES, WRITTEN, Shape, Sheet, online_bank
 from tests._statement_text import amounts, doubts, labels, only_part, read
@@ -33,7 +33,7 @@ _RIGHT, _WRONG = BalanceCheck.RIGHT, BalanceCheck.WRONG
 
 
 def _read(path: Path) -> BankStatement:
-    return read_statement(read_table_file(path, TODAY), TODAY)
+    return read_statement(open_table(path, TODAY).rows, TODAY)
 
 
 def _asks_nothing(statement: BankStatement) -> bool:

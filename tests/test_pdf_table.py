@@ -10,7 +10,7 @@ from shared.pdf_text import pdf_words
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.pdf_text.pdf_table import read_pdf_table
 from shared.pdf_text.pdf_words import TooManyPagesError, read_words
-from shared.table_file import FileProblem, TableFileError, read_table_file
+from shared.table_file import FileProblem, TableFileError, open_table, read_table_file
 from tests._pdf_files import photo, table_row, write_pdf
 
 TODAY = date(2027, 1, 10)
@@ -353,7 +353,7 @@ def test_a_broken_file(tmp_path: Path, content: str, problem: FileProblem) -> No
     path.write_text(content)
 
     with pytest.raises(TableFileError) as error:
-        read_table_file(path, TODAY)
+        open_table(path, TODAY)
 
     assert error.value.problem is problem
 
@@ -381,16 +381,16 @@ def test_a_statement_in_columns_and_a_broker_file_line_by_line(tmp_path: Path) -
     )
     path = write_pdf(tmp_path / "releve.pdf", "\n".join(page))
 
-    assert read_table_file(path, TODAY)[1] == ["03/12/2026", "Boulangerie", "-4,10"]
+    assert open_table(path, TODAY).rows[1] == ["03/12/2026", "Boulangerie", "-4,10"]
     assert all(len(row) == 1 for row in read_table_file(path))
 
 
 def test_a_file_too_long_is_refused_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("shared.table_file._MOST_PAGES", 1)
+    monkeypatch.setattr("shared.pdf_statement._MOST_PAGES", 1)
     path = write_pdf(tmp_path / "livre.pdf", *(table_row(700, (40, "Page")) for _ in range(2)))
 
     with pytest.raises(TableFileError) as error:
-        read_table_file(path, TODAY)
+        open_table(path, TODAY)
 
     assert error.value.problem is FileProblem.TOO_LONG
 
@@ -466,7 +466,7 @@ def test_a_page_too_dense_is_refused_whole_and_at_once(
     path = write_pdf(tmp_path / "releve.pdf", *[_dense_page(500)] * 3)
 
     with pytest.raises(TableFileError) as error:
-        read_table_file(path, TODAY)
+        open_table(path, TODAY)
 
     assert error.value.problem is FileProblem.TOO_LONG
     assert read == [0]

@@ -53,10 +53,9 @@ from modules.finance_tracker.use_cases.statement_cells import comparable
 from shared.app_settings import SettingsStore
 from shared.bookkeeping import BankLine, PartChoice, UnsortedMerchant
 from shared.module_status import ModuleStatus
-from shared.pdf_text.pdf_words import pages_without_words
 from shared.security.sealed_file import LockedFile
 from shared.table_cells import Cell
-from shared.table_file import read_table_file
+from shared.table_file import open_table
 from shared.table_problem import FileProblem, TableFileError
 
 logger = logging.getLogger(__name__)
@@ -925,9 +924,8 @@ def _sums_of(roles: Sequence[ColumnRole]) -> list[ColumnRole | None]:
 
 
 def _open_statement(path: Path, today: date) -> _Reading:
-    rows = read_table_file(path, today)
-    is_pdf = path.suffix.lower() == ".pdf"
-    return _Reading(rows, pages_without_words(path) if is_pdf else ())
+    table = open_table(path, today)
+    return _Reading(table.rows, table.unread_pages)
 
 
 def _given(ledger: Ledger) -> tuple[object, ...]:

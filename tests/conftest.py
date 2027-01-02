@@ -52,7 +52,7 @@ from modules.portfolio.adapters import holdings_file, mcp_client, own_reports_fi
 from modules.tutor import course
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
-from shared import ai_client, figure_explainer, web_figures, web_file
+from shared import ai_client, figure_explainer, pdf_statement, web_figures, web_file
 from shared.accounts import provider
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
@@ -135,6 +135,15 @@ def sealing_vault(monkeypatch: pytest.MonkeyPatch) -> FakeVault:
 def _no_real_picture_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     """Une page scannée reste vide : ce que lit Windows dépend des langues du PC."""
     monkeypatch.setattr(scanned_pages, "picture_reader", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _pdf_read_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un relevé en PDF est lu dans le programme des tests : en lancer un autre prend une seconde.
+
+    Le vrai petit programme a ses propres tests, dans `test_pdf_statement.py`.
+    """
+    monkeypatch.setattr(pdf_statement, "_ask", pdf_statement.answer)
 
 
 @pytest.fixture(autouse=True)

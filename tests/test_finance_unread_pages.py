@@ -16,7 +16,7 @@ from modules.finance_tracker.use_cases.read_statement import read_statement
 from shared.pdf_text import pdf_words
 from shared.pdf_text.page_drawing import drawn_page
 from shared.pdf_text.pdf_words import pages_without_words
-from shared.table_file import read_table_file
+from shared.table_file import open_table
 from tests._finance import TODAY
 from tests._finance_desk import Desk
 from tests._finance_screen import found, open_screen, part, statement, two_months
@@ -51,8 +51,8 @@ _FIRST_PAGE = _lines(
 
 
 def _read(path: Path) -> BankStatement:
-    rows = read_table_file(path, TODAY)
-    return read_statement(rows, TODAY, unread_pages=pages_without_words(path))
+    table = open_table(path, TODAY)
+    return read_statement(table.rows, TODAY, unread_pages=table.unread_pages)
 
 
 def test_a_page_that_shows_something_without_words_is_told(tmp_path: Path) -> None:

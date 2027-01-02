@@ -17,7 +17,7 @@ from modules.finance_tracker.entities.bank_statement import (
     LineDoubt,
 )
 from modules.finance_tracker.use_cases.read_statement import read_statement
-from shared.table_file import read_table_file
+from shared.table_file import open_table
 from tests._finance import TODAY
 from tests._pdf_files import signs, table_row, write_pdf
 
@@ -45,7 +45,7 @@ def _spelled_row(y: float, *cells: tuple[float, str]) -> str:
 
 def _read(tmp_path: Path, *rows: str) -> BankStatement:
     path = write_pdf(tmp_path / "releve.pdf", "\n".join(rows))
-    return read_statement(read_table_file(path, TODAY), TODAY)
+    return read_statement(open_table(path, TODAY).rows, TODAY)
 
 
 def _operations(tmp_path: Path, *rows: str) -> list[FoundOperation]:
@@ -231,7 +231,7 @@ def test_the_first_debit_is_on_a_page_without_titles(tmp_path: Path) -> None:
     next_page = table_row(780, (40, "14/12/2026"), (130, "LOYER"), (_DEBIT, "650,00"))
     path = write_pdf(tmp_path / "releve.pdf", "\n".join(page), next_page)
 
-    (part,) = read_statement(read_table_file(path, TODAY), TODAY).parts
+    (part,) = read_statement(open_table(path, TODAY).rows, TODAY).parts
 
     assert _amounts(list(part.operations)) == _sums("1850 -650")
 
@@ -335,7 +335,7 @@ def test_a_dash_far_from_the_title_of_the_last_column(tmp_path: Path) -> None:
         ),
     )
 
-    assert read_table_file(path, TODAY)[1:] == [
+    assert open_table(path, TODAY).rows[1:] == [
         ["03/12/2026", "SALAIRE", "1 850,00", "-"],
         ["14/12/2026", "PRIME", "25,00", "-"],
     ]
@@ -367,7 +367,7 @@ def test_a_dash_sometimes_before_and_sometimes_after_the_sums_is_never_a_sign(
     )
     path = write_pdf(tmp_path / "releve.pdf", *("\n".join(page) for page in pages))
 
-    (part,) = read_statement(read_table_file(path, TODAY), TODAY).parts
+    (part,) = read_statement(open_table(path, TODAY).rows, TODAY).parts
 
     assert _amounts(list(part.operations)) == _sums("1850 -4.10 -650")
     assert part.closing == Decimal("1295.90")
@@ -517,7 +517,7 @@ def test_a_number_out_of_the_table_is_not_a_sum(
     pages = [table, [other]] if is_alone else [[*table, other]]
     path = write_pdf(tmp_path / "releve.pdf", *("\n".join(page) for page in pages))
 
-    (part,) = read_statement(read_table_file(path, TODAY), TODAY).parts
+    (part,) = read_statement(open_table(path, TODAY).rows, TODAY).parts
 
     assert _labels(list(part.operations)) == ["SALAIRE", "LOYER"]
 
@@ -600,7 +600,7 @@ def test_a_page_where_no_sum_is_readable(tmp_path: Path, first: bool) -> None:
     pages = (other, readable) if first else (readable, other)
     path = write_pdf(tmp_path / "releve.pdf", *("\n".join(page) for page in pages))
 
-    (part,) = read_statement(read_table_file(path, TODAY), TODAY).parts
+    (part,) = read_statement(open_table(path, TODAY).rows, TODAY).parts
 
     assert {(one.label, one.amount) for one in part.operations} == {
         ("SALAIRE", Decimal(1850)),
