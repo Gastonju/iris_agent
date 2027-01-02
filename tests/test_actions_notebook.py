@@ -90,7 +90,8 @@ def test_nothing_can_be_read_in_the_file(file: Path) -> None:
     notebook.add_to_history(TABLE)
     assert list(file.parent.iterdir()) == [file]
     content = file.read_bytes()
-    for private in (b"Martin", b"Thomas", b"612345678", b"Ada", b"contacts"):
+    # « Ada » seul tombe par hasard dans un texte chiffré, une fois sur 700.
+    for private in (b"Martin", b"Thomas", b"612345678", b"Chez Ada", b"contacts"):
         assert private not in content + base64.b64decode(content)
 
 
