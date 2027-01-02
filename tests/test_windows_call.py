@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 import time
 from array import array
 from collections.abc import Callable, Iterable, Iterator
@@ -121,7 +122,7 @@ class FakeOngoing:
 
 
 @pytest.fixture
-def sound(monkeypatch: pytest.MonkeyPatch) -> FakeSound:
+def sound(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeSound]:
     fake = FakeSound()
     monkeypatch.setitem(sys.modules, "shared.voice.windows_sound", fake)
     _link(monkeypatch, PHONE)
@@ -133,7 +134,10 @@ def sound(monkeypatch: pytest.MonkeyPatch) -> FakeSound:
     monkeypatch.setattr(windows_call, "_HEAR_S", 0.05)
     monkeypatch.setattr(windows_call, "_LINK_S", 0.05)
     _show(monkeypatch, True)
-    return fake
+    yield fake
+    # Encore en route, un fil de la ligne chercherait le vrai son de Windows, et ôterait le faux
+    # de l'essai suivant. Vu sur le Mac de GitHub, plus lent.
+    _wait(lambda: all(one.name != "call-line" for one in threading.enumerate()))
 
 
 def _link(monkeypatch: pytest.MonkeyPatch, *seen: PhoneSound | None) -> None:
