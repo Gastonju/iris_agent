@@ -453,7 +453,7 @@ def build_actions(
     actions.replied.connect(voice.say)
     wake = WakeWord(ear, actions)
     hands_free = HandsFree(actions, wake, consents, phone=phone, parent=actions)
-    devices = create_windows_call(settings)
+    devices = create_windows_call()
     if phone is not None:
         phone.setParent(actions)
     if phone is not None and devices is not None:

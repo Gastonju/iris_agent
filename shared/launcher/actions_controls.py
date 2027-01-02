@@ -54,6 +54,8 @@ class TalkNeed(StrEnum):
     PHONE = "phone"
     # Un casque Bluetooth est relié à ce PC : le son de l'appel resterait sur le téléphone.
     HEADSET = "headset"
+    # La personne a coupé son micro : Windows ne laisserait rien entendre de l'appel.
+    MICROPHONE = "microphone"
     # L'oreille, ou la voix dans cette langue : pas installée.
     EAR = "ear"
     VOICE = "voice"

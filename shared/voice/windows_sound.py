@@ -1,12 +1,13 @@
-"""Le son de Windows (WASAPI) : écouter le PC ou une entrée, jouer ailleurs, couper un micro."""
+"""Le son de Windows (WASAPI) : écouter le PC ou une entrée, jouer ailleurs, y être seul."""
 
 from __future__ import annotations
 
 import ctypes
+import os
 import time
 from collections.abc import Callable, Generator, Iterable
-from contextlib import closing
-from ctypes import POINTER, byref, c_int64, c_uint32, c_uint64, c_void_p, c_wchar_p
+from contextlib import closing, suppress
+from ctypes import POINTER, byref, c_int, c_int64, c_uint32, c_uint64, c_void_p, c_wchar_p
 from ctypes.wintypes import BOOL, DWORD, WORD
 from functools import partial
 from threading import Event
@@ -23,8 +24,7 @@ _T = TypeVar("_T")
 _CLSID_DEVICES = GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
 _PLAYBACK, _RECORDING = 0, 1
 # Windows retient un appareil par usage : courant, musique et films, appels.
-_USUAL = 0
-_ROLES = (0, 1, 2)
+_USUAL, _CALLS = 0, 2
 _SHARED = 0
 # Écoute de la sortie (LOOPBACK), convertie par Windows au format de l'oreille (AUTOCONVERTPCM,
 # avec SRC_DEFAULT_QUALITY).
@@ -46,8 +46,10 @@ _PLAY_BUFFER, _PLAY_EVERY_S = 5_000_000, 0.02
 _STUCK_S = 3.0
 # Une entrée qui marche donne du son sans arrêt, même vide. Figée, elle se tait, sans erreur.
 _MUTE_S = 1.0
-# Ce que Windows répond quand aucun micro n'est branché.
-_NO_DEVICE = 0x80070490
+# Un programme se sert d'un appareil en ce moment. Le numéro zéro : les sons de Windows.
+_ACTIVE, _SYSTEM = 1, 0
+# À quelle vitesse faire taire un programme qui se met à jouer.
+_SILENCE_EVERY_S = 0.1
 
 
 class _WaveFormat(ctypes.Structure):
@@ -179,6 +181,44 @@ class _Volume(IUnknown):  # type: ignore[misc]
     )
 
 
+class _Session(IUnknown):  # type: ignore[misc]
+    """Ce qu'un programme joue, ou écoute, sur un appareil."""
+
+    _iid_ = GUID("{BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D}")
+    _methods_ = (
+        COMMETHOD([], HRESULT, "GetState", (["out"], POINTER(c_int))),
+        *(COMMETHOD([], HRESULT, f"Unused{number}") for number in range(10)),
+        COMMETHOD([], HRESULT, "GetProcessId", (["out"], POINTER(DWORD))),
+    )
+
+
+class _Sessions(IUnknown):  # type: ignore[misc]
+    _iid_ = GUID("{E2F5BB11-0570-40CA-ACDD-3AA01277DEE8}")
+    _methods_ = (
+        COMMETHOD([], HRESULT, "GetCount", (["out"], POINTER(c_int))),
+        COMMETHOD(
+            [], HRESULT, "GetSession", (["in"], c_int), (["out"], POINTER(POINTER(IUnknown)))
+        ),
+    )
+
+
+class _SessionManager(IUnknown):  # type: ignore[misc]
+    _iid_ = GUID("{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}")
+    _methods_ = (
+        *(COMMETHOD([], HRESULT, f"Unused{number}") for number in range(2)),
+        COMMETHOD([], HRESULT, "GetSessionEnumerator", (["out"], POINTER(POINTER(_Sessions)))),
+    )
+
+
+class _SessionVolume(IUnknown):  # type: ignore[misc]
+    _iid_ = GUID("{87CE5498-68D6-44E5-9215-6DA47EF883D8}")
+    _methods_ = (
+        *(COMMETHOD([], HRESULT, f"Unused{number}") for number in range(2)),
+        COMMETHOD([], HRESULT, "SetMute", (["in"], BOOL), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetMute", (["out"], POINTER(BOOL))),
+    )
+
+
 def listen(on_sound: Callable[[bytes], None], stopped: Event) -> None:
     """Transmet ce que joue l'ordinateur, jusqu'à ce que `stopped` soit levé. Bloquant.
 
@@ -222,31 +262,44 @@ def play(sound: Iterable[bytes], device: str, stopped: Event) -> None:
     _with_devices(partial(_play, sound=sound, name=device, stopped=stopped))
 
 
-def default_microphones() -> set[str]:
-    """Les micros choisis dans Windows, par leur identifiant : souvent un seul pour tout.
+def is_microphone_muted() -> bool:
+    """Le micro dont Windows se sert pour les appels est coupé, pour toutes les applis.
 
     Raises:
-        OSError: Windows ne dit pas lesquels : ce n'est pas la même chose que « aucun ».
+        OSError: Aucun micro, ou Windows ne répond pas.
     """
-    return _with_devices(_microphones)
+    return _with_devices(_is_microphone_muted)
 
 
-def is_muted(microphone: str) -> bool:
-    """Ce micro est coupé, pour toutes les applis.
+def is_used(device: str) -> bool:
+    """Un autre programme qu'Iris se sert de cet appareil en ce moment.
 
     Raises:
-        OSError: Ce micro n'existe plus.
+        OSError: L'appareil n'existe plus.
     """
-    return _with_devices(lambda devices: bool(_volume(devices, microphone).GetMute()))
+    return _with_devices(lambda devices: bool(_others(devices, device)))
 
 
-def set_muted(microphone: str, is_off: bool) -> None:
-    """Coupe ou rétablit un micro, comme dans le panneau « Son » de Windows.
+def is_alone(device: str) -> bool:
+    """Dans cette sortie, on n'entend que ce qu'Iris y joue.
 
     Raises:
-        OSError: Windows refuse, ou ce micro n'existe plus.
+        OSError: La sortie n'existe plus.
     """
-    _with_devices(lambda devices: _volume(devices, microphone).SetMute(is_off, None))
+    return _with_devices(lambda devices: all(one.GetMute() for one in _others(devices, device)))
+
+
+def silence_others(device: str, stopped: Event) -> None:
+    """Fait taire les autres programmes dans une sortie, et les rend à la fin. Bloquant.
+
+    Args:
+        device: Identifiant de la sortie, celui de Windows.
+        stopped: Levé pour qu'on les entende de nouveau.
+
+    Raises:
+        OSError: La sortie n'existe plus, ou Windows refuse.
+    """
+    _with_devices(partial(_silence_others, name=device, stopped=stopped))
 
 
 def _with_devices(work: Callable[[Any], _T]) -> _T:
@@ -308,19 +361,37 @@ def _play(devices: Any, sound: Iterable[bytes], name: str, stopped: Event) -> No
         client.Stop()
 
 
-def _microphones(devices: Any) -> set[str]:
-    found = set()
-    for role in _ROLES:
-        try:
-            found.add(str(devices.GetDefaultAudioEndpoint(_RECORDING, role).GetId()))
-        except comtypes.COMError as error:
-            if _code(error) != _NO_DEVICE:
-                raise
+def _is_microphone_muted(devices: Any) -> bool:
+    microphone = devices.GetDefaultAudioEndpoint(_RECORDING, _CALLS)
+    return bool(_opened(microphone, _Volume).GetMute())
+
+
+def _others(devices: Any, name: str) -> list[Any]:
+    """Le volume de chaque autre programme qui se sert de cet appareil en ce moment."""
+    found = []
+    sessions = _opened(devices.GetDevice(name), _SessionManager).GetSessionEnumerator()
+    for at in range(sessions.GetCount()):
+        session = sessions.GetSession(at).QueryInterface(_Session)
+        is_other = session.GetProcessId() not in (_SYSTEM, os.getpid())
+        if is_other and session.GetState() == _ACTIVE:
+            found.append(session.QueryInterface(_SessionVolume))
     return found
 
 
-def _volume(devices: Any, name: str) -> Any:
-    return _opened(devices.GetDevice(name), _Volume)
+def _silence_others(devices: Any, name: str, stopped: Event) -> None:
+    silenced: list[Any] = []
+    try:
+        while not stopped.is_set():
+            for one in _others(devices, name):
+                if not one.GetMute():
+                    silenced.append(one)
+                    one.SetMute(True, None)
+            stopped.wait(_SILENCE_EVERY_S)
+    finally:
+        # Même partis : Windows retient qu'un programme était muet, et il le resterait.
+        for one in silenced:
+            with suppress(comtypes.COMError):
+                one.SetMute(False, None)
 
 
 def _client_of(device: Any) -> Any:

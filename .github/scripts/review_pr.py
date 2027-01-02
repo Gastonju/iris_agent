@@ -85,7 +85,7 @@ SENSITIVE_PATH_PREFIXES = (
     "shared/phone_number.py",
     "shared/email_address.py",
     "shared/voice/microphone.py",
-    "shared/voice/windows_sound.py",  # coupe le micro, écoute et parle dans un appel
+    "shared/voice/windows_sound.py",  # écoute et parle dans un appel, et y est seule
     "iris_mcp.py",  # ce que Claude peut lire dans Iris
     "modules/planner/adapters/",  # les agendas Google et Outlook
     "shared/accounts/",  # l'accès aux comptes en ligne

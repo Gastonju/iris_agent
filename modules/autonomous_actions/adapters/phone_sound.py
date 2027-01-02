@@ -49,8 +49,7 @@ def has_phone() -> bool:
 def has_headset() -> bool:
     """Un casque Bluetooth est relié à ce PC en ce moment.
 
-    « Mobile connecté » ne sait pas appeler avec lui : il le dit lui-même. Essayé le 2027-01-02 :
-    l'appel est parti, et le PC n'en a rien entendu.
+    « Mobile connecté » ne sait pas appeler avec lui : il le dit lui-même. Jamais essayé autrement.
     """
     return any(is_there for _, _, is_there in _found(_INPUTS, _HEADSET_SERVICE))
 

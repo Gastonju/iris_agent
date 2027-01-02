@@ -82,8 +82,7 @@ CALL_PROBLEMS = {
         "ton micro est de retour."
     ),
     StepProblem.NOT_READY: (
-        "Iris n'a pas réussi à préparer sa voix ou le micro. Personne n'a été appelé. Réessaie, ou "
-        "redémarre Iris."
+        "Iris n'a pas réussi à se préparer. Personne n'a été appelé. Réessaie, ou redémarre Iris."
     ),
     StepProblem.ALREADY_ON_CALL: (
         "Un appel est déjà en cours dans « Mobile connecté ». Termine-le, puis réessaie."

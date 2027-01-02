@@ -87,7 +87,7 @@ class CallEnd(StrEnum):
     BROKEN = "broken"
     # L'appli n'a pas lancé l'appel.
     NOT_CALLED = "not_called"
-    # La voix, l'oreille ou le micro ne marche pas : personne n'a été appelé.
+    # La voix, l'oreille ou l'appli d'appels ne marche pas : personne n'a été appelé.
     NOT_READY = "not_ready"
     # La personne est déjà au téléphone.
     ALREADY_ON_CALL = "already_on_call"

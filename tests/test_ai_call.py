@@ -1,4 +1,4 @@
-"""Un appel où Iris parle : le micro coupé puis rendu, la carte, et qui raccroche."""
+"""Un appel où Iris parle : qui s'entend, la carte, et qui raccroche."""
 
 from __future__ import annotations
 
@@ -32,7 +32,6 @@ ASK, BYE = Reply("Êtes-vous {libre} ?"), Reply("Merci, au revoir.", True, "Libr
 def quick(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Sans les pauses, en français, et sans laisser un fil derrière."""
     monkeypatch.setattr(ai_call_module, "_GOODBYE_S", 0.0)
-    monkeypatch.setattr(ai_call_module, "_MICROPHONE_BACK_MS", 0)
     translator.set_language(DEFAULT_LANGUAGE)
     yield
     translator.set_language(DEFAULT_LANGUAGE)
@@ -54,10 +53,11 @@ def _wait(condition: Callable[[], bool]) -> None:
 class FakeLine:
     """L'autre dit « Allô ? », puis « Oui. » après chaque phrase d'Iris."""
 
-    def __init__(self) -> None:
+    def __init__(self, done: list[str]) -> None:
         self.sounds = [SILENCE, SPEECH, SILENCE]
         self.is_closed = self.has_hung_up = self.is_broken = self.is_deaf = False
         self.said = 0
+        self._done = done
 
     def hear(self) -> bytes:
         if self.is_broken:
@@ -80,48 +80,31 @@ class FakeLine:
         return not self.is_deaf
 
     def close(self) -> None:
+        if not self.is_closed:
+            self._done.append("entendue")
         self.is_closed = True
 
 
 class FakeDevices:
-    """Le micro, la ligne et le bouton pour raccrocher : chaque geste se note."""
+    """La ligne et le bouton pour raccrocher : chaque geste se note.
+
+    La personne est « muette » pour l'autre tant que la ligne est ouverte, puis « entendue ».
+    """
 
     def __init__(self) -> None:
         self.need: TalkNeed | None = None
-        self.can_mute, self.has_button, self.is_busy = True, True, False
-        self.is_muted = False
-        # Le micro pas encore remis est débranché : Windows se sert d'un autre.
-        self.is_unplugged = False
-        # Combien d'essais pour rendre le micro échouent.
-        self.refusals = 0
-        self.line = FakeLine()
+        self.has_button, self.is_busy, self.is_readable = True, False, True
         self.done: list[str] = []
-
-    def mute_microphone(self) -> None:
-        if not self.can_mute:
-            raise OSError
-        if not self.is_muted:
-            self.is_muted = True
-            self.done.append("coupé")
-
-    def give_microphone_back(self) -> bool:
-        if not self.is_muted:
-            return True
-        if self.refusals:
-            self.refusals -= 1
-            return False
-        self.is_muted = False
-        self.done.append("rendu")
-        return True
-
-    def is_left_muted(self) -> bool:
-        return self.is_muted and not self.is_unplugged
+        self.line = FakeLine(self.done)
 
     def is_on_call(self) -> bool:
+        if not self.is_readable:
+            raise OSError("Thomas")
         return self.is_busy
 
     def open_line(self, stopped: Event) -> FakeLine:
         del stopped
+        self.done.append("muette")
         return self.line
 
     def hang_up(self) -> bool:
@@ -163,7 +146,7 @@ class FakeVoice:
 
     def __init__(self) -> None:
         self.languages = {"fr"}
-        self.is_missing = self.is_open = False
+        self.is_missing = self.is_mute = self.is_open = False
         self.opened = 0
         self.said: list[str] = []
 
@@ -177,6 +160,8 @@ class FakeVoice:
         self.opened += 1
 
     def say(self, text: str) -> Iterator[bytes]:
+        if self.is_mute:
+            raise VoiceError("Thomas")
         self.said.append(text)
         yield b"son"
 
@@ -221,8 +206,8 @@ class Scene:
         return self.replies.pop(0)
 
     def _dial(self) -> bool:
-        # Le micro d'abord : l'autre ne doit jamais entendre la pièce.
-        assert self.devices.done == ["coupé"]
+        # D'abord : l'autre ne doit jamais entendre la pièce.
+        assert self.devices.done == ["muette"]
         self.dialed += 1
         return self.is_app_there
 
@@ -273,11 +258,23 @@ def test_iris_calls_talks_and_hangs_up(caplog: pytest.LogCaptureFixture) -> None
     scene.phone.finished.emit(True)
     assert "Iris appelle Thomas" in scene.card
     assert scene.end() == CallResult(CallEnd.DONE, "Libre {samedi}.")
-    # Le micro revient une fois l'appel fini, jamais avant.
-    assert scene.devices.done == ["coupé", "raccroché", "rendu"]
+    # On entend de nouveau la personne une fois l'appel fini, jamais avant.
+    assert scene.devices.done == ["muette", "raccroché", "entendue"]
     # Des accolades dites au téléphone ne font pas tomber la carte.
     assert "Appel à Thomas terminé" in scene.card and "Libre {samedi}." in scene.card
     assert "Thomas" not in caplog.text and "ibre" not in caplog.text
+
+
+def test_the_first_sentence_is_ready_before_anyone_is_called() -> None:
+    """Relevé sur un PC chargé : six secondes de silence après « Allô ? », et on raccroche."""
+    scene = Scene()
+    scene.start()
+    _wait(lambda: scene.dialed == 1)
+    assert len(scene.voice.said) == 1 and scene.voice.said[0].startswith("Bonjour")
+    scene.phone.finished.emit(True)
+    assert scene.end().end is CallEnd.DONE
+    # Entendue sans être redite : la voix n'a fait ensuite que les deux réponses.
+    assert (len(scene.voice.said), scene.devices.line.said) == (3, 3)
 
 
 def test_the_card_follows_the_conversation() -> None:
@@ -294,8 +291,8 @@ def test_the_person_can_take_over() -> None:
     scene.talk()
     scene.click("Reprendre la main")
     # Tout de suite, sans attendre l'IA.
-    assert scene.devices.done == ["coupé", "rendu"] and "À toi de parler à Thomas" in scene.card
-    assert scene.devices.line.is_closed
+    assert scene.devices.done == ["muette", "entendue"]
+    assert "À toi de parler à Thomas" in scene.card
     said = len(scene.voice.said)
     scene.may_think.set()
     assert scene.end().end is CallEnd.TAKEN_OVER
@@ -310,7 +307,7 @@ def test_the_person_can_hang_up() -> None:
     _wait(lambda: "raccroché" in scene.devices.done)
     scene.may_think.set()
     assert scene.end().end is CallEnd.STOPPED
-    assert scene.devices.done == ["coupé", "raccroché", "rendu"] and scene.card == ""
+    assert scene.devices.done == ["muette", "raccroché", "entendue"] and scene.card == ""
 
 
 def test_nothing_leaves_once_cancelled() -> None:
@@ -333,7 +330,7 @@ def test_a_call_that_may_have_left_is_hung_up() -> None:
     # Trop tard : Iris n'écoute plus l'appli.
     scene.phone.finished.emit(True)
     assert scene.end().end is CallEnd.STOPPED
-    assert "raccroché" in scene.devices.done and scene.voice.said == []
+    assert "raccroché" in scene.devices.done and scene.devices.line.said == 0
 
 
 @pytest.mark.parametrize("has_called", [True, False])
@@ -360,7 +357,7 @@ def test_iris_never_hangs_up_a_call_she_did_not_start(is_pressed: bool) -> None:
     scene.phone.finished.emit(False)
     assert scene.end().end is CallEnd.NOT_CALLED
     assert ("raccroché" in scene.devices.done) is is_pressed
-    assert scene.devices.done[-1] == "rendu"
+    assert scene.devices.done[-1] == "entendue"
 
 
 def test_an_app_that_never_answers_does_not_call_later(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -385,24 +382,23 @@ def test_a_call_of_the_person_is_left_alone() -> None:
     assert "Un appel est déjà en cours" in scene.card
 
 
-@pytest.mark.parametrize("cause", ["voix", "micro", "appli", "bouton"])
+@pytest.mark.parametrize("cause", ["voix", "voix muette", "appel en cours ?", "appli", "bouton"])
 def test_a_call_that_does_not_leave(cause: str) -> None:
     scene = Scene()
-    scene.voice.is_missing = cause == "voix"
-    scene.devices.can_mute = cause != "micro"
+    scene.voice.is_missing, scene.voice.is_mute = cause == "voix", cause == "voix muette"
+    scene.devices.is_readable = cause != "appel en cours ?"
     scene.is_app_there = cause != "appli"
-    # Sans voix, la ligne ne s'ouvre pas.
-    scene.devices.line.is_closed = cause == "voix"
+    is_ready = cause in ("appli", "bouton")
+    # Pas prête, Iris n'ouvre pas la ligne.
+    scene.devices.line.is_closed = not is_ready
     scene.start()
     if cause == "bouton":
         _wait(lambda: scene.dialed == 1)
         scene.phone.finished.emit(False)
-    is_ready = cause in ("appli", "bouton")
     assert scene.end() == CallResult(CallEnd.NOT_CALLED if is_ready else CallEnd.NOT_READY)
-    assert ("coupé" in scene.devices.done) is is_ready
-    assert scene.devices.done[-1:] == (["rendu"] if is_ready else [])
+    assert scene.devices.done == (["muette", "entendue"] if is_ready else [])
     said = "L'appel n'est pas parti" if is_ready else "Personne n'a été appelé"
-    assert said in scene.card and scene.voice.said == []
+    assert said in scene.card and scene.devices.line.said == 0
 
 
 def test_when_iris_goes_deaf_the_person_carries_on(caplog: pytest.LogCaptureFixture) -> None:
@@ -412,7 +408,7 @@ def test_when_iris_goes_deaf_the_person_carries_on(caplog: pytest.LogCaptureFixt
     scene.may_think.set()
     assert scene.end().end is CallEnd.BROKEN
     # L'appel dure encore : quelqu'un attend au bout du fil.
-    assert scene.devices.done == ["coupé", "rendu"] and "continue toi-même" in scene.card
+    assert scene.devices.done == ["muette", "entendue"] and "continue toi-même" in scene.card
     assert "Thomas" not in caplog.text
 
 
@@ -437,7 +433,7 @@ def test_closing_iris_hangs_up_first() -> None:
     scene = Scene()
     scene.talk()
     scene.call.stop()
-    assert scene.devices.done == ["coupé", "raccroché", "rendu"]
+    assert scene.devices.done == ["muette", "raccroché", "entendue"]
     # Sa voix est un programme à part : il ne doit pas rester après elle.
     assert not scene.voice.is_open
     scene.may_think.set()
@@ -451,59 +447,10 @@ def test_hanging_up_does_not_wait_for_the_ai() -> None:
     scene = Scene()
     scene.talk()
     scene.click("Raccrocher")
-    _wait(lambda: scene.devices.done == ["coupé", "raccroché", "rendu"])
+    _wait(lambda: scene.devices.done == ["muette", "raccroché", "entendue"])
     assert scene.ends == []
     scene.may_think.set()
     assert scene.end().end is CallEnd.STOPPED
-
-
-def test_the_microphone_comes_back_in_the_end(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Débranché pendant l'appel : Iris réessaie, et le dit."""
-    monkeypatch.setattr(ai_call_module, "_TRY_AGAIN_MS", 1)
-    scene = Scene()
-    scene.devices.refusals = 5
-    scene.ring()
-    _wait(lambda: "Vérifie ton micro" in scene.card)
-    _wait(lambda: scene.devices.done[-1] == "rendu")
-    assert scene.end().end is CallEnd.DONE
-    assert not scene.call._until_given_back.isActive()
-
-
-def test_an_unplugged_headset_is_not_a_worry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Jamais rebranché, il reste à remettre ; le micro du moment marche."""
-    monkeypatch.setattr(ai_call_module, "_TRY_AGAIN_MS", 1)
-    scene = Scene()
-    scene.devices.refusals, scene.devices.is_unplugged = 20, True
-    scene.ring()
-    assert scene.end().end is CallEnd.DONE
-    _wait(lambda: scene.devices.done[-1] == "rendu")
-    assert "Vérifie ton micro" not in scene.card
-
-
-def test_a_microphone_still_off_is_not_said_to_be_back() -> None:
-    scene = Scene()
-    scene.devices.refusals = 1
-    scene.talk()
-    scene.click("Reprendre la main")
-    assert "Vérifie ton micro" in scene.card
-    scene.may_think.set()
-    assert scene.end().end is CallEnd.TAKEN_OVER
-
-
-def test_a_microphone_plugged_in_during_the_call_is_muted(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ai_call_module, "_MUTE_AGAIN_MS", 1)
-    scene = Scene()
-    scene.talk()
-    # Windows passe à un casque, ouvert.
-    scene.devices.is_muted = False
-    _wait(lambda: scene.devices.done == ["coupé", "coupé"])
-    scene.click("Reprendre la main")
-    scene.may_think.set()
-    assert scene.end().end is CallEnd.TAKEN_OVER
-    # Une fois rendu, plus rien ne le coupe.
-    time.sleep(0.01)
-    QCoreApplication.processEvents()
-    assert scene.devices.done == ["coupé", "coupé", "rendu"]
 
 
 def test_what_is_missing_on_this_pc() -> None:

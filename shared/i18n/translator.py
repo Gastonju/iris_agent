@@ -877,6 +877,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Disconnect your Bluetooth headset from this PC: with it, the sound of the call stays on "
         "your phone, and Iris hears nothing."
     ),
+    (
+        "Ton micro est coupé dans Windows (Paramètres, Système, Son) : réactive-le, sinon Iris "
+        "n'entend rien de l'appel. Il ne sera pas transmis."
+    ): (
+        "Your microphone is muted in Windows (Settings, System, Sound): unmute it, otherwise Iris "
+        "hears nothing of the call. It will not be sent."
+    ),
     "Langue de l'appel": "Language of the call",
     (
         "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
@@ -908,12 +915,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "The AI did not answer in time. Iris apologised and said that you would call back."
     ),
     (
-        "Iris n'a pas réussi à préparer sa voix ou le micro. Personne n'a été appelé. Réessaie, "
-        "ou redémarre Iris."
-    ): (
-        "Iris could not get its voice or the microphone ready. Nobody was called. Try again, or "
-        "restart Iris."
-    ),
+        "Iris n'a pas réussi à se préparer. Personne n'a été appelé. Réessaie, ou redémarre Iris."
+    ): "Iris could not get ready. Nobody was called. Try again, or restart Iris.",
     "Un appel est déjà en cours dans « Mobile connecté ». Termine-le, puis réessaie.": (
         "A call is already going on in Phone Link. End it, then try again."
     ),
@@ -926,8 +929,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Iris se prépare à appeler {topic}": "Iris is getting ready to call {topic}",
     (
-        "Encore quelques secondes. Pendant l'appel, ton micro est coupé : c'est Iris qu'on entend."
-    ): "A few more seconds. During the call your microphone is off: people hear Iris.",
+        "Encore quelques secondes. Pendant l'appel, tu entendras la personne, mais elle "
+        "n'entendra qu'Iris : ton micro n'est pas transmis."
+    ): (
+        "A few more seconds. During the call you will hear the other person, but they will only "
+        "hear Iris: your microphone is not sent."
+    ),
     "Iris appelle {topic}": "Iris is calling {topic}",
     "Ça sonne. Dès que quelqu'un répond, Iris dit pour qui elle appelle, et que c'est une IA.": (
         "It is ringing. When someone answers, Iris says who the call is for, and that it is an AI."
@@ -940,14 +947,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ): (
         "Your microphone is back, Iris is silent. To finish, hang up in Phone Link or on your "
         "phone."
-    ),
-    "Vérifie ton micro": "Check your microphone",
-    (
-        "Iris n'a pas pu remettre ton micro après un appel : on ne t'entend peut-être plus. "
-        "Rebranche-le, ou réactive-le dans Windows : Paramètres, Système, Son, Entrée."
-    ): (
-        "Iris could not put your microphone back after a call: people may no longer hear you. Plug "
-        "it in again, or unmute it in Windows: Settings, System, Sound, Input."
     ),
     "L'autre": "The other person",
     "{who} : {words}": "{who}: {words}",

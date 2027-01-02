@@ -188,6 +188,10 @@ NEED_TEXTS = {
         "Déconnecte ton casque Bluetooth de ce PC : avec lui, le son de l'appel reste sur ton "
         "téléphone, et Iris n'entend rien."
     ),
+    TalkNeed.MICROPHONE: (
+        "Ton micro est coupé dans Windows (Paramètres, Système, Son) : réactive-le, sinon Iris "
+        "n'entend rien de l'appel. Il ne sera pas transmis."
+    ),
     TalkNeed.EAR: (
         "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
         "répond."
@@ -196,6 +200,8 @@ NEED_TEXTS = {
         "La voix d'Iris manque dans cette langue. Choisis l'autre, ou réinstalle Iris."
     ),
 }
+# Réglé hors d'Iris, sans qu'elle en soit prévenue.
+_SEEN_BY_LOOKING = (TalkNeed.PHONE, TalkNeed.HEADSET, TalkNeed.MICROPHONE)
 _LOOK_AGAIN_MS = 1_000
 _OR_SPEAK = "Pour parler toi-même, efface « Quoi dire »."
 CARD_TEXTS = (
@@ -424,7 +430,7 @@ class StepCard(QWidget):
         if self._actions.leaves_text_out(action):
             outcome = _TEXT_TO_COPY
         self._need = self._call_need(action)
-        if self._need in (TalkNeed.PHONE, TalkNeed.HEADSET):
+        if self._need in _SEEN_BY_LOOKING:
             self._until_ready.start()
         else:
             self._until_ready.stop()

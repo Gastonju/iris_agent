@@ -1214,11 +1214,11 @@ def test_the_language_is_only_asked_when_iris_talks(show: Show) -> None:
     assert "Langue de l'appel" not in shown_text(screen)
 
 
-@pytest.mark.parametrize("need", [TalkNeed.PHONE, TalkNeed.HEADSET])
-def test_the_card_sees_the_headset_go(
+@pytest.mark.parametrize("need", [TalkNeed.PHONE, TalkNeed.HEADSET, TalkNeed.MICROPHONE])
+def test_the_card_sees_what_changes_outside_iris(
     show: Show, monkeypatch: pytest.MonkeyPatch, need: TalkNeed
 ) -> None:
-    """Un casque s'éteint sans que le module le sache."""
+    """Un casque s'éteint, un micro se rouvre, sans que le module le sache."""
     monkeypatch.setattr(actions_step_card, "_LOOK_AGAIN_MS", 1)
     actions = FakeActions(_IRIS_TALKS)
     actions.need = need
