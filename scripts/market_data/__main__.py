@@ -96,6 +96,7 @@ from scripts.market_data.manifest import (
 from scripts.market_data.publish import (
     only_valid,
     published_companies_day,
+    published_missing_quarters,
     published_result_days,
     published_securities_day,
     published_sources,
@@ -104,6 +105,7 @@ from scripts.market_data.publish import (
     write_american_companies,
     write_american_tickers,
     write_json,
+    write_missing_quarters,
     write_price_jumps,
     write_prices,
     write_quarters,
@@ -658,8 +660,9 @@ def _update_american_accounts(
     report: SourceReport,
 ) -> None:
     path = night.directory / datasets.AMERICAN_ACCOUNTS.file_name()
+    known = published_missing_quarters(night.directory)
     accounts = american_accounts.download_accounts(
-        contact, companies, night.today, published_sources(path), report
+        contact, companies, night.today, published_sources(path), report, known
     )
     evidence.update(accounts.splits)
     years = only_valid(accounts.years, datasets.AMERICAN_ACCOUNTS, night.today, report)
@@ -668,6 +671,8 @@ def _update_american_accounts(
         raise ValueError("aucun compte lisible")
     write_accounts(years, path)
     write_quarters(quarters, night.directory / datasets.AMERICAN_QUARTERS.file_name())
+    if accounts.missing_quarters:
+        write_missing_quarters(accounts.missing_quarters, night.directory)
 
 
 def _update_reference_prices(

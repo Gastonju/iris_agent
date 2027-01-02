@@ -101,7 +101,7 @@ def _period(
             candidates = (found.get((tag, unit, first_day, end)) for tag in tags)
             if not (known := [items for items in candidates if items]):
                 continue
-            amount = _agreed_amount(known[0])
+            amount = agreed_amount(known[0])
             others = (_most_precise(items).amount for items in known[1:])
             if amount is None:
                 rejected[figure] = Rejection.SELF_CONTRADICTED
@@ -149,8 +149,12 @@ def _most_precise(same: list[TaggedAmount]) -> TaggedAmount:
     return min(same, key=lambda item: item.precision)
 
 
-def _agreed_amount(same: list[TaggedAmount]) -> float | None:
-    """Chiffre le plus précis, ou `None` si le rapport se contredit au-delà des arrondis."""
+def agreed_amount(same: list[TaggedAmount]) -> float | None:
+    """Chiffre le plus précis, ou `None` si le rapport se contredit au-delà des arrondis.
+
+    Args:
+        same: Le même chiffre, chaque fois que le rapport le donne.
+    """
     best = _most_precise(same)
     if all(abs(i.amount - best.amount) <= i.precision + best.precision for i in same):
         return best.amount

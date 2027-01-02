@@ -543,7 +543,8 @@ class TestMissingReports:
                 return io.BytesIO(listing.encode())
             raise AssertionError(name)
 
-        monkeypatch.setattr(american_accounts, "download", download)
+        for module in (american_accounts, sec):
+            monkeypatch.setattr(module, "download", download)
         self.report = SourceReport()
         accounts = american_accounts.download_accounts(
             self._CONTACT, {_CIK: ("CMP",)}, _TODAY, known or set(), self.report
@@ -590,13 +591,12 @@ class TestMissingReports:
         "changes",
         [
             {"number": _REPORT},
-            {"form": "10-Q"},
             {"form": "20-F/A"},
             {"filed": "2026-12-24"},
             {"filed": "2025-10-01"},
             {"number": "../../x"},
         ],
-        ids=["déjà dans le fichier", "trimestre", "correction", "trop neuf", "trop vieux", "piège"],
+        ids=["déjà dans le fichier", "correction", "trop neuf", "trop vieux", "piège"],
     )
     def test_other_deposits_are_not_downloaded(
         self, monkeypatch: pytest.MonkeyPatch, changes: dict[str, str]
@@ -604,6 +604,14 @@ class TestMissingReports:
         reports, asked = self._run(monkeypatch, [self._line(**changes)])
         assert len(reports) == 1
         assert "index.json" not in asked
+
+    def test_a_quarterly_report_never_gives_annual_accounts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Il est lu, lui, mais pour ses trimestres : voir `test_american_missing_quarters`.
+        reports, _ = self._run(monkeypatch, [self._line(form="10-Q")])
+        assert [report.published for report in reports] == [date(2026, 2, 20)]
+        assert self.report.coverage["read_one_by_one_expected"] == 0
 
     def test_only_the_latest_report_is_read_and_only_once(
         self, monkeypatch: pytest.MonkeyPatch

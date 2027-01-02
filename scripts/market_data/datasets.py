@@ -18,6 +18,7 @@ from typing import Any, NoReturn
 from modules.portfolio.adapters.published_securities import ADDED_COLUMNS, read_securities
 from modules.portfolio.adapters.published_securities import COLUMNS as SECURITY_COLUMNS
 from scripts.market_data import sources
+from scripts.market_data.american_missing_quarters import MissingFigure
 from scripts.market_data.record_checks import (
     Check,
     check_american_quarters,
@@ -198,6 +199,16 @@ AMERICAN_QUARTERS = Family(
     check=check_american_quarters,
     night_only=True,
 )
+# Rapports absents de la page de leur société, lus à part : une seule fois chacun.
+AMERICAN_MISSING_QUARTERS = Family(
+    "missing-quarters-us.csv.gz",
+    sources.SEC_ACCOUNTS,
+    MissingFigure._fields,
+    numbers=("company", "reading"),
+    days=("filed",),
+    completed=True,
+    night_only=True,
+)
 # Les mêmes comptes, rangés par métier : chaque PC n'en prend qu'un morceau. Une société qui change
 # de métier vide d'un coup le quart d'un petit fichier.
 COMPANY_GROUPS = Family(
@@ -306,6 +317,7 @@ FAMILIES = (
     FRENCH_ACCOUNTS,
     AMERICAN_ACCOUNTS,
     AMERICAN_QUARTERS,
+    AMERICAN_MISSING_QUARTERS,
     COMPANY_GROUPS,
     COMPANY_DIRECTORY,
     AMERICAN_RELEASES,
