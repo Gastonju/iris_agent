@@ -410,7 +410,7 @@ réservées à un compte.
 ### Et en direct, à partir de 2027 ?
 
 Écrit le 1er janvier 2027, avant le premier achat concerné. Les règles de R6 sont figées, et la
-commande de la partie 9 refait le tri d'un jour passé avec les seuls comptes déposés ce jour-là. Les
+commande de la partie 10 refait le tri d'un jour passé avec les seuls comptes déposés ce jour-là. Les
 achats de 2027 et d'après pourront donc être jugés plus tard sans rien noter d'ici là, à condition de
 reprendre le code d'aujourd'hui, que l'historique du projet garde.
 
@@ -496,9 +496,76 @@ portent que sur une partie des sociétés américaines : 1 774 lisibles à la fi
 2024, dont 277 puis 66 jugées par R1. Le meilleur départ du tri de l'application, 114 229, tient à deux
 années avec une ou deux sociétés en tout. Les règles ont été
 écrites avant chaque résultat, mais pas enregistrées dans le projet, et le calcul a été fait à part :
-la commande de la partie 9 ne l'affiche pas.
+la commande de la partie 10 ne l'affiche pas.
 
-## 9. Refaire l'essai
+## 9. Analystes, demande et tendance ensemble
+
+Règles écrites et enregistrées le 2 janvier 2027, avant de regarder le moindre gain. Rien ne s'y
+ajoute et aucun seuil n'y change après coup.
+
+**La question.** Le tri de l'application ne regarde que les comptes et la chute de l'action. Et s'il
+tenait compte de ce que pensent les analystes, de la demande et de la tendance du métier ?
+
+**Ce qui est mesuré**, avec ce qui était connu ce jour-là :
+
+- **S12, demande du métier** : hausse des ventes sur un an de la société du milieu, parmi les autres
+  du même métier. Toutes celles qui déposent des comptes trimestriels à la SEC comptent, même sans
+  cours lisible. Il en faut au moins cinq, sur les trois premiers chiffres du code de métier, sinon
+  sur les deux premiers. La demande **accélère** si cette hausse est plus forte que six mois plus tôt.
+- **S13, prévision des analystes** : ce que le bénéfice attendu pour l'exercice en cours a gagné ou
+  perdu en six mois, divisé par le cours de l'action. Il faut au moins trois analystes, les deux fois.
+  Inconnu si une division d'action a pu se glisser entre les deux.
+- **S14, note « Strong Buy »** : la meilleure des cinq notes données par l'auteur de ces prévisions.
+- **S11, tendance du métier** : celle de la partie 6, déjà essayée. **Surchauffe** : l'action du milieu
+  du métier a doublé en deux ans, et fait 100 points de mieux que le fonds S&P 500. Inconnue, elle
+  n'écarte pas.
+
+Un rang se donne parmi toutes les sociétés comparées du mois pour lesquelles le chiffre est connu.
+Une recette ne juge que celles pour lesquelles les trois chiffres le sont, avec des comptes assez
+clairs pour chercher les obstacles.
+
+**Ce qui est essayé** :
+
+- **S12, S13 et S14 seuls** : le meilleur cinquième du mois, ou « Strong Buy ».
+- **R7, tout à la fois** : aucun des obstacles du tri actuel, demande qui accélère, prévision relevée,
+  métier pas en surchauffe, et dans la meilleure moitié pour S11, S12 et S13.
+- **R8, en moyenne** : aucun obstacle, pas de surchauffe, puis, parmi celles qui restent, le meilleur
+  cinquième pour la moyenne des rangs de S11, S12 et S13.
+- **R9, dix sociétés** : les dix meilleures de R8 chaque mois. Même réussie, elle n'irait pas dans
+  l'application sans une source qui le permet.
+
+**Comment c'est jugé.** Listes de chaque fin de mois, d'avril 2018 à octobre 2025 : les prévisions
+datées commencent fin octobre 2017. Achat le lendemain, gardé un an, 0,5 % de frais, un achat par
+société et par an. Les quatre conditions de la partie 6, face aux seules sociétés pour lesquelles les
+mêmes chiffres sont connus le même jour, avec deux périodes : 2018-2021 et 2022-2025.
+
+- **Les quatre réunies** : l'essai est encourageant. En rater une suffit pour ne pas s'en servir.
+- **Une cinquième** dit s'il est sûr : la chance de faire aussi bien sans aucun effet, multipliée par
+  le nombre d'essais de la même sorte faits sur ce passé, 14 signaux et 10 recettes, doit rester sous
+  5 %. Avec huit années, cela demande une avance presque chaque année.
+- **10 000 dollars** : la liste refaite une fois par an pendant sept ans, comme dans la partie 8, avec
+  la première façon de compter. C'est une image, pas un jugement.
+
+**Ce qui était déjà connu**, et rend l'essai moins sévère qu'il n'en a l'air : les résultats de S11 et
+de toutes les recettes d'avant sur ces mêmes années. L'étude de référence trouve un effet aux prévisions relevées quand l'action est gardée six mois
+(+0,54 point par mois, t = 2,49), mais pas assez net sur un an (+0,28, t = 1,47) : l'application, elle,
+suit ses sociétés un an. Aucune étude indépendante n'a été trouvée pour la demande du métier mesurée
+ainsi, ni pour la note « Strong Buy ».
+
+**Ce qui n'est pas essayé** : la géopolitique. Aucune donnée datée et gratuite ne dit, société par
+société, ce qu'un évènement lui coûtait ou lui apportait. L'écrire aujourd'hui pour 2018 serait
+tricher : la suite est connue.
+
+**D'où viennent les prévisions.** De la base publique
+[`post-no-preference/earnings`](https://www.dolthub.com/repositories/post-no-preference/earnings) sur
+DoltHub, copiée le 2 janvier 2027 et affichée sous licence
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) : une photo par semaine, environ 3 700
+sociétés cotées à New York. Ses documents ne disent pas d'où viennent ces chiffres, qui appartiennent
+peut-être à un fournisseur qui ne permet pas de les redonner. Ils ont servi à ce seul essai, sur un PC,
+et cette page n'en donne que des résultats d'ensemble, calculés par Iris. Ils ne sont ni publiés, ni
+lus par la tâche de nuit, ni montrés dans l'application.
+
+## 10. Refaire l'essai
 
 Dans un même dossier, avec les fichiers gratuits de la SEC :
 
