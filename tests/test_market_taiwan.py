@@ -150,6 +150,8 @@ class TestReading:
             _row(公司名稱=" "),
             _row(公司名稱="電" * 41),
             _row(公司名稱="a\x00b"),
+            _row(公司名稱="=HYPERLINK(1)"),
+            _row(產業別="@SUM(1)"),
             _row(產業別=None),
             _row(**{"營業收入-當月營收": "-1"}),
             _row(**{"營業收入-當月營收": ""}),
@@ -195,8 +197,17 @@ class TestReading:
             b"\xff\xfe",
             b'[{"1": 2}]',
             _table(_TWSE).replace("資料年月".encode(), "資料月份".encode()),
+            _table(_TWSE).replace('"備註"'.encode(), ('"備註"' + ',"x"' * 50).encode()),
         ],
-        ids=["panne", "vide", "page web", "autre écriture", "autre forme", "colonne renommée"],
+        ids=[
+            "panne",
+            "vide",
+            "page web",
+            "autre écriture",
+            "autre forme",
+            "colonne renommée",
+            "en-tête géant",
+        ],
     )
     @pytest.mark.parametrize(("lost", "kept"), [("twse", "tpex"), ("tpex", "twse")])
     def test_one_exchange_down_does_not_stop_the_other(

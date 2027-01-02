@@ -583,20 +583,25 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   bourses ne donnent que le dernier mois : Iris garde les précédents. L'application n'en montre rien.
 - **Adresses** : celles que donnent les deux fiches, `https://mopsfin.twse.com.tw/opendata/t187ap05_L.csv`
   (TWSE) et `https://mopsfin.twse.com.tw/opendata/t187ap05_O.csv` (TPEx), sans clé. Une lecture par
-  fichier et par nuit, avec trois nouveaux essais au plus si le site est en panne ; aucune limite de
-  demandes trouvée. Le site propre de TPEx a une adresse semblable, sans licence écrite : Iris ne la lit
-  pas.
-- **Question ouverte** : les conditions des sites de TWSE et de TPEx interdisent la copie sans accord,
+  fichier et par nuit, avec trois nouveaux essais au plus si le site est en panne ou demande de
+  ralentir ; aucune limite de demandes trouvée. Le site propre de TPEx a une adresse semblable, sans
+  licence écrite : Iris ne la lit pas.
+- **Question ouverte** : elle porte sur la façon de lire, pas sur le droit de redonner, qui est écrit.
+  Les conditions de [TWSE](https://www.twse.com.tw/zh/page/terms/use.html) et de
+  [TPEx](https://www.tpex.org.tw/web/inc/gtsm_disclaimer.php?l=zh-tw) interdisent la copie sans accord,
   sauf pour les données autorisées sur la plateforme de données ouvertes, ce qui est le cas ici. Elles
-  interdisent aussi les programmes, « sauf par une méthode acceptée ». Les deux fiches donnent ces
-  adresses pour télécharger, et la page de l'API qu'elles citent dit « 歡迎各位介接使用 » (chacun est
-  bienvenu pour s'y connecter), mais rien n'écrit noir sur blanc quelle est cette méthode.
+  interdisent aussi les programmes, sauf par une méthode que la bourse accepte : « 非依臺灣證券交易所
+  同意之方式或經臺灣證券交易所同意者，禁止透過包括但不限於自動化裝置、指令碼、自動程式 […] 下載本網站之
+  軟體或資料 ». Les deux fiches donnent ces adresses pour télécharger, et la
+  [page de l'API](https://openapi.twse.com.tw/) qu'elles citent dit « 歡迎各位介接使用 » (chacun est
+  bienvenu pour s'y connecter), mais rien n'écrit noir sur blanc quelle est cette méthode. En
+  attendant : deux petits fichiers par nuit, et aucun nouvel essai après un refus.
 - **Mention** : « *Securities and Futures Bureau, Financial Supervisory Commission, Executive Yuan,
   R.O.C., [année] — Monthly Summary of Operating Income of Listed Companies; List of monthly operating
   revenues for over-the-counter companies. The Open Data is made available to the public under the
   Open Government Data License, User can make use of it when complying to the condition and obligation
-  of its terms. Open Government Data License: https://data.gov.tw/license* », avec l'année de la
-  lecture. Elle est dans le manifeste et dans `NOTICE.txt`, publiés avec chaque édition.
+  of its terms. Open Government Data License: https://data.gov.tw/license* », avec l'année de
+  l'édition. Elle est dans le manifeste et dans `NOTICE.txt`, publiés avec chaque édition.
 - **Exactitude** : ce que chaque société déclare elle-même, et peut corriger. Les ventes négatives, comme
   celles d'une maison de titres qui perd en bourse, ne sont pas gardées. Une case vide pour l'année
   d'avant veut dire que la bourse y écrit un montant négatif, ou zéro : elle écrit aussi zéro pour une

@@ -32,10 +32,12 @@ NOTICE = (
 
 # Le site que donne la fiche officielle de chaque liste : c'est lui que couvre la licence. Python
 # 3.11, celui de la nuit, accepte son certificat ; Python 3.13 le refuse, car il y manque
-# l'identifiant de clé.
+# l'identifiant de clé. Ne jamais couper la vérification pour autant.
 _HOST = "mopsfin.twse.com.tw"
-# La plus grosse des deux listes fait 0,2 Mo.
+# La plus grosse des deux listes fait 0,2 Mo, et a 14 colonnes. Chaque ligne courte étant complétée
+# jusqu'au bout de l'en-tête, un en-tête géant occuperait toute la nuit.
 _MAX_BYTES = 5_000_000
+_MOST_COLUMNS = 50
 # Le 20, les retards et les jours fériés du Nouvel An lunaire sont passés : le mois d'avant doit
 # être là, et complet.
 _DELAY = timedelta(days=20)
@@ -45,6 +47,8 @@ _COMPANY_SHAPE = re.compile(r"[0-9A-Z]{4,6}")
 # Le plus gros montant de novembre 2026 a dix chiffres.
 _AMOUNT_SHAPE = re.compile(r"-?[0-9]{1,11}")
 _LONGEST_TEXT = 40
+# Un tableur lirait une formule dans un nom qui commence ainsi.
+_FORMULA_STARTS = "=+-@"
 
 _MONTH = "資料年月"
 _COMPANY = "公司代號"
@@ -143,10 +147,12 @@ def _read_market(market: _Market, today: date, report: SourceReport) -> list[Mon
 
     Raises:
         DownloadError: La bourse ne répond pas.
-        ValueError: Trop peu de sociétés sont lisibles dans sa réponse.
+        ValueError: Sa réponse n'a pas la forme attendue, ou trop peu de sociétés y sont lisibles.
     """
     file = download(f"https://{_HOST}/opendata/{market.table}.csv", _HOST, _MAX_BYTES)
     rows = csv.DictReader(io.StringIO(file.read().decode("utf-8-sig")))
+    if len(rows.fieldnames or ()) > _MOST_COLUMNS:
+        raise ValueError("trop de colonnes")
     oldest, newest = _month_before(today - _DELAY), _month_before(today)
     found: list[MonthlySales] = []
     refused: Counter[str] = Counter()
@@ -212,7 +218,12 @@ def _month(value: Any) -> date:
 
 def _text(value: Any) -> str:
     text = " ".join(value.split()) if isinstance(value, str) else ""
-    if not text or len(text) > _LONGEST_TEXT or not text.isprintable():
+    if (
+        not text
+        or len(text) > _LONGEST_TEXT
+        or not text.isprintable()
+        or text[0] in _FORMULA_STARTS
+    ):
         raise ValueError("nom ou métier illisible")
     return text
 
