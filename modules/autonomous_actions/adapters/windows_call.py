@@ -31,8 +31,9 @@ _LINK_S = 15.0
 _HEAR_S = 0.2
 _SILENCE = bytes(int(_HEAR_S * BYTES_PER_S))
 _WATCH_EVERY_S = 1.0
-# L'appli change de page : le bouton disparaît parfois un instant.
-_MISSES = 2
+# L'appli change de page : le bouton disparaît parfois un instant. Plus longtemps au début, avant
+# que le son arrive.
+_MISSES, _FIRST_MISSES = 2, 10
 _HANG_UP_S = 3.0
 _RETRY_S = 0.3
 # Une voix est dix fois plus forte. En dessous, la liaison n'a transmis que du vide.
@@ -146,6 +147,9 @@ class _Line:
         self._sounds: SimpleQueue[bytes] = SimpleQueue()
         self._kept = b""
         self._has_failed = self._is_over = False
+        self._opened_at = time.monotonic()
+        # Le téléphone donne du son, même vide : il n'en donne que pendant un appel.
+        self._is_flowing = False
         self._start(self._watch)
 
     def _start(self, work: Callable[[], None]) -> None:
@@ -155,6 +159,7 @@ class _Line:
         if not self._heard_at:
             # Seulement une fois l'appel parti : avant, le téléphone n'a rien à faire entendre.
             self._heard_at = time.monotonic()
+            self._note("Iris écoute")
             self._start(self._listen)
         sound, self._kept = self._kept + self._waiting(), b""
         if sound:
@@ -207,13 +212,20 @@ class _Line:
         return bytes(sound)
 
     def _listen(self) -> None:
-        """Écoute le téléphone, et le reprend si sa liaison se coupe un instant."""
+        """Écoute le téléphone, et le reprend si sa liaison se coupe un instant.
+
+        Le son change parfois de chemin quand l'autre décroche : l'écoute déjà ouverte se fige. Tant
+        que rien ne s'est entendu, c'est à la conversation de dire quand renoncer.
+        """
         from shared.voice.windows_sound import listen_to
 
-        while not self._closed.is_set() and time.monotonic() < self._heard_at + _LINK_S:
+        while not self._closed.is_set() and not self._is_lost():
             if (phone := linked_phone()) is not None:
                 with suppress(OSError):
                     listen_to(phone.from_other, self._on_sound, self._closed)
+            if self._is_flowing and not self._closed.is_set():
+                self._is_flowing = False
+                self._note("le son ne vient plus")
             self._closed.wait(_RETRY_S)
         if not self._closed.is_set():
             logger.warning("Le téléphone n'est plus relié : l'appel n'est plus écouté.")
@@ -223,10 +235,23 @@ class _Line:
             "Son de l'appel : %.0f s reçues, force %.3f au plus.", self._heard_s, self._loudest
         )
 
+    def _is_lost(self) -> bool:
+        return self.has_sound() and time.monotonic() > self._heard_at + _LINK_S
+
+    def _note(self, what: str) -> None:
+        """De quoi comprendre un appel raté : ce qui change, et quand. Jamais ce qui se dit."""
+        logger.info("Appel, %.0f s : %s.", time.monotonic() - self._opened_at, what)
+
     def _on_sound(self, sound: bytes) -> None:
         self._heard_at = time.monotonic()
         self._heard_s += len(sound) / BYTES_PER_S
+        if not self._is_flowing:
+            self._is_flowing = True
+            self._note("le son arrive")
+        was_empty = not self.has_sound()
         self._loudest = max(self._loudest, loudness(sound))
+        if was_empty and self.has_sound():
+            self._note("quelque chose s'entend")
         self._sounds.put(sound)
 
     def _watch(self) -> None:
@@ -237,16 +262,24 @@ class _Line:
             logger.error("L'appel n'est plus suivi : %s.", type(error).__name__)
 
     def _follow(self, call: OngoingCall) -> None:
-        was_on, misses = False, 0
+        was_on, misses, is_shown = False, 0, False
         while not self._closed.wait(_WATCH_EVERY_S):
             try:
                 is_on = call.is_on()
             except AppNotReady:
                 continue
+            if is_on != is_shown:
+                is_shown = is_on
+                self._note("« Raccrocher » est là" if is_on else "« Raccrocher » a disparu")
             was_on |= is_on
             misses = 0 if is_on else misses + 1
-            # Jamais vu : le bouton a peut-être changé de nom, et l'appel dure.
-            self._is_over = was_on and misses >= _MISSES
+            # Jamais vu : le bouton a peut-être changé de nom, et l'appel dure. Il dure aussi tant
+            # que le son arrive.
+            is_gone = was_on and misses >= (_MISSES if self._heard_s else _FIRST_MISSES)
+            is_over = is_gone and not self._is_flowing
+            if is_over and not self._is_over:
+                self._note("fini")
+            self._is_over = is_over
 
 
 def _comes_true(question: Callable[[], bool]) -> bool:

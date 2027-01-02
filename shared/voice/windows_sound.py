@@ -44,6 +44,8 @@ _LOSS_PAUSE_S = 1.0
 _PLAY_BUFFER, _PLAY_EVERY_S = 5_000_000, 0.02
 # Une sortie figée n'avale plus rien, sans le dire.
 _STUCK_S = 3.0
+# Une entrée qui marche donne du son sans arrêt, même vide. Figée, elle se tait, sans erreur.
+_MUTE_S = 1.0
 # Ce que Windows répond quand aucun micro n'est branché.
 _NO_DEVICE = 0x80070490
 
@@ -201,7 +203,7 @@ def listen_to(device: str, on_sound: Callable[[bytes], None], stopped: Event) ->
         stopped: Levé pour arrêter.
 
     Raises:
-        OSError: L'entrée n'existe plus, ou refuse d'être écoutée.
+        OSError: L'entrée n'existe plus, refuse d'être écoutée, ou ne donne plus rien.
     """
     _with_devices(partial(_listen_to, name=device, on_sound=on_sound, stopped=stopped))
 
@@ -280,9 +282,13 @@ def _listen(devices: Any, on_sound: Callable[[bytes], None], stopped: Event) -> 
 
 def _listen_to(devices: Any, name: str, on_sound: Callable[[bytes], None], stopped: Event) -> None:
     with closing(_captured(devices.GetDevice(name), _CONVERTED, stopped)) as sounds:
+        end = time.monotonic() + _MUTE_S
         for sound in sounds:
             if sound:
                 on_sound(sound)
+                end = time.monotonic() + _MUTE_S
+            elif time.monotonic() > end:
+                raise OSError("entrée figée")
 
 
 def _play(devices: Any, sound: Iterable[bytes], name: str, stopped: Event) -> None:

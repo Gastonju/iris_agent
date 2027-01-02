@@ -48,6 +48,8 @@ class FakeSound:
         self.losses = 0
         # Combien de fois elle se coupe après le premier morceau d'une phrase.
         self.cuts = 0
+        # Combien de fois l'écoute se fige après avoir donné ses sons.
+        self.freezes = 0
         self.is_listening = False
 
     def default_microphones(self) -> set[str]:
@@ -68,6 +70,9 @@ class FakeSound:
             raise OSError
         for sound in self.sounds:
             on_sound(sound)
+        if self.freezes:
+            self.freezes -= 1
+            raise OSError
         # Une fois tout envoyé : le test compte ce qui est arrivé.
         self.is_listening = True
         stopped.wait(5)
@@ -411,6 +416,80 @@ def test_a_link_cut_for_a_moment_is_taken_back(
     line.close()
 
 
+def test_a_frozen_line_is_opened_again(
+    sound: FakeSound, settings: SettingsStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Essai du 2027-01-02 : cinq secondes de vide, puis plus rien. « Hallo » n'est pas arrivé."""
+    caplog.set_level(logging.INFO)
+    sound.sounds, sound.freezes = [bytes(BYTES_PER_S)], 3
+    line = WindowsCall(settings).open_line(Event())
+    line.hear()
+    _wait(lambda: sound.is_listening)
+    assert len(sound.listened) == 4 and line._heard_s == 4
+    line.close()
+    # Le journal dit quand, pour comprendre le prochain essai.
+    assert caplog.text.count("le son arrive") == 4
+    assert caplog.text.count("le son ne vient plus") == 3
+
+
+def test_iris_keeps_listening_while_nobody_has_answered(
+    sound: FakeSound, settings: SettingsStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le son n'arrive parfois qu'une fois l'appel décroché, bien après la sonnerie."""
+    _link(monkeypatch, None)
+    line = WindowsCall(settings).open_line(Event())
+    line.hear()
+    # Bien plus que le temps laissé à une liaison perdue.
+    time.sleep(0.15)
+    assert not any(line.hear())
+    sound.sounds = [b"abcd"]
+    _link(monkeypatch, PHONE)
+    _wait(lambda: line.hear() == b"abcd")
+    line.close()
+
+
+def test_a_call_is_not_over_while_its_sound_arrives(
+    sound: FakeSound, settings: SettingsStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le bouton pour raccrocher disparaît parfois : hors d'un appel, le téléphone se tait."""
+    _show(monkeypatch, True, False)
+    sound.sounds = [bytes(BYTES_PER_S)]
+    line = WindowsCall(settings).open_line(Event())
+    line.hear()
+    _wait(lambda: sound.is_listening)
+    time.sleep(0.1)
+    assert not line.is_over()
+    line._is_flowing = False
+    _wait(line.is_over)
+    line.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
+@pytest.mark.parametrize("is_frozen", [True, False])
+def test_an_input_that_gives_nothing_is_frozen(
+    monkeypatch: pytest.MonkeyPatch, is_frozen: bool
+) -> None:
+    """Relevé hors appel : aucune erreur, et pas un octet en vingt-deux secondes."""
+    from shared.voice import windows_sound
+
+    def captured(*_: object) -> Iterator[bytes]:
+        for _round in range(20):
+            time.sleep(0.01)
+            # Une pause plus courte ne compte pas.
+            yield b"" if is_frozen or _round % 4 else b"abcd"
+
+    monkeypatch.setattr(windows_sound, "_MUTE_S", 0.1)
+    monkeypatch.setattr(windows_sound, "_captured", captured)
+    heard: list[bytes] = []
+    devices = SimpleNamespace(GetDevice=lambda name: name)
+    if is_frozen:
+        with pytest.raises(OSError, match="figée"):
+            windows_sound._listen_to(devices, "entrée", heard.append, Event())
+    else:
+        windows_sound._listen_to(devices, "entrée", heard.append, Event())
+    assert len(heard) == (0 if is_frozen else 5)
+
+
 def test_a_sentence_goes_on_after_a_short_cut(
     sound: FakeSound, settings: SettingsStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -450,9 +529,10 @@ def test_a_lost_phone_is_said_once_everything_is_heard(
     _link(monkeypatch, None)
     line = WindowsCall(settings).open_line(Event())
     line.hear()
-    line._on_sound(b"abcd")
+    voice = array("f", [0.1]).tobytes()
+    line._on_sound(voice)
     _wait(lambda: line._has_failed)
-    assert line.hear() == b"abcd"
+    assert line.hear() == voice
     with pytest.raises(OSError, match="écoute"):
         line.hear()
     line.close()
