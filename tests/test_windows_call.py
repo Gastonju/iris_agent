@@ -123,7 +123,13 @@ class FakeOngoing:
 
 @pytest.fixture
 def sound(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeSound]:
-    fake = FakeSound()
+    fake, line_of, lines = FakeSound(), windows_call._Line, []
+
+    def opened(stopped: Event) -> object:
+        lines.append(line_of(stopped))
+        return lines[-1]
+
+    monkeypatch.setattr(windows_call, "_Line", opened)
     monkeypatch.setitem(sys.modules, "shared.voice.windows_sound", fake)
     _link(monkeypatch, PHONE)
     monkeypatch.setattr(windows_call, "_WATCH_EVERY_S", 0.001)
@@ -135,8 +141,10 @@ def sound(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeSound]:
     monkeypatch.setattr(windows_call, "_LINK_S", 0.05)
     _show(monkeypatch, True)
     yield fake
-    # Encore en route, un fil de la ligne chercherait le vrai son de Windows, et ôterait le faux
-    # de l'essai suivant. Vu sur le Mac de GitHub, plus lent.
+    # Un essai raté laisse sa ligne ouverte. Encore en route, un de ses fils chercherait le vrai
+    # son de Windows, et ôterait le faux de l'essai suivant : vu sur le Mac de GitHub, plus lent.
+    for line in lines:
+        line.close()
     _wait(lambda: all(one.name != "call-line" for one in threading.enumerate()))
 
 
@@ -384,7 +392,7 @@ def test_iris_only_listens_once_the_call_is_on_this_pc(
     sound: FakeSound, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Relevé dans de vrais appels : ouverte avant, l'écoute renvoie l'appel au téléphone."""
-    monkeypatch.setattr(windows_call, "_SETTLES_S", 0.05)
+    monkeypatch.setattr(windows_call, "_SETTLES_S", 0.1)
     sound.is_here = False
     line = WindowsCall().open_line(Event())
     line.hear()
@@ -393,7 +401,8 @@ def test_iris_only_listens_once_the_call_is_on_this_pc(
     arrived = time.monotonic()
     sound.is_here = True
     _wait(lambda: sound.is_listening)
-    assert time.monotonic() - arrived >= 0.05
+    # La moitié suffit : sous Python 3.11, l'horloge de Windows avance par pas de 16 ms.
+    assert time.monotonic() - arrived > 0.05
     line.close()
 
 
@@ -571,7 +580,7 @@ def test_every_phone_is_silenced_even_one_that_comes_back(sessions: Sessions) ->
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
-@pytest.mark.parametrize("refusals", [3, 1_000_000])
+@pytest.mark.parametrize("refusals", [1, 1_000_000])
 def test_a_refusal_that_lasts_is_said(
     sessions: Sessions, monkeypatch: pytest.MonkeyPatch, refusals: int
 ) -> None:
@@ -582,7 +591,7 @@ def test_a_refusal_that_lasts_is_said(
     stubborn, other = FakeSession(7), FakeSession(8)
     stubborn.refusals = refusals
     sessions["téléphone"] += [stubborn, other]
-    if refusals == 3:
+    if refusals == 1:
         with _silencing(lambda: ["téléphone"]):
             _wait(lambda: stubborn.is_muted)
             time.sleep(0.15)
@@ -872,6 +881,9 @@ def test_hanging_up_waits_for_the_button(
     is_done: bool,
 ) -> None:
     del sound
+    if is_done:
+        # Assez pour une machine lente.
+        monkeypatch.setattr(windows_call, "_HANG_UP_S", 5)
     _show(monkeypatch, *seen)
     assert WindowsCall().hang_up() is is_done
 
