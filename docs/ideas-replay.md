@@ -531,8 +531,9 @@ clairs pour chercher les obstacles.
   métier pas en surchauffe, et dans la meilleure moitié pour S11, S12 et S13.
 - **R8, en moyenne** : aucun obstacle, pas de surchauffe, puis, parmi celles qui restent, le meilleur
   cinquième pour la moyenne des rangs de S11, S12 et S13.
-- **R9, dix sociétés** : les dix meilleures de R8 chaque mois. Même réussie, elle n'irait pas dans
-  l'application sans une source qui le permet.
+- **R9, dix sociétés** : les dix meilleures moyennes du mois, calculées comme pour R8, même quand son
+  cinquième en compte moins. Même réussie, elle n'irait pas dans l'application sans une source qui le
+  permet.
 
 **Comment c'est jugé.** Listes de chaque fin de mois, d'avril 2018 à octobre 2025 : les prévisions
 datées commencent fin octobre 2017. Achat le lendemain, gardé un an, 0,5 % de frais, un achat par
