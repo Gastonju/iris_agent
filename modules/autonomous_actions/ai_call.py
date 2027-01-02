@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 _NAME = "ai-call"
 # L'appli d'appels répond toujours avant, sauf si un autre appel l'a arrêtée.
-_DIAL_TIMEOUT_S = 30.0
+_DIAL_TIMEOUT_S = 60.0
 # Windows met un instant à dire partout que le vrai micro est de retour.
 _MICROPHONE_BACK_MS = 1_000
 # Un micro rebranché, ou Windows encore occupé juste après son démarrage.

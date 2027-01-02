@@ -241,76 +241,75 @@ def test_a_whole_phone_book_is_searched_quickly() -> None:
 
 
 class FakeKeypad:
-    """Le clavier d'appel, tel que l'appli le montre."""
+    """Le numéro et son bouton, tels que l'appli les montre."""
 
-    def __init__(self, shown: str = "", *, waits: int = 0) -> None:
-        self.shown, self.waits = shown, waits
-        self.is_lit = True
+    def __init__(self, *shown: str, waits: int = 0) -> None:
+        """`shown` : ce que l'appli montre, regard après regard. Le dernier reste."""
+        self.shown, self.waits = list(shown or (NUMBER,)), waits
+        self.is_lit, self.is_on = True, False
         self.called: list[str] = []
-        self.written: list[str] = []
-        self.on_write: Callable[[str], str] = lambda number: number
         self.on_press: Callable[[], None] = lambda: None
+        self._read = ""
 
     def number(self) -> str:
         if self.waits:
             self.waits -= 1
             raise AppNotReady
-        return self.shown
-
-    def write(self, number: str) -> None:
-        self.written.append(number)
-        self.shown = self.on_write(number)
+        self._read = self.shown.pop(0) if len(self.shown) > 1 else self.shown[0]
+        return self._read
 
     def press_call(self) -> bool:
         if self.is_lit:
-            self.called.append(self.shown)
+            self.called.append(self._read)
             self.on_press()
         return self.is_lit
+
+    def is_calling(self) -> bool:
+        return self.is_on
 
 
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("modules.autonomous_actions.adapters.phone_link._RETRY_S", 0.001)
+    monkeypatch.setattr("modules.autonomous_actions.adapters.phone_link._STARTS_S", 0.05)
 
 
-def test_iris_writes_the_number_and_calls() -> None:
+def test_iris_calls_once_the_number_is_there() -> None:
     keypad = FakeKeypad(waits=3)
     assert place_call(keypad, NUMBER, Event(), timeout_s=5)
-    assert (keypad.written, keypad.called) == ([NUMBER], [NUMBER])
+    assert keypad.called == [NUMBER]
 
 
 @pytest.mark.parametrize(
     "shown",
     ["+33 6 12 34 56 78", "06 12 34 56 78", "+33 (0)6 12 34 56 78", "0033612345678", NUMBER],
 )
-def test_a_number_already_there_is_kept(shown: str) -> None:
-    """Le lien l'a peut-être déjà écrit, à la façon de l'appli."""
+def test_the_number_may_be_written_another_way(shown: str) -> None:
     keypad = FakeKeypad(shown)
     assert place_call(keypad, NUMBER, Event(), timeout_s=5)
-    assert (keypad.written, keypad.called) == ([], [shown])
+    assert keypad.called == [shown]
 
 
 @pytest.mark.parametrize(
     "shown",
     [
-        *("+33 6 99 99 99 99", "0612345", "12345678", "36", "612345678", "012345678"),
+        *("", "+33 6 99 99 99 99", "0612345", "12345678", "36", "612345678", "012345678"),
         # Les mêmes neuf derniers chiffres, mais quelqu'un d'autre.
         *("06987654320612345678", "+49612345678", "+44 612345678", "+1 (261) 234-5678"),
         *("0899 0612345678", "*21*+33612345678#", "**21*0612345678#", "#31#0612345678"),
     ],
 )
-def test_another_number_is_replaced_first(shown: str) -> None:
+def test_another_number_is_never_called(shown: str) -> None:
+    """Celui d'avant, que l'appli montre encore."""
     keypad = FakeKeypad(shown)
+    assert not place_call(keypad, NUMBER, Event(), timeout_s=0.03)
+    assert keypad.called == []
+
+
+def test_iris_waits_for_the_link_to_replace_the_number_before() -> None:
+    keypad = FakeKeypad("+33699999999", "+33699999999", NUMBER)
     assert place_call(keypad, NUMBER, Event(), timeout_s=5)
     assert keypad.called == [NUMBER]
-
-
-def test_iris_never_calls_another_number() -> None:
-    """L'appli garde le numéro d'avant, quoi qu'on y écrive."""
-    keypad = FakeKeypad("+33699999999")
-    keypad.on_write = lambda _number: "+33699999999"
-    assert not place_call(keypad, NUMBER, Event(), timeout_s=0.1)
-    assert keypad.called == []
 
 
 @pytest.mark.parametrize(
@@ -326,14 +325,16 @@ def test_iris_never_calls_another_number() -> None:
 def test_a_number_written_as_in_its_country_is_the_same(number: str, shown: str) -> None:
     keypad = FakeKeypad(shown)
     assert place_call(keypad, number, Event(), timeout_s=5)
-    assert (keypad.written, keypad.called) == ([], [shown])
+    assert keypad.called == [shown]
 
 
-def test_an_answer_that_does_not_come_is_not_a_second_press() -> None:
-    """L'appel est peut-être parti : un autre appui appellerait deux fois."""
+@pytest.mark.parametrize("is_on", [True, False])
+def test_an_answer_that_does_not_come_is_not_a_second_press(is_on: bool) -> None:
+    """Un autre appui appellerait deux fois. L'appel se voit, s'il est parti."""
     keypad, results = FakeKeypad(), list[bool]()
 
     def no_answer() -> None:
+        keypad.is_on = is_on
         raise PressUnknown
 
     keypad.on_press = no_answer
@@ -341,13 +342,23 @@ def test_an_answer_that_does_not_come_is_not_a_second_press() -> None:
     phone.finished.connect(results.append)
     phone.call(NUMBER)
     _wait(lambda: bool(results))
-    assert (keypad.called, results) == ([NUMBER], [False])
+    assert (keypad.called, results, phone.has_called) == ([NUMBER], [is_on], True)
 
 
-def test_a_short_number_must_be_the_same() -> None:
-    keypad = FakeKeypad("0800003631")
-    assert place_call(keypad, "3631", Event(), timeout_s=5)
-    assert keypad.called == ["3631"]
+@pytest.mark.parametrize(("shown", "is_called"), [(NUMBER, True), ("+33699999999", False)])
+def test_a_call_started_by_the_person_counts(shown: str, is_called: bool) -> None:
+    """Vu en vrai le 2027-01-01 : Gaston a appuyé lui-même, et Iris se taisait."""
+    # Le grand clavier reste là pendant l'appel, vide. Un autre numéro : l'appel n'est pas le nôtre.
+    keypad = FakeKeypad(shown, "")
+    keypad.is_lit, keypad.is_on = False, True
+    assert place_call(keypad, NUMBER, Event(), timeout_s=0.1) is is_called
+
+
+@pytest.mark.parametrize("shown", ["0800003631", "3631"])
+def test_a_short_number_must_be_the_same(shown: str) -> None:
+    keypad = FakeKeypad(shown)
+    assert place_call(keypad, "3631", Event(), timeout_s=0.05) is (shown == "3631")
+    assert keypad.called == (["3631"] if shown == "3631" else [])
 
 
 def test_iris_gives_up_when_the_button_stays_off() -> None:
@@ -361,7 +372,7 @@ def test_a_cancelled_call_does_not_start() -> None:
     keypad, cancelled = FakeKeypad(), Event()
     cancelled.set()
     assert not place_call(keypad, NUMBER, cancelled, timeout_s=5)
-    assert (keypad.written, keypad.called) == ([], [])
+    assert keypad.called == []
 
 
 def _wait(condition: Callable[[], bool]) -> None:
@@ -926,6 +937,7 @@ def test_changing_ones_mind_calls_only_the_second_person(tmp_path: Path) -> None
     _wait_thread("phone-link")
     QCoreApplication.processEvents()
     assert keypad.called == [] and "J'appelle Maman" in scene.card
+    keypad.shown = [NUMBER, NUMBER, MAMAN.phone]
     scene.wait_before_call()
     _wait(lambda: not scene.card)
     assert keypad.called == [MAMAN.phone]

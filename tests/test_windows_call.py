@@ -13,7 +13,11 @@ from types import SimpleNamespace
 import pytest
 
 from modules.autonomous_actions.adapters import phone_link, phone_sound, windows_call
-from modules.autonomous_actions.adapters.phone_link import AppNotReady, OngoingCall
+from modules.autonomous_actions.adapters.phone_link import (
+    AppNotReady,
+    OngoingCall,
+    _WindowsKeypad,
+)
 from modules.autonomous_actions.adapters.phone_sound import PhoneSound, has_phone, linked_phone
 from modules.autonomous_actions.adapters.windows_call import WindowsCall, create_windows_call
 from shared.app_settings import SettingsStore
@@ -506,3 +510,64 @@ def test_only_the_hang_up_button_is_pressed(name: str | None) -> None:
     call = Page()
     assert call.is_on() is call.hang_up() is (name is not None)
     assert pressed == ([] if name is None else [name])
+
+
+_CARD = {"DialConfirmationDisplayName": "+33 6 39 98 00 18", "DialConfirmationDialButton": ""}
+_CONTACT = _CARD | {
+    "DialConfirmationDisplayName": "Martial",
+    "DialConfirmationPhoneNumber": "+33 6 39 98 00 19",
+}
+_DIALER = {"AccumulatorTextBlock": "+33 6 39 98 00 17", "ButtonCall": "", "TextBox": "Martial"}
+_TAB = {"CallingNodeAutomationId": "", "TextBox": "+33 6 39 98 00 18"}
+
+
+@pytest.mark.parametrize(
+    ("windows", "number", "touched"),
+    [
+        # Relevé dans l'appli le 2027-01-02 : le lien ouvre une petite fenêtre, devant ou derrière.
+        ([_CARD, _DIALER], "+33 6 39 98 00 18", ["DialConfirmationDialButton"]),
+        ([_DIALER, _CARD], "+33 6 39 98 00 18", ["DialConfirmationDialButton"]),
+        ([_DIALER, _CONTACT], "+33 6 39 98 00 19", ["DialConfirmationDialButton"]),
+        # La liaison dormait : le numéro est au grand clavier.
+        ([_DIALER | _TAB], "+33 6 39 98 00 17", ["ButtonCall"]),
+        # Une autre page. La recherche de contacts n'est pas le numéro appelé.
+        ([_TAB], None, ["CallingNodeAutomationId"]),
+        ([], None, []),
+    ],
+)
+def test_the_number_read_is_the_one_its_button_calls(
+    windows: list[dict[str, str]], number: str | None, touched: list[str]
+) -> None:
+    seen: list[str] = []
+
+    class Page(_WindowsKeypad):
+        def __init__(self) -> None:
+            self._button = None
+
+        def _ask(self, question):  # type: ignore[no-untyped-def]
+            return question()
+
+        def _windows(self, class_name: str = ""):  # type: ignore[no-untyped-def]
+            yield from windows
+
+        def _find(self, window: dict[str, str], automation_id: str) -> SimpleNamespace | None:
+            if automation_id not in window:
+                return None
+            name = window[automation_id]
+            return SimpleNamespace(id=automation_id, CurrentName=name, CurrentIsEnabled=True)
+
+        def _pattern(self, element: SimpleNamespace, kind: str) -> SimpleNamespace:
+            def touch() -> None:
+                seen.append(element.id)
+
+            return SimpleNamespace(Invoke=touch, Select=touch)
+
+    keypad = Page()
+    if number is None:
+        with pytest.raises(AppNotReady):
+            keypad.number()
+        assert not keypad.press_call()
+    else:
+        assert keypad.number() == number
+        assert keypad.press_call()
+    assert seen == touched

@@ -1,8 +1,8 @@
 """Lance un appel dans « Mobile connecté » (Phone Link), avec le téléphone relié à ce PC.
 
-Le lien `tel:` ouvre l'appli, mais laisse la personne aller sur « Appels », retaper le numéro et
-appuyer. Iris le fait à sa place par l'accès prévu pour les lecteurs d'écran : ni souris ni clavier,
-et aucun autre bouton que « Appeler », une fois que le bon numéro est écrit.
+Le lien `tel:` y écrit le numéro, mais laisse la personne appuyer. Iris le fait à sa place par
+l'accès prévu pour les lecteurs d'écran : ni souris ni clavier, et aucun autre bouton que
+« Appeler », une fois que le bon numéro est écrit à côté.
 """
 
 from __future__ import annotations
@@ -24,14 +24,24 @@ from shared.ui_automation import connect
 logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
-# L'appli met plusieurs secondes à s'ouvrir la première fois.
-_TIMEOUT_S = 20.0
+# L'appli met plusieurs secondes à s'ouvrir, et la liaison avec le téléphone à se réveiller.
+_TIMEOUT_S = 40.0
+# Entre l'appui et le bouton « Raccrocher ».
+_STARTS_S = 5.0
 _RETRY_S = 0.25
 _ANSWER_TIMEOUT_MS = 2_000
 _PROGRAM = "phoneexperiencehost.exe"
 _WINDOW_CLASS = "WinUIDesktopWin32WindowClass"
 # Identifiants relevés dans l'appli : les mêmes dans toutes les langues.
-_CALLS_TAB, _NUMBER_FIELD, _CALL_BUTTON = "CallingNodeAutomationId", "TextBox", "ButtonCall"
+_CALLS_TAB = "CallingNodeAutomationId"
+# Où le lien écrit le numéro, et le bouton qui appelle ce numéro-là. La petite fenêtre d'abord ; le
+# grand clavier sert quand la liaison dormait. Jamais `TextBox` : c'est la recherche de contacts.
+_PLACES = (
+    ("DialConfirmationPhoneNumber", "DialConfirmationDialButton"),
+    # Quelqu'un qui n'est pas dans les contacts du téléphone : son numéro tient lieu de nom.
+    ("DialConfirmationDisplayName", "DialConfirmationDialButton"),
+    ("AccumulatorTextBlock", "ButtonCall"),
+)
 # Là tant qu'un appel dure, sur le bandeau ou sur le clavier.
 # Le premier est celui de la petite fenêtre qui s'ouvre à chaque appel.
 _END_BUTTONS = ("MiniEndButton", "EndCallButton", "KeypadEndCallButton")
@@ -44,18 +54,18 @@ _COUNTRY = re.compile(
 
 
 class Keypad(Protocol):
-    """Le clavier d'appel de l'appli. Peut lever `AppNotReady` à tout moment."""
+    """Là où l'appli montre le numéro. Tout peut lever `AppNotReady`, sauf `is_calling`."""
 
     def number(self) -> str:
         """Le numéro écrit en ce moment."""
         ...
 
-    def write(self, number: str) -> None:
-        """Remplace le numéro écrit."""
-        ...
-
     def press_call(self) -> bool:
         """Appuie sur « Appeler », à côté du numéro lu en dernier. Faux si le bouton est éteint."""
+        ...
+
+    def is_calling(self) -> bool:
+        """Un appel sonne ou dure. Faux dans le doute."""
         ...
 
 
@@ -138,36 +148,56 @@ def create_phone_link(parent: QObject | None = None) -> PhoneLink | None:
 def place_call(
     keypad: Keypad, number: str, cancelled: Event, *, timeout_s: float = _TIMEOUT_S
 ) -> bool:
-    """Écrit le numéro et appuie sur « Appeler ». Bloquant.
+    """Attend le numéro, que le lien fait écrire, et appuie sur « Appeler ». Bloquant.
 
     N'appuie que si le numéro lu juste avant est le bon : l'appli a pu en montrer un autre.
 
     Args:
         keypad: Le clavier d'appel.
-        number: Numéro à composer.
+        number: Numéro à appeler.
         cancelled: Levé pour ne plus appeler.
         timeout_s: Attente maximale.
 
     Returns:
         Faux si le temps est écoulé, ou si l'appel a été annulé.
+
+    Raises:
+        PressUnknown: Iris a appuyé, sans savoir si l'appel est parti.
     """
-    end = time.monotonic() + timeout_s
+    end, is_shown = time.monotonic() + timeout_s, False
     while not cancelled.is_set() and time.monotonic() < end:
         try:
-            if not _is_same_number(keypad.number(), number):
-                keypad.write(number)
-            elif not cancelled.is_set() and keypad.press_call():
-                return True
+            if _is_same_number(keypad.number(), number):
+                is_shown = True
+                if not cancelled.is_set() and keypad.press_call():
+                    return True
         except AppNotReady:
             pass
+        except PressUnknown:
+            # La petite fenêtre se ferme peut-être avant de répondre.
+            if _has_started(keypad):
+                return True
+            raise
+        if is_shown and keypad.is_calling():
+            # Le bon numéro était là : la personne a appuyé avant Iris.
+            return True
         cancelled.wait(_RETRY_S)
+    return False
+
+
+def _has_started(keypad: Keypad) -> bool:
+    end = time.monotonic() + _STARTS_S
+    while time.monotonic() < end:
+        if keypad.is_calling():
+            return True
+        time.sleep(_RETRY_S)
     return False
 
 
 def _is_same_number(shown: str, wanted: str) -> bool:
     """Le même, chiffre pour chiffre, ou écrit comme dans son pays : « 06 12… » pour « +33 6 12… ».
 
-    Dans le doute, non : Iris réécrit le numéro.
+    Dans le doute, non : Iris n'appuie pas.
     """
     # Vide si « * » ou « # » s'y trouve : ils commanderaient le téléphone.
     written = to_dial(shown)
@@ -239,6 +269,14 @@ class _Windows:
             # L'appli a changé de page, ou ne répond pas à temps.
             raise AppNotReady from None
 
+    def _end_button(self) -> Any | None:
+        # Le bandeau de l'appel a parfois sa propre fenêtre.
+        for window in self._windows():
+            for automation_id in _END_BUTTONS:
+                if (button := self._find(window, automation_id)) is not None:
+                    return button
+        return None
+
 
 class OngoingCall(_Windows):
     """L'appel en cours dans l'appli. Peut lever `AppNotReady` à tout moment."""
@@ -258,31 +296,26 @@ class OngoingCall(_Windows):
         self._pattern(button, "Invoke").Invoke()
         return True
 
-    def _end_button(self) -> Any | None:
-        # Le bandeau de l'appel a parfois sa propre fenêtre.
-        for window in self._windows():
-            for automation_id in _END_BUTTONS:
-                if (button := self._find(window, automation_id)) is not None:
-                    return button
-        return None
-
 
 class _WindowsKeypad(_Windows):
     """Le vrai clavier."""
 
     def __init__(self) -> None:
         super().__init__()
-        # Celui de la page où le numéro a été lu : une autre page a peut-être le sien.
+        # Celui qui appelle le numéro lu : l'autre fenêtre a le sien, et parfois un autre numéro.
         self._button: Any | None = None
 
     def number(self) -> str:
-        return self._ask(lambda: str(self._value_of_number().CurrentValue or ""))
-
-    def write(self, number: str) -> None:
-        self._ask(lambda: self._value_of_number().SetValue(number))
+        return self._ask(self._number)
 
     def press_call(self) -> bool:
         return self._ask(self._press_call)
+
+    def is_calling(self) -> bool:
+        try:
+            return self._ask(self._end_button) is not None
+        except AppNotReady:
+            return False
 
     def _press_call(self) -> bool:
         import comtypes
@@ -297,22 +330,17 @@ class _WindowsKeypad(_Windows):
             raise PressUnknown from None
         return True
 
-    def _value_of_number(self) -> Any:
-        window = self._window()
-        self._button = self._find(window, _CALL_BUTTON)
-        if self._button is None:
+    def _number(self) -> str:
+        self._button = None
+        windows = list(self._windows(_WINDOW_CLASS))
+        for number_id, button_id in _PLACES:
+            for window in windows:
+                shown, button = self._find(window, number_id), self._find(window, button_id)
+                if shown is not None and button is not None:
+                    self._button = button
+                    return str(shown.CurrentName or "")
+        for window in windows:
             # Une autre page de l'appli est affichée.
             if (tab := self._find(window, _CALLS_TAB)) is not None:
                 self._pattern(tab, "SelectionItem").Select()
-            raise AppNotReady
-        fields = window.FindAll(self._api.TreeScope_Descendants, self._has_id(_NUMBER_FIELD))
-        if fields.Length != 1:
-            # Laquelle est celle du numéro ? Le texte irait peut-être dans un message.
-            raise AppNotReady
-        return self._pattern(fields.GetElement(0), "Value")
-
-    def _window(self) -> Any:
-        window = next(self._windows(_WINDOW_CLASS), None)
-        if window is None:
-            raise AppNotReady
-        return window
+        raise AppNotReady

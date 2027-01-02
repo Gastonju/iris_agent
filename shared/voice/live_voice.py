@@ -29,7 +29,8 @@ from shared.voice.voice import (
 logger = logging.getLogger(__name__)
 
 _HOST = "127.0.0.1"
-_START_TIMEOUT_S = 30
+# Juste après l'ouverture d'Iris, le PC est encore occupé.
+_START_TIMEOUT_S = 60
 _START_CHECK_S = 0.1
 _SPEAK_TIMEOUT_S = 15
 _CHUNK_BYTES = 4096
@@ -120,6 +121,8 @@ class LiveVoice:
                 time.sleep(_START_CHECK_S)
             else:
                 return
+        is_slow = process.poll() is None
+        logger.warning("La voix %s.", "met trop de temps" if is_slow else "s'est arrêtée")
         self.close()
         raise VoiceError("pas prête")
 
