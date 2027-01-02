@@ -66,6 +66,7 @@ jobs:
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
+          # Dès la 3.13, Python refuse le certificat des bourses de Taïwan : voir `taiwan_sales.py`.
           python-version: "3.11"
 
       # Échec ici = rien n'est préparé : sinon les comptes des nuits passées seraient perdus.

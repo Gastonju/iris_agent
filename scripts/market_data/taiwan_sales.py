@@ -1,7 +1,7 @@
 """Ventes de chaque mois des sociétés cotées à Taïwan, données par ses deux bourses.
 
 Elles ne donnent que le dernier mois : chaque nuit l'ajoute à ceux déjà gardés. Les sociétés ont
-jusqu'au 10 pour déclarer le mois d'avant : leur liste se remplit peu à peu, puis ne change plus.
+jusqu'au 10 pour déclarer le mois d'avant ; les deux listes de novembre 2026 sont datées du 17.
 """
 
 from __future__ import annotations
@@ -38,9 +38,9 @@ _HOST = "mopsfin.twse.com.tw"
 # jusqu'au bout de l'en-tête, un en-tête géant occuperait toute la nuit.
 _MAX_BYTES = 5_000_000
 _MOST_COLUMNS = 50
-# Le 20, les retards et les jours fériés du Nouvel An lunaire sont passés : le mois d'avant doit
-# être là, et complet.
-_DELAY = timedelta(days=20)
+# Une semaine de plus que d'habitude, pour les jours fériés du Nouvel An lunaire : le 25 passé, le
+# mois d'avant doit être là, et complet.
+_DELAY = timedelta(days=25)
 _FIRST_YEAR = 1911
 _MONTH_SHAPE = re.compile(r"([0-9]{3})(0[1-9]|1[0-2])")
 _COMPANY_SHAPE = re.compile(r"[0-9A-Z]{4,6}")
@@ -82,9 +82,10 @@ class MonthlySales:
         company: Son code, qui ne sert qu'à elle sur les deux bourses.
         name: Son nom, en chinois.
         business: Son métier, en chinois.
-        sales: Ses ventes, en milliers de dollars de Taïwan. Zéro si elle dit n'avoir rien vendu.
-        sales_year_before: Celles du même mois un an avant. `None` si elles sont négatives, ou si
-            la bourse écrit zéro : elle l'écrit aussi pour une société qui n'existait pas encore.
+        sales: Ses ventes, en milliers de dollars de Taïwan. Zéro si elle dit n'avoir rien vendu,
+            négatives pour une maison de titres qui y compte ses pertes en bourse.
+        sales_year_before: Celles du même mois un an avant. `None` si la bourse écrit zéro : elle
+            l'écrit aussi pour une société qui n'existait pas encore.
     """
 
     month: date
@@ -135,7 +136,7 @@ def read_archive(text: str) -> list[MonthlySales]:
             company,
             name,
             business,
-            _amount(sales),
+            _number(sales),
             _year_before(before),
         )
         for month, market, company, name, business, sales, before in rows
@@ -151,8 +152,9 @@ def _read_market(market: _Market, today: date, report: SourceReport) -> list[Mon
     """
     file = download(f"https://{_HOST}/opendata/{market.table}.csv", _HOST, _MAX_BYTES)
     rows = csv.DictReader(io.StringIO(file.read().decode("utf-8-sig")))
-    if len(rows.fieldnames or ()) > _MOST_COLUMNS:
-        raise ValueError("trop de colonnes")
+    columns = rows.fieldnames or ()
+    if len(columns) > _MOST_COLUMNS or not _FIELDS.issubset(columns):
+        raise ValueError("colonnes inattendues")
     oldest, newest = _month_before(today - _DELAY), _month_before(today)
     found: list[MonthlySales] = []
     refused: Counter[str] = Counter()
@@ -181,43 +183,43 @@ def _month_before(day: date) -> date:
     return (day.replace(day=1) - timedelta(days=1)).replace(day=1)
 
 
-def _read_row(row: dict[str, Any], market: str, oldest: date, newest: date) -> MonthlySales:
+def _read_row(row: dict[Any, Any], market: str, oldest: date, newest: date) -> MonthlySales:
     """Lit une ligne. Les raisons d'un refus ne citent jamais son contenu.
 
     Raises:
         ValueError: Elle est abîmée, ou son mois n'est pas un de ceux attendus.
     """
-    if not row.keys() >= _FIELDS:
-        raise ValueError("champ absent")
+    # Coupée, elle donnerait le début d'un montant ; décalée, celui de la colonne d'à côté.
+    if None in row or None in row.values():
+        raise ValueError("ligne coupée ou décalée")
     month = _month(row[_MONTH])
     if month < oldest:
         raise ValueError("mois trop vieux")
     if month > newest:
         raise ValueError("mois pas encore fini")
-    company = row[_COMPANY]
-    if not isinstance(company, str) or not _COMPANY_SHAPE.fullmatch(company):
+    if not _COMPANY_SHAPE.fullmatch(row[_COMPANY]):
         raise ValueError("code illisible")
     return MonthlySales(
         month,
         market,
-        company,
+        row[_COMPANY],
         _text(row[_NAME]),
         _text(row[_BUSINESS]),
-        _amount(row[_SALES]),
+        _number(row[_SALES]),
         _year_before(row[_YEAR_BEFORE]),
     )
 
 
-def _month(value: Any) -> date:
+def _month(value: str) -> date:
     """Premier jour d'un mois écrit dans le calendrier de Taïwan : `11511` est novembre 2026."""
-    found = _MONTH_SHAPE.fullmatch(value) if isinstance(value, str) else None
+    found = _MONTH_SHAPE.fullmatch(value)
     if found is None:
         raise ValueError("mois illisible")
     return date(int(found[1]) + _FIRST_YEAR, int(found[2]), 1)
 
 
-def _text(value: Any) -> str:
-    text = " ".join(value.split()) if isinstance(value, str) else ""
+def _text(value: str) -> str:
+    text = " ".join(value.split())
     if (
         not text
         or len(text) > _LONGEST_TEXT
@@ -228,19 +230,11 @@ def _text(value: Any) -> str:
     return text
 
 
-def _number(value: Any) -> int:
-    if not isinstance(value, str) or not _AMOUNT_SHAPE.fullmatch(value):
+def _number(value: str) -> int:
+    if not _AMOUNT_SHAPE.fullmatch(value):
         raise ValueError("ventes illisibles")
     return int(value)
 
 
-def _amount(value: Any) -> int:
-    amount = _number(value)
-    if amount < 0:
-        # Une maison de titres compte ses pertes en bourse dans ses ventes.
-        raise ValueError("ventes négatives")
-    return amount
-
-
-def _year_before(value: Any) -> int | None:
-    return None if value == "" else max(_number(value), 0) or None
+def _year_before(value: str) -> int | None:
+    return (_number(value) or None) if value else None

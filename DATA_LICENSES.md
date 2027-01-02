@@ -603,9 +603,9 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   of its terms. Open Government Data License: https://data.gov.tw/license* », avec l'année de
   l'édition. Elle est dans le manifeste et dans `NOTICE.txt`, publiés avec chaque édition.
 - **Exactitude** : ce que chaque société déclare elle-même, et peut corriger. Les ventes négatives, comme
-  celles d'une maison de titres qui perd en bourse, ne sont pas gardées. Une case vide pour l'année
-  d'avant veut dire que la bourse y écrit un montant négatif, ou zéro : elle écrit aussi zéro pour une
-  société qui n'existait pas.
+  celles d'une maison de titres qui perd en bourse, sont gardées telles quelles. Une case vide pour
+  l'année d'avant veut dire que la bourse y écrit zéro : elle l'écrit aussi pour une société qui
+  n'existait pas.
 
 ## Cours de chaque semaine réunis par Iris : `histories`
 
@@ -860,6 +860,8 @@ programme cesse de publier du neuf au bout de 180 jours. **Une source à la fois
 1. relire sa page de preuve, et pour les cours de Sparcero les conditions de Tradegate et d'Euronext ;
 2. mettre à jour sa section dans ce fichier, et son `checked` dans `scripts/market_data/sources.py` ;
 3. si le texte a changé, corriger aussi `licence` ; en cas de doute, mettre `Licence.UNCERTAIN` : la
-   source n'est plus publiée, et l'édition suivante ne cite plus ses fichiers.
+   source n'est plus publiée, et l'édition suivante ne cite plus ses fichiers. **Copier d'abord
+   ailleurs ceux dont le passé ne se redemande pas**, comme `taiwan-sales.csv.gz` : ils sont effacés
+   au bout de sept éditions.
 
 Un test vérifie que ce registre et le programme disent la même chose pour chaque source.

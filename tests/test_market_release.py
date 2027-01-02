@@ -90,6 +90,7 @@ from scripts.market_data.publish import (
     write_price_jumps,
     write_prices,
     write_quarters,
+    write_taiwan_sales,
 )
 from scripts.market_data.release import ReleaseError
 from scripts.market_data.run_report import SourceReport, Status, overall_status
@@ -1096,6 +1097,30 @@ class TestPublication:
         found = github.read_as_the_app()
         assert found["datasets"]["ideas"] == latest["datasets"]["ideas"]
         assert found["sources"][missing] == latest["sources"][missing]
+
+    @pytest.mark.parametrize("with_its_ideas", [False, True])
+    def test_no_month_of_taiwanese_sales_is_lost_by_going_back(
+        self, github: _GitHub, tmp_path: Path, with_its_ideas: bool
+    ) -> None:
+        """Les bourses ne redonnent pas un mois passé."""
+        release.publish(_night(tmp_path, 26, 50))
+        name = "manifest-20261226T041700Z.json"
+        former = json.loads(github.files[name][1])
+        # Cette édition a pu être faite avant l'arrivée de la source.
+        del former["sources"]["taiwan_sales"]
+        github.put(name, json.dumps(former).encode())
+        directory = tmp_path / "night27"
+        release.fetch(directory, date(2026, 12, 13))
+        november = MonthlySales(date(2026, 11, 1), "twse", "1001", "虛構", "其他", 7, None)
+        path = write_taiwan_sales([november], directory)
+        release.publish(_prepare(directory, "20261227T041700Z", 51))
+        latest = github.read_as_the_app()
+        _go_back(26, after=27, with_its_ideas=with_its_ideas)
+        found = github.read_as_the_app()
+        assert found["datasets"]["taiwan-sales"] == latest["datasets"]["taiwan-sales"]
+        assert found["sources"]["taiwan_sales"] == latest["sources"]["taiwan_sales"]
+        release.fetch(tmp_path / "night28", date(2026, 12, 13))
+        assert (tmp_path / "night28" / path.name).read_bytes() == path.read_bytes()
 
     @pytest.mark.parametrize("leaves_a_rest", [False, True], ids=["rien", "un reste"])
     def test_line_cut_while_going_back_never_breaks_the_reading(

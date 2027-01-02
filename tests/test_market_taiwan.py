@@ -65,10 +65,15 @@ def _exchanges(
     tpex: Sequence[_Row] | bytes | Exception = _TPEX,
 ) -> None:
     """Remplace les deux bourses : des lignes, une réponse telle quelle, ou une panne."""
+    # Les adresses des deux fiches officielles, en toutes lettres : la licence ne couvre qu'elles.
+    answers = {
+        "https://mopsfin.twse.com.tw/opendata/t187ap05_L.csv": twse,
+        "https://mopsfin.twse.com.tw/opendata/t187ap05_O.csv": tpex,
+    }
 
     def download(url: str, host: str, max_bytes: int) -> io.BytesIO:
-        assert url.startswith(f"https://{host}/") and max_bytes > 0
-        answer = {"L": twse, "O": tpex}[url.removesuffix(".csv")[-1]]
+        assert host == "mopsfin.twse.com.tw" and max_bytes > 0
+        answer = answers[url]
         if isinstance(answer, Exception):
             raise answer
         return io.BytesIO(answer if isinstance(answer, bytes) else _table(answer))
@@ -107,7 +112,7 @@ class TestReading:
     @pytest.mark.parametrize(
         ("written", "today", "month"),
         [
-            ("11511", date(2027, 1, 20), _NOVEMBER),
+            ("11511", date(2027, 1, 25), _NOVEMBER),
             ("11512", date(2027, 1, 1), _DECEMBER),
             ("11601", date(2027, 2, 3), date(2027, 1, 1)),
         ],
@@ -125,7 +130,7 @@ class TestReading:
             ("11601", _TODAY, "pas encore fini"),
             ("11612", _TODAY, "pas encore fini"),
             ("11510", _TODAY, "trop vieux"),
-            ("11511", date(2027, 1, 21), "trop vieux"),
+            ("11511", date(2027, 1, 26), "trop vieux"),
         ],
         ids=["mois en cours", "futur", "trop vieux", "liste figée"],
     )
@@ -153,7 +158,6 @@ class TestReading:
             _row(公司名稱="=HYPERLINK(1)"),
             _row(產業別="@SUM(1)"),
             _row(產業別=None),
-            _row(**{"營業收入-當月營收": "-1"}),
             _row(**{"營業收入-當月營收": ""}),
             _row(**{"營業收入-當月營收": "nan"}),
             _row(**{"營業收入-當月營收": "1e9"}),
@@ -172,13 +176,34 @@ class TestReading:
         assert (report.coverage["twse_companies"], report.coverage["twse_refused"]) == (1, 1)
         assert report.status is Status.SUCCESS
 
-    def test_a_line_cut_in_the_table_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _exchanges(monkeypatch, tpex=_table(_TPEX) + '"1160108","11512","5002","虛構'.encode())
+    @pytest.mark.parametrize(
+        "line",
+        [
+            '"1160108","11512","5002","虛構',
+            '"1160108","11512","5002","虛構電子","半導體業","1500","1400","12',
+            '"1160108","11512","5002","虛構電子","半導體業","7","1500","1400","1200","-"\r\n',
+        ],
+        ids=["dans le nom", "dans le dernier montant", "une colonne de trop"],
+    )
+    def test_a_line_cut_or_shifted_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, line: str
+    ) -> None:
+        """Gardée, elle donnerait le début d'un montant, ou celui de la colonne d'à côté."""
+        _exchanges(monkeypatch, tpex=_table(_TPEX) + line.encode())
         report = SourceReport()
         assert [sales.company for sales in read_sales(_TODAY, report)] == ["1001", "1002", "5001"]
         assert report.coverage["tpex_refused"] == 1
 
-    @pytest.mark.parametrize("written", ["0", "", "-1"])
+    def test_negative_sales_are_kept_as_they_are(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Une maison de titres compte ses pertes en bourse dans ses ventes."""
+        losses = {"營業收入-當月營收": "-9", "營業收入-去年當月營收": "-7"}
+        _exchanges(monkeypatch, [_row(**losses)])
+        report = SourceReport()
+        found = read_sales(_TODAY, report)[0]
+        assert (found.sales, found.sales_year_before) == (-9, -7)
+        assert report.coverage["twse_refused"] == 0
+
+    @pytest.mark.parametrize("written", ["0", ""])
     def test_no_sales_a_year_before_is_unknown_and_never_zero(
         self, monkeypatch: pytest.MonkeyPatch, written: str
     ) -> None:
@@ -240,8 +265,8 @@ class TestReading:
             ("11511", _TODAY, 1_000, 800, 1_800),
             ("11511", _TODAY, 999, 800, 800),
             ("11511", _TODAY, 1_000, 799, 1_000),
-            ("11512", date(2027, 1, 20), 1, 1, 2),
-            ("11512", date(2027, 1, 21), 999, 800, 800),
+            ("11512", date(2027, 1, 25), 1, 1, 2),
+            ("11512", date(2027, 1, 26), 999, 800, 800),
         ],
         ids=["complet", "twse courte", "tpex courte", "mois qui se remplit", "toujours pas rempli"],
     )
@@ -258,8 +283,19 @@ class TestReading:
         assert len(read_sales(today, SourceReport())) == kept
 
 
+def test_the_notice_is_the_one_of_the_register() -> None:
+    """Mal recopiée, elle ferait perdre la licence."""
+    page = Path(__file__).parent.parent / "DATA_LICENSES.md"
+    register = " ".join(page.read_text(encoding="utf-8").split())
+    assert taiwan_sales.NOTICE.replace("{year}", "[année]") in register
+
+
 class TestArchive:
     """Le fichier grandit chaque mois, et n'en perd aucun."""
+
+    def test_its_family_is_completed_and_stays_with_the_night(self) -> None:
+        """Sinon la nuit ne reprendrait pas le fichier en ligne, et perdrait les mois passés."""
+        assert TAIWAN_SALES.completed and TAIWAN_SALES.night_only
 
     def test_first_night(self, tmp_path: Path) -> None:
         path = write_taiwan_sales([_sales("1002", sales=0), _sales()], tmp_path)
@@ -296,10 +332,14 @@ class TestArchive:
             ("2026-12-01", "twse", "1003"),
         ]
 
-    def test_a_corrected_month_replaces_the_old_line(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("corrected", [1650, -20])
+    def test_a_corrected_month_replaces_the_old_line(self, tmp_path: Path, corrected: int) -> None:
         write_taiwan_sales([_sales(month=_NOVEMBER), _sales(sales=1500)], tmp_path)
-        path = write_taiwan_sales([_sales(sales=1650)], tmp_path)
-        assert [line.split(",")[5] for line in _lines(path)[1:]] == ["1500", "1650"]
+        path = write_taiwan_sales([_sales(sales=corrected)], tmp_path)
+        assert [line.split(",")[5] for line in _lines(path)[1:]] == ["1500", str(corrected)]
+        check_dataset(path, TAIWAN_SALES, _TODAY)
+        # La nuit suivante relit ce fichier.
+        assert write_taiwan_sales([], tmp_path).read_bytes() == path.read_bytes()
 
     def test_a_company_that_changes_exchange_is_not_counted_twice(self, tmp_path: Path) -> None:
         moved = MonthlySales(_DECEMBER, "tpex", "1001", "虛構電子", "半導體業", 1500, 1200)
@@ -315,11 +355,10 @@ class TestArchive:
             gzip.compress(f"{_HEADER}\n2026-12-01,twse".encode())[:-9],
             gzip.compress(f"{_HEADER}\n2026-12-01,twse,1001".encode()),
             gzip.compress(f"{_HEADER}\n2026-13-01,twse,1001,a,b,1,1".encode()),
-            gzip.compress(f"{_HEADER}\n2026-12-01,twse,1001,a,b,-1,1".encode()),
             gzip.compress(f"{_HEADER}\n2026-12-01,twse,1001,a,b,x,1".encode()),
             gzip.compress(f"{_HEADER}\n2026-12-01,twse,1001,a,b,1,nan".encode()),
         ],
-        ids=["vide", "page web", "coupé", "court", "mois", "négatif", "texte", "année d'avant"],
+        ids=["vide", "page web", "coupé", "court", "mois", "texte", "année d'avant"],
     )
     def test_a_damaged_file_of_the_night_before_is_neither_used_nor_replaced(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: bytes

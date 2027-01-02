@@ -260,8 +260,8 @@ PRESS_COUNTS = Family(
     night_only=True,
 )
 # Les bourses ne donnent que le dernier mois : un mois perdu ici ne se retrouve pas. Des ventes
-# peuvent être nulles, et celles d'un an avant absentes : `read_archive` les contrôle, et non
-# `numbers`.
+# peuvent être nulles ou négatives, et celles d'un an avant absentes : `read_archive` les contrôle,
+# et non `numbers`.
 TAIWAN_SALES = Family(
     "taiwan-sales.csv.gz",
     sources.TAIWAN_SALES,
