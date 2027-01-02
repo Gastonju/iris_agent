@@ -3,8 +3,8 @@
 Source : la SEC, le gendarme de la bourse américaine. Un seul fichier par nuit contient les
 chiffres étiquetés de presque toutes les sociétés. Des centaines de rapports, surtout
 étrangers, y manquent : ils sont repérés dans le registre des dépôts, puis lus un par un.
-Un rapport trimestriel lu à part complète la page de sa société, voir
-`american_missing_quarters` ; les groupes étrangers n'en étiquettent pas.
+Ceux des sociétés américaines, du trimestre ou de l'année, complètent la page de leur société :
+voir `american_missing_reports`.
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ from modules.portfolio.use_cases.build_accounts import TaggedAmount, build_accou
 from modules.portfolio.use_cases.check_accounts import find_problems
 from modules.portfolio.use_cases.extend_history import extend_history
 from modules.portfolio.use_cases.find_splits import SplitEvidence
-from scripts.market_data.american_missing_quarters import (
-    QUARTERLY_FORM,
+from scripts.market_data.american_missing_reports import (
+    AMERICAN_FORMS,
     MissingFigure,
-    MissingQuarters,
+    MissingReports,
 )
 from scripts.market_data.american_quarters import read_quarters
 from scripts.market_data.american_splits import read_split_evidence
@@ -77,7 +77,7 @@ class AmericanAccounts:
         quarters: Comptes par trimestre.
         splits: De quoi reconnaître une division d'actions, par numéro de la SEC.
         seen: Numéro de tous les rapports annuels vus, même refusés.
-        missing_quarters: Chiffres des rapports trimestriels lus à part, cette nuit ou avant. À
+        missing_reports: Chiffres des rapports américains lus à part, cette nuit ou avant. À
             redonner la nuit suivante, pour ne pas les relire.
     """
 
@@ -85,7 +85,7 @@ class AmericanAccounts:
     quarters: list[CompanyReport] = field(default_factory=list)
     splits: dict[int, SplitEvidence] = field(default_factory=dict)
     seen: set[str] = field(default_factory=set)
-    missing_quarters: list[MissingFigure] = field(default_factory=list)
+    missing_reports: list[MissingFigure] = field(default_factory=list)
 
 
 def download_accounts(
@@ -94,7 +94,7 @@ def download_accounts(
     today: date,
     known_pages: Collection[str],
     report: SourceReport,
-    known_quarters: Iterable[MissingFigure] = (),
+    known_reports: Iterable[MissingFigure] = (),
 ) -> AmericanAccounts:
     """Lit les comptes de toutes les sociétés cotées aux États-Unis.
 
@@ -104,22 +104,25 @@ def download_accounts(
         today: Date du jour, pour le contrôle des exercices.
         known_pages: Rapports déjà publiés les nuits passées, à ne pas relire un par un.
         report: Compte rendu à remplir.
-        known_quarters: Chiffres des rapports trimestriels lus à part les nuits passées.
+        known_reports: Chiffres des rapports américains lus à part les nuits passées.
 
     Raises:
         DownloadError: La SEC ne répond pas ou refuse.
         ValueError: Un de ses fichiers n'a pas le format attendu.
     """
-    annual, quarterly = _latest_deposits(contact, companies, today)
-    quarters = MissingQuarters(contact, quarterly, known_quarters)
+    deposits = _recent_deposits(contact, companies, today)
+    reports = MissingReports(contact, deposits, known_reports)
     with download(_ACCOUNTS_URL, HOST, _MAX_ARCHIVE_BYTES, contact) as archive:
-        accounts = read_companies(archive, companies, today, report, quarters)
-    accounts.missing_quarters = quarters.figures
+        accounts = read_companies(archive, companies, today, report, reports)
+    accounts.missing_reports = reports.figures
     logger.info("SEC : %d sociétés lues", len(accounts.years))
+    latest = {deposit.cik: deposit for deposit in deposits if deposit.form in _ANNUAL_FORMS}
     missing = [
         deposit
-        for deposit in annual.values()
-        if deposit.number not in accounts.seen and deposit.page not in known_pages
+        for deposit in latest.values()
+        if deposit.number not in accounts.seen
+        and deposit.page not in known_pages
+        and not reports.is_read(deposit.number)
     ]
     found = [
         company
@@ -140,13 +143,13 @@ def download_accounts(
         quarterly_extracted=len(accounts.quarters),
         read_one_by_one=len(found),
         read_one_by_one_expected=len(missing),
-        quarters_read_one_by_one=quarters.read,
-        quarters_read_one_by_one_expected=quarters.expected,
+        missing_reports_read=reports.read,
+        missing_reports_expected=reports.expected,
     )
-    if quarters.missed:
-        number, reason = next(iter(quarters.missed.items()))
-        count = len(quarters.missed)
-        report.miss(f"{count} rapports trimestriels non lus, dont {number} : {reason}")
+    if reports.missed:
+        number, reason = next(iter(reports.missed.items()))
+        count = len(reports.missed)
+        report.miss(f"{count} rapports américains non lus, dont {number} : {reason}")
     return accounts
 
 
@@ -155,7 +158,7 @@ def read_companies(
     companies: Mapping[int, tuple[str, ...]],
     today: date,
     report: SourceReport,
-    quarters: MissingQuarters | None = None,
+    reports: MissingReports | None = None,
 ) -> AmericanAccounts:
     """Lit les comptes de chaque société cotée présente dans le grand fichier.
 
@@ -164,7 +167,7 @@ def read_companies(
         companies: Codes en bourse par numéro de la SEC.
         today: Date du jour, pour le contrôle des exercices.
         report: Compte rendu à remplir.
-        quarters: De quoi compléter chaque page avec les rapports trimestriels qui lui manquent.
+        reports: De quoi compléter chaque page avec les rapports qui lui manquent.
 
     Raises:
         ValueError: L'archive est abîmée.
@@ -186,8 +189,8 @@ def read_companies(
                 try:
                     page = files.read(name)
                     company = json.loads(page)
-                    if quarters:
-                        quarters.complete(cik, company, page)
+                    if reports:
+                        reports.complete(cik, company, page)
                     drop_contradicted_counts(company)
                     # Une société sans aucun chiffre n'a pas de rubrique `facts`.
                     deposits = _annual_deposits(cik, company.get("facts", {}), company)
@@ -290,13 +293,10 @@ def _company_report(
     )
 
 
-def _latest_deposits(
-    contact: str, companies: Collection[int], today: date
-) -> tuple[dict[int, Deposit], dict[int, Deposit]]:
-    """Dernier rapport annuel et dernier rapport trimestriel de chaque société, par le registre."""
+def _recent_deposits(contact: str, companies: Collection[int], today: date) -> list[Deposit]:
+    """Rapports des sociétés cotées d'après le registre des dépôts, du plus ancien au dernier."""
     since, until = today - timedelta(_REGISTER_DAYS), today - timedelta(_USUAL_DELAY_DAYS)
-    annual: dict[int, Deposit] = {}
-    quarterly: dict[int, Deposit] = {}
+    deposits: list[Deposit] = []
     year, quarter = since.year, (since.month + 2) // 3
     while (year, quarter) <= (until.year, (until.month + 2) // 3):
         url = _REGISTER_URL.format(year=year, quarter=quarter)
@@ -305,17 +305,13 @@ def _latest_deposits(
             text = gzip.decompress(register.read()).decode("latin-1")
         except DAMAGED_ARCHIVE as error:
             raise ValueError("registre de la SEC illisible") from error
-        for deposit in read_register(text, {*_ANNUAL_FORMS, QUARTERLY_FORM}):
-            latest = quarterly if deposit.form == QUARTERLY_FORM else annual
-            known = latest.get(deposit.cik)
-            if (
-                deposit.cik in companies
-                and since <= deposit.published <= until
-                and (known is None or deposit.published >= known.published)
-            ):
-                latest[deposit.cik] = deposit
+        deposits += (
+            deposit
+            for deposit in read_register(text, AMERICAN_FORMS | _ANNUAL_FORMS)
+            if deposit.cik in companies and since <= deposit.published <= until
+        )
         year, quarter = (year + 1, 1) if quarter == 4 else (year, quarter + 1)
-    return annual, quarterly
+    return sorted(deposits, key=lambda deposit: deposit.published)
 
 
 def _read_deposit(

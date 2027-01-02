@@ -246,9 +246,9 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   (mises à jour le 20 novembre 2026) : « *All Government-created content on sec.gov and EDGAR public
   filing content are free to access and reuse.* »
 - **Données** : chiffres étiquetés de toutes les sociétés (`companyfacts.zip`), et ceux des rapports qui
-  y manquent, lus un par un : rapports annuels des groupes étrangers, et rapports trimestriels, surtout
+  y manquent, lus un par un : rapports annuels des groupes étrangers, et rapports américains, surtout
   ceux qu'un groupe dépose avec ses filiales. Ces derniers sont gardés d'une nuit à l'autre
-  (`missing-quarters-us.csv.gz`), pour ne jamais les redemander. Iris publie des chiffres et leur
+  (`missing-reports-us.csv.gz`), pour ne jamais les redemander. Iris publie des chiffres et leur
   source, jamais le texte des rapports.
 - **Deux rangements des mêmes chiffres** : toutes les sociétés ensemble (`accounts-us.json.gz`,
   `quarters-us.json.gz`), et un fichier par grand métier (`accounts-us-28.json.gz` pour la chimie et

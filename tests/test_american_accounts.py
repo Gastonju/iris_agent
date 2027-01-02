@@ -608,7 +608,7 @@ class TestMissingReports:
     def test_a_quarterly_report_never_gives_annual_accounts(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Il est lu, lui, mais pour ses trimestres : voir `test_american_missing_quarters`.
+        # Il est lu, mais pour ses trimestres : voir `test_american_missing_reports`.
         reports, _ = self._run(monkeypatch, [self._line(form="10-Q")])
         assert [report.published for report in reports] == [date(2026, 2, 20)]
         assert self.report.coverage["read_one_by_one_expected"] == 0

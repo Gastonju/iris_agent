@@ -3,8 +3,8 @@
 Les sociétés cotées en Europe (format ESEF) et aux États-Unis publient leur rapport de la même
 façon : une page web où chaque chiffre porte une étiquette officielle, une période et une
 devise. La SEC en tire aussi un fichier avec les chiffres seuls. Les deux se lisent ici. Un
-chiffre à l'étiquette ou au format inconnus est laissé de côté. D'un rapport trimestriel
-américain, seuls les chiffres sont rendus : il faut ceux d'avant pour en faire des trimestres.
+chiffre à l'étiquette ou au format inconnus est laissé de côté. D'un rapport américain absent
+du grand fichier de la SEC, seuls les chiffres sont rendus : ils complètent ceux d'avant.
 """
 
 from __future__ import annotations
@@ -55,8 +55,9 @@ _FIRST_PAGE = AccountingStandard(
     balances={Figure.SHARES_OUTSTANDING: ("EntityCommonStockSharesOutstanding",)},
     profit_tags=(),
 )
-_QUARTERLY_STANDARDS: _Standards = (
-    (_US_GAAP_ADDRESS, US_GAAP_QUARTERS),
+# Tout ce qu'Iris lit chez une société américaine, pour l'année comme pour le trimestre.
+_AMERICAN_STANDARDS: _Standards = (
+    (_US_GAAP_ADDRESS, replace(US_GAAP, balances=US_GAAP_QUARTERS.balances)),
     (re.compile(r"https?://xbrl\.sec\.gov/dei/\d{4}(-\d\d-\d\d)?"), _FIRST_PAGE),
 )
 
@@ -122,8 +123,8 @@ def read_report(source: IO[bytes]) -> CompanyAccounts:
     return _read_archive(source, may_hold_another=True)
 
 
-def read_quarterly_figures(source: IO[bytes]) -> tuple[str, dict[str, list[TaggedAmount]]]:
-    """Lit les chiffres d'un rapport trimestriel, dans le fichier que la SEC en tire.
+def read_american_figures(source: IO[bytes]) -> tuple[str, dict[str, list[TaggedAmount]]]:
+    """Lit les chiffres d'un rapport américain, dans le fichier que la SEC en tire.
 
     Args:
         source: Fichier `.xml` de la SEC.
@@ -137,7 +138,7 @@ def read_quarterly_figures(source: IO[bytes]) -> tuple[str, dict[str, list[Tagge
     Raises:
         ReportError: Le fichier est mal formé.
     """
-    tagged = _TaggedPage(_QUARTERLY_STANDARDS, _SEC_SCHEME)
+    tagged = _TaggedPage(_AMERICAN_STANDARDS, _SEC_SCHEME)
     tagged.read(source)
     return tagged.issuer(), tagged.figures()
 

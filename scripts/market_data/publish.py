@@ -25,14 +25,14 @@ from modules.portfolio.entities.daily_price import DailyPrice, replace_prices
 from modules.portfolio.entities.quote import ShareKind
 from modules.portfolio.entities.security import Security
 from scripts.market_data.american_companies import CompanyProfile
-from scripts.market_data.american_missing_quarters import MissingFigure
+from scripts.market_data.american_missing_reports import MissingFigure
 from scripts.market_data.american_prices import ReferencePrice
 from scripts.market_data.american_results import ReleaseDay
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import (
     AMERICAN_COMPANIES,
     AMERICAN_JUMPS,
-    AMERICAN_MISSING_QUARTERS,
+    AMERICAN_MISSING_REPORTS,
     AMERICAN_QUARTERS,
     AMERICAN_RELEASES,
     AMERICAN_SHARE_KINDS,
@@ -375,20 +375,20 @@ def write_quarters(reports: Iterable[CompanyReport], path: Path) -> Path:
     return write_json(path, {report.company: _company(report, annual=False) for report in reports})
 
 
-def write_missing_quarters(figures: Iterable[MissingFigure], directory: Path) -> Path:
-    """Écrit les chiffres des rapports trimestriels lus à part, pour ne jamais les relire.
+def write_missing_reports(figures: Iterable[MissingFigure], directory: Path) -> Path:
+    """Écrit les chiffres des rapports américains lus à part, pour ne jamais les relire.
 
     Args:
         figures: Ceux de cette nuit et ceux d'avant.
         directory: Dossier de sortie.
     """
-    path = directory / AMERICAN_MISSING_QUARTERS.file_name()
-    return _write_table(path, AMERICAN_MISSING_QUARTERS, figures)
+    path = directory / AMERICAN_MISSING_REPORTS.file_name()
+    return _write_table(path, AMERICAN_MISSING_REPORTS, figures)
 
 
-def published_missing_quarters(directory: Path) -> list[MissingFigure]:
-    """Chiffres des rapports trimestriels lus à part les nuits passées."""
-    path = directory / AMERICAN_MISSING_QUARTERS.file_name()
+def published_missing_reports(directory: Path) -> list[MissingFigure]:
+    """Chiffres des rapports américains lus à part les nuits passées."""
+    path = directory / AMERICAN_MISSING_REPORTS.file_name()
     return [MissingFigure(*row) for row in _read_table(path)]
 
 
