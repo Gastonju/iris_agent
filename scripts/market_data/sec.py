@@ -19,6 +19,9 @@ NOTICE = "Source: U.S. Securities and Exchange Commission (EDGAR)."
 HOST = "www.sec.gov"
 ARCHIVES = f"https://{HOST}/Archives/edgar"
 MAX_LIST_BYTES = 20_000_000
+# Le registre d'un trimestre tout neuf n'existe qu'après son premier jour ouvré. En 2027, le
+# 1er janvier tombe un vendredi : rien n'est déposé avant le 4, au soir.
+NEW_REGISTER_DAYS = 5
 
 _COMPANIES_URL = f"https://{HOST}/files/company_tickers_exchange.json"
 _REPORT_PATH = re.compile(r"edgar/data/\d+/(\d{10}-\d\d-\d{6})\.txt")

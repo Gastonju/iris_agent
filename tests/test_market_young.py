@@ -151,8 +151,17 @@ class TestDebuts:
         assert len(quarters) == len(set(quarters)) == 13
         assert report.coverage["debuts"] == 1
 
+    @pytest.mark.parametrize(
+        ("today", "latest"),
+        [
+            (date(2027, 1, 2), "2026/QTR4"),
+            # Férié un vendredi, puis le week-end : rien n'est déposé avant le 4 au soir.
+            (date(2027, 1, 4), "2026/QTR4"),
+            (date(2027, 1, 6), "2027/QTR1"),
+        ],
+    )
     def test_the_first_days_of_a_quarter_do_not_ask_for_it_yet(
-        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport, today: date, latest: str
     ) -> None:
         asked: list[str] = []
 
@@ -162,8 +171,8 @@ class TestDebuts:
 
         monkeypatch.setattr(stock_debuts, "download", download)
         monkeypatch.setattr(stock_debuts, "_FEWEST_REPORTING", 1)
-        stock_debuts.read_registers("iris@example.com", date(2027, 1, 2), report)
-        assert "2026/QTR4" in asked[-1]
+        stock_debuts.read_registers("iris@example.com", today, report)
+        assert latest in asked[-1]
 
     @pytest.mark.parametrize(
         "content",

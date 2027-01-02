@@ -573,6 +573,26 @@ class TestMissingReports:
                 self._CONTACT, {_CIK: ("CMP",)}, _TODAY, set(), SourceReport()
             )
 
+    @pytest.mark.parametrize(
+        ("today", "latest"), [(date(2027, 1, 4), "2026/QTR4"), (date(2027, 1, 6), "2027/QTR1")]
+    )
+    def test_the_first_days_of_a_quarter_do_not_ask_for_its_register(
+        self, monkeypatch: pytest.MonkeyPatch, today: date, latest: str
+    ) -> None:
+        asked: list[str] = []
+
+        def download(url: str, *_: Any) -> io.BytesIO:
+            asked.append("/".join(url.split("/")[-3:-1]))
+            if url.endswith("master.gz"):
+                return io.BytesIO(gzip.compress(b""))
+            return _archive({"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]})})
+
+        monkeypatch.setattr(american_accounts, "download", download)
+        american_accounts.download_accounts(
+            self._CONTACT, {_CIK: ("CMP",)}, today, set(), SourceReport()
+        )
+        assert [name for name in asked if "QTR" in name][-1] == latest
+
     def test_missing_report_is_read_on_its_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
         reports, asked = self._run(monkeypatch, [self._line()])
         assert asked.count("master.gz") == 5
