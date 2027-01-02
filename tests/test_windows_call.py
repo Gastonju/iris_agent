@@ -690,6 +690,7 @@ _DIALER = {"AccumulatorTextBlock": "+33 6 39 98 00 17", "ButtonCall": "", "TextB
 _TAB = {"CallingNodeAutomationId": "", "TextBox": "+33 6 39 98 00 18"}
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="fenêtres de Windows")
 @pytest.mark.parametrize(
     ("windows", "number", "touched"),
     [
