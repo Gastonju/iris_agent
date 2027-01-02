@@ -372,7 +372,7 @@ EIA_OIL = Source(
 TAIWAN_SALES = Source(
     "taiwan_sales",
     "Securities and Futures Bureau, Financial Supervisory Commission (Taiwan)",
-    "https://openapi.twse.com.tw/",
+    "https://mopsfin.twse.com.tw/",
     Licence.RESTRICTED,
     "https://data.gov.tw/dataset/18420",
     date(2027, 1, 2),

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import logging
 import re
 from collections import Counter
@@ -31,7 +30,11 @@ NOTICE = (
     " obligation of its terms. Open Government Data License: https://data.gov.tw/license"
 )
 
-# La plus grosse des deux listes fait 0,6 Mo.
+# Le site que donne la fiche officielle de chaque liste : c'est lui que couvre la licence. Python
+# 3.11, celui de la nuit, accepte son certificat ; Python 3.13 le refuse, car il y manque
+# l'identifiant de clé.
+_HOST = "mopsfin.twse.com.tw"
+# La plus grosse des deux listes fait 0,2 Mo.
 _MAX_BYTES = 5_000_000
 # Le 20, les retards et les jours fériés du Nouvel An lunaire sont passés : le mois d'avant doit
 # être là, et complet.
@@ -57,17 +60,12 @@ class _Market:
     """Une bourse, et le moins de sociétés que compte un mois complet."""
 
     name: str
-    host: str
-    path: str
+    table: str
     fewest: int
 
 
-# 1 090 et 900 sociétés en novembre 2026. La seconde adresse est celle que cite la fiche officielle
-# de ses données : la licence ne parle pas de l'autre site de cette bourse.
-_MARKETS = (
-    _Market("twse", "openapi.twse.com.tw", "v1/opendata/t187ap05_L", 1_000),
-    _Market("tpex", "mopsfin.twse.com.tw", "opendata/t187ap05_O.csv", 800),
-)
+# 1 090 et 900 sociétés en novembre 2026.
+_MARKETS = (_Market("twse", "t187ap05_L", 1_000), _Market("tpex", "t187ap05_O", 800))
 
 
 @dataclass(frozen=True)
@@ -81,8 +79,8 @@ class MonthlySales:
         name: Son nom, en chinois.
         business: Son métier, en chinois.
         sales: Ses ventes, en milliers de dollars de Taïwan. Zéro si elle dit n'avoir rien vendu.
-        sales_year_before: Celles du même mois un an avant. `None` quand la bourse écrit zéro : elle
-            l'écrit aussi pour une société qui n'existait pas encore.
+        sales_year_before: Celles du même mois un an avant. `None` si elles sont négatives, ou si
+            la bourse écrit zéro : elle l'écrit aussi pour une société qui n'existait pas encore.
     """
 
     month: date
@@ -108,7 +106,7 @@ def read_sales(today: date, report: SourceReport) -> list[MonthlySales]:
     for market in _MARKETS:
         try:
             found += _read_market(market, today, report)
-        except (DownloadError, ValueError, csv.Error, RecursionError) as error:
+        except (DownloadError, ValueError, csv.Error) as error:
             report.miss(f"{market.name} : {error}")
     if not found:
         raise ValueError("aucune vente lue")
@@ -145,14 +143,10 @@ def _read_market(market: _Market, today: date, report: SourceReport) -> list[Mon
 
     Raises:
         DownloadError: La bourse ne répond pas.
-        ValueError: Sa réponse n'est pas une liste, ou trop peu de sociétés y sont lisibles.
+        ValueError: Trop peu de sociétés sont lisibles dans sa réponse.
     """
-    file = download(f"https://{market.host}/{market.path}", market.host, _MAX_BYTES)
-    text = file.read().decode("utf-8-sig")
-    is_table = market.path.endswith(".csv")
-    rows = list(csv.DictReader(io.StringIO(text))) if is_table else json.loads(text)
-    if not isinstance(rows, list):
-        raise ValueError("liste attendue")
+    file = download(f"https://{_HOST}/opendata/{market.table}.csv", _HOST, _MAX_BYTES)
+    rows = csv.DictReader(io.StringIO(file.read().decode("utf-8-sig")))
     oldest, newest = _month_before(today - _DELAY), _month_before(today)
     found: list[MonthlySales] = []
     refused: Counter[str] = Counter()
@@ -181,13 +175,13 @@ def _month_before(day: date) -> date:
     return (day.replace(day=1) - timedelta(days=1)).replace(day=1)
 
 
-def _read_row(row: Any, market: str, oldest: date, newest: date) -> MonthlySales:
+def _read_row(row: dict[str, Any], market: str, oldest: date, newest: date) -> MonthlySales:
     """Lit une ligne. Les raisons d'un refus ne citent jamais son contenu.
 
     Raises:
         ValueError: Elle est abîmée, ou son mois n'est pas un de ceux attendus.
     """
-    if not isinstance(row, dict) or not row.keys() >= _FIELDS:
+    if not row.keys() >= _FIELDS:
         raise ValueError("champ absent")
     month = _month(row[_MONTH])
     if month < oldest:
@@ -223,10 +217,14 @@ def _text(value: Any) -> str:
     return text
 
 
-def _amount(value: Any) -> int:
+def _number(value: Any) -> int:
     if not isinstance(value, str) or not _AMOUNT_SHAPE.fullmatch(value):
         raise ValueError("ventes illisibles")
-    amount = int(value)
+    return int(value)
+
+
+def _amount(value: Any) -> int:
+    amount = _number(value)
     if amount < 0:
         # Une maison de titres compte ses pertes en bourse dans ses ventes.
         raise ValueError("ventes négatives")
@@ -234,4 +232,4 @@ def _amount(value: Any) -> int:
 
 
 def _year_before(value: Any) -> int | None:
-    return None if value == "" else _amount(value) or None
+    return None if value == "" else max(_number(value), 0) or None

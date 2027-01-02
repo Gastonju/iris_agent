@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import gzip
 import io
-import json
 from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
@@ -48,9 +47,9 @@ def _rows(count: int, first: int = 1001, month: str = "11512") -> list[dict[str,
 
 
 def _table(rows: Sequence[_Row]) -> bytes:
-    """La liste de la seconde bourse, avec la marque que le vrai fichier porte au début."""
+    """La liste d'une bourse, avec la marque que le vrai fichier porte au début."""
     text = io.StringIO()
-    table = csv.DictWriter(text, list(rows[0]), quoting=csv.QUOTE_ALL)
+    table = csv.DictWriter(text, list(_row()), quoting=csv.QUOTE_ALL)
     table.writeheader()
     table.writerows(rows)
     return text.getvalue().encode("utf-8-sig")
@@ -69,13 +68,10 @@ def _exchanges(
 
     def download(url: str, host: str, max_bytes: int) -> io.BytesIO:
         assert url.startswith(f"https://{host}/") and max_bytes > 0
-        is_table = url.endswith(".csv")
-        answer = tpex if is_table else twse
+        answer = {"L": twse, "O": tpex}[url.removesuffix(".csv")[-1]]
         if isinstance(answer, Exception):
             raise answer
-        if isinstance(answer, bytes):
-            return io.BytesIO(answer)
-        return io.BytesIO(_table(answer) if is_table else json.dumps(answer).encode())
+        return io.BytesIO(answer if isinstance(answer, bytes) else _table(answer))
 
     monkeypatch.setattr(taiwan_sales, "download", download)
 
@@ -148,7 +144,6 @@ class TestReading:
             _row(資料年月="11513"),
             _row(資料年月="202612"),
             _row(資料年月="１１５１２"),
-            _row(資料年月=11512),
             _row(公司代號=""),
             _row(公司代號="1001; x"),
             _row(公司代號="1" * 99),
@@ -161,14 +156,9 @@ class TestReading:
             _row(**{"營業收入-當月營收": "nan"}),
             _row(**{"營業收入-當月營收": "1e9"}),
             _row(**{"營業收入-當月營收": "9" * 12}),
-            _row(**{"營業收入-當月營收": 1500}),
-            _row(**{"營業收入-當月營收": float("inf")}),
-            _row(**{"營業收入-去年當月營收": "-1"}),
-            _row(**{"營業收入-去年當月營收": None}),
+            _row(**{"營業收入-當月營收": "inf"}),
+            _row(**{"營業收入-去年當月營收": "-"}),
             {"公司代號": "1001"},
-            [],
-            None,
-            "1001",
         ],
     )
     def test_a_damaged_row_is_counted_and_the_others_are_kept(
@@ -186,7 +176,7 @@ class TestReading:
         assert [sales.company for sales in read_sales(_TODAY, report)] == ["1001", "1002", "5001"]
         assert report.coverage["tpex_refused"] == 1
 
-    @pytest.mark.parametrize("written", ["0", ""])
+    @pytest.mark.parametrize("written", ["0", "", "-1"])
     def test_no_sales_a_year_before_is_unknown_and_never_zero(
         self, monkeypatch: pytest.MonkeyPatch, written: str
     ) -> None:
@@ -203,11 +193,10 @@ class TestReading:
             b"",
             b"<html><body>Maintenance</body></html>",
             b"\xff\xfe",
-            b"[" * 99_999,
-            b'{"1": 2}',
-            b"[]",
+            b'[{"1": 2}]',
+            _table(_TWSE).replace("資料年月".encode(), "資料月份".encode()),
         ],
-        ids=["panne", "vide", "page web", "autre écriture", "sans fond", "autre forme", "rien"],
+        ids=["panne", "vide", "page web", "autre écriture", "autre forme", "colonne renommée"],
     )
     @pytest.mark.parametrize(("lost", "kept"), [("twse", "tpex"), ("tpex", "twse")])
     def test_one_exchange_down_does_not_stop_the_other(

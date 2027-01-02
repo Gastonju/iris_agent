@@ -581,15 +581,16 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Données** : ventes du dernier mois de chaque société cotée, et celles du même mois un an avant, en
   milliers de dollars de Taïwan, avec son code, son nom et son métier (`taiwan-sales.csv.gz`). Les
   bourses ne donnent que le dernier mois : Iris garde les précédents. L'application n'en montre rien.
-- **Adresses** : `https://openapi.twse.com.tw/v1/opendata/t187ap05_L` et
-  `https://mopsfin.twse.com.tw/opendata/t187ap05_O.csv`, sans clé. Une lecture par fichier et par nuit,
-  avec trois nouveaux essais au plus si le site est en panne ; aucune limite de demandes trouvée. Le
-  site propre de TPEx a une adresse semblable, sans licence écrite : Iris ne la lit pas.
+- **Adresses** : celles que donnent les deux fiches, `https://mopsfin.twse.com.tw/opendata/t187ap05_L.csv`
+  (TWSE) et `https://mopsfin.twse.com.tw/opendata/t187ap05_O.csv` (TPEx), sans clé. Une lecture par
+  fichier et par nuit, avec trois nouveaux essais au plus si le site est en panne ; aucune limite de
+  demandes trouvée. Le site propre de TPEx a une adresse semblable, sans licence écrite : Iris ne la lit
+  pas.
 - **Question ouverte** : les conditions des sites de TWSE et de TPEx interdisent la copie sans accord,
   sauf pour les données autorisées sur la plateforme de données ouvertes, ce qui est le cas ici. Elles
-  interdisent aussi les programmes, « sauf par une méthode acceptée ». La page de l'API dit
-  « 歡迎各位介接使用 » (chacun est bienvenu pour s'y connecter), mais rien n'écrit noir sur blanc que
-  l'API est cette méthode.
+  interdisent aussi les programmes, « sauf par une méthode acceptée ». Les deux fiches donnent ces
+  adresses pour télécharger, et la page de l'API qu'elles citent dit « 歡迎各位介接使用 » (chacun est
+  bienvenu pour s'y connecter), mais rien n'écrit noir sur blanc quelle est cette méthode.
 - **Mention** : « *Securities and Futures Bureau, Financial Supervisory Commission, Executive Yuan,
   R.O.C., [année] — Monthly Summary of Operating Income of Listed Companies; List of monthly operating
   revenues for over-the-counter companies. The Open Data is made available to the public under the
@@ -598,7 +599,8 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   lecture. Elle est dans le manifeste et dans `NOTICE.txt`, publiés avec chaque édition.
 - **Exactitude** : ce que chaque société déclare elle-même, et peut corriger. Les ventes négatives, comme
   celles d'une maison de titres qui perd en bourse, ne sont pas gardées. Une case vide pour l'année
-  d'avant veut dire que la bourse y écrit zéro : elle le fait aussi pour une société qui n'existait pas.
+  d'avant veut dire que la bourse y écrit un montant négatif, ou zéro : elle écrit aussi zéro pour une
+  société qui n'existait pas.
 
 ## Cours de chaque semaine réunis par Iris : `histories`
 
