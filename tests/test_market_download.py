@@ -337,7 +337,9 @@ class TestPatience:
         web.download(_URL, _HOST, 100)
         assert 55 <= waits[0] <= 60
 
-    @pytest.mark.parametrize("asked_wait", ["", "bientôt", "-5"])
+    @pytest.mark.parametrize(
+        "asked_wait", ["", "bientôt", "-5", f"Fri, 31 Dec {'9' * 20} 23:59:59 GMT"]
+    )
     def test_unreadable_wait_changes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, waits: list[float], asked_wait: str
     ) -> None:
