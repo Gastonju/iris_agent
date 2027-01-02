@@ -79,6 +79,7 @@ class AmericanAccounts:
         seen: Numéro de tous les rapports annuels vus, même refusés.
         missing_reports: Chiffres des rapports américains lus à part, cette nuit ou avant. À
             redonner la nuit suivante, pour ne pas les relire.
+        of_others: Adresse des rapports déposés au nom d'une société avec les comptes d'une autre.
     """
 
     years: list[CompanyReport] = field(default_factory=list)
@@ -86,6 +87,7 @@ class AmericanAccounts:
     splits: dict[int, SplitEvidence] = field(default_factory=dict)
     seen: set[str] = field(default_factory=set)
     missing_reports: list[MissingFigure] = field(default_factory=list)
+    of_others: set[str] = field(default_factory=set)
 
 
 def download_accounts(
@@ -114,7 +116,7 @@ def download_accounts(
     reports = MissingReports(contact, deposits, known_reports)
     with download(_ACCOUNTS_URL, HOST, _MAX_ARCHIVE_BYTES, contact) as archive:
         accounts = read_companies(archive, companies, today, report, reports)
-    accounts.missing_reports = reports.figures
+    accounts.missing_reports, accounts.of_others = reports.figures, reports.of_others
     logger.info("SEC : %d sociétés lues", len(accounts.years))
     latest = {deposit.cik: deposit for deposit in deposits if deposit.form in _ANNUAL_FORMS}
     missing = [
@@ -122,7 +124,8 @@ def download_accounts(
         for deposit in latest.values()
         if deposit.number not in accounts.seen
         and deposit.page not in known_pages
-        and not reports.is_read(deposit.number)
+        # `MissingReports` lit ceux-là, et lui regarde de quelle société sont les comptes.
+        and deposit.form not in AMERICAN_FORMS
     ]
     found = [
         company

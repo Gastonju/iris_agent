@@ -136,6 +136,13 @@ class _Edgar:
         self.register.append(self.line(company, number))
         self.deposits[number] = content
 
+    def share_a_year(self) -> None:
+        """Le dépôt commun devient un rapport annuel : 20 millions pour le groupe."""
+        self.register = [self.line(company, form="10-K") for company in _BOTH]
+        self.deposits[_NUMBER] = _report(
+            _fact("NetIncomeLoss", 20 * _M, "year"), _fact("NetIncomeLoss", 12 * _M, "last-year")
+        )
+
     @staticmethod
     def line(company: int, number: str = _NUMBER, filed: str = _FILED, form: str = "10-Q") -> str:
         return f"{company}|COMPANY INC|{form}|{filed}|edgar/data/{company}/{number}.txt"
@@ -231,8 +238,9 @@ class TestReading:
     def test_a_listed_subsidiary_never_gets_the_accounts_of_its_group(
         self, edgar: _Edgar, companies: Mapping[int, tuple[str, ...]]
     ) -> None:
-        found = edgar.read(companies).quarters
-        assert _profits(found) == {"1234": [5, 4, 3], "5678": [1]}
+        found = edgar.read(companies)
+        assert _profits(found.quarters) == {"1234": [5, 4, 3], "5678": [1]}
+        assert found.of_others == {_PAGE.replace("/1234/", "/5678/")}
         # Un seul dépôt pour les deux : il n'est demandé qu'une fois.
         assert edgar.asked == ["index.json", "r_htm.xml"]
 
@@ -251,8 +259,9 @@ class TestReading:
         again = edgar.read(reversed_order, known=first.missing_reports)
         assert _profits(again.quarters) == {"1234": [5, 4, 3], "5678": [1]}
 
+    @pytest.mark.parametrize("form", ["10-K", "10-KT"])
     def test_a_missing_annual_report_gives_its_year_and_the_last_quarter(
-        self, edgar: _Edgar
+        self, edgar: _Edgar, form: str
     ) -> None:
         nine_months, older_year = ("2025-10-01", "2026-06-30"), ("2023-10-01", "2024-09-30")
         edgar.pages[_GROUP] = _facts(
@@ -263,7 +272,7 @@ class TestReading:
                 _row(15 * _M, nine_months),
             ]
         )
-        edgar.register = [edgar.line(_GROUP, form="10-K")]
+        edgar.register = [edgar.line(_GROUP, form=form)]
         edgar.deposits[_NUMBER] = _report(
             _fact("NetIncomeLoss", 20 * _M, "year"),
             _fact("NetIncomeLoss", 12 * _M, "last-year"),
@@ -277,6 +286,45 @@ class TestReading:
         assert _profits([year]) == {"1234": [20, 12, 9]}
         assert year.accounts.periods[0].figures[Figure.EPS_DILUTED] == 1.25
         assert edgar.asked == ["index.json", "r_htm.xml"]
+
+    def test_an_old_report_of_the_group_does_not_come_back_to_its_subsidiary(
+        self, edgar: _Edgar
+    ) -> None:
+        edgar.share_a_year()
+        known = edgar.read(_BOTH).missing_reports
+        # Plus d'un an après, le registre ne cite plus ce rapport, mais il est toujours chez la
+        # filiale, avec celui de l'année suivante.
+        number, filed = "0000001234-27-000007", "2027-11-04"
+        following = ("2026-10-01", "2027-09-30")
+        edgar.register = [edgar.line(company, number, filed, "10-K") for company in _BOTH]
+        edgar.deposits[number] = _report(_fact("NetIncomeLoss", 20 * _M, "year"))
+        edgar.pages[_SUBSIDIARY] = _facts(
+            NetIncomeLoss=[
+                _row(20 * _M, _YEAR, _NUMBER, _FILED, "10-K"),
+                _row(30 * _M, following, number, filed, "10-K"),
+            ]
+        )
+        found = edgar.read(_BOTH, known=known, today=date(2027, 12, 20))
+        assert [year.company for year in found.years] == ["1234"]
+
+    def test_a_new_parent_company_keeps_the_report_of_the_one_it_replaces(
+        self, edgar: _Edgar
+    ) -> None:
+        # Le dépôt porte encore le numéro de l'ancienne société, qui n'est plus cotée.
+        parent = {_SUBSIDIARY: ("NEW",)}
+        known = edgar.read(parent).missing_reports
+        assert {figure.company for figure in known} == {"1234"}
+        rows = [_row(4 * _M, _SPRING), _row(5 * _M, _SUMMER, _NUMBER, _FILED)]
+        edgar.pages[_SUBSIDIARY] = _facts(NetIncomeLoss=rows)
+        assert _profits(edgar.read(parent, known=known).quarters) == {"5678": [5, 4]}
+
+    def test_a_report_read_in_vain_takes_nothing_away(self, edgar: _Edgar) -> None:
+        edgar.deposits[_NUMBER] = None
+        known = edgar.read(_BOTH).missing_reports
+        rows = [_row(1 * _M, _SPRING), _row(5 * _M, _SUMMER, _NUMBER, _FILED)]
+        edgar.pages[_SUBSIDIARY] = _facts(NetIncomeLoss=rows)
+        found = edgar.read(_BOTH, known=known)
+        assert _profits(found.quarters) == {"1234": [4], "5678": [5, 1]}
 
     @pytest.mark.parametrize(
         "changes",
@@ -408,6 +456,15 @@ class TestMemory:
         assert published_missing_reports(tmp_path) == figures
         assert write_missing_reports(figures, tmp_path).read_bytes() == content
 
+    def test_a_column_added_by_a_later_version_is_ignored(
+        self, edgar: _Edgar, tmp_path: Path
+    ) -> None:
+        figures = edgar.read().missing_reports
+        path = write_missing_reports(figures, tmp_path)
+        lines = gzip.decompress(path.read_bytes()).decode().splitlines()
+        path.write_bytes(gzip.compress("\n".join(f"{line},plus" for line in lines).encode()))
+        assert published_missing_reports(tmp_path) == figures
+
     def test_a_damaged_file_is_refused(self, edgar: _Edgar, tmp_path: Path) -> None:
         assert published_missing_reports(tmp_path) == []
         path = write_missing_reports(edgar.read().missing_reports, tmp_path)
@@ -440,6 +497,28 @@ class TestMemory:
         }
         published = json.loads(gzip.decompress(contents[1]["quarters-us.json.gz"]))["1234"]
         assert (published["periods"][0]["end"], published["source"]) == ("2026-09-30", _PAGE)
+
+    @pytest.mark.parametrize("companies", [_BOTH, dict(reversed(_BOTH.items()))])
+    def test_the_year_of_a_group_does_not_stay_under_the_name_of_its_subsidiary(
+        self, edgar: _Edgar, tmp_path: Path, companies: Mapping[int, tuple[str, ...]]
+    ) -> None:
+        # Le lendemain du dépôt, la SEC l'a rangé chez la filiale, et il est trop neuf pour être lu.
+        edgar.share_a_year()
+        edgar.pages[_SUBSIDIARY] = _facts(
+            NetIncomeLoss=[
+                _row(2 * _M, _LAST_YEAR, "0000005678-25-000009", "2025-11-18", "10-K"),
+                _row(20 * _M, _YEAR, _NUMBER, _FILED, "10-K"),
+            ]
+        )
+        profits = []
+        for day in (6, 8, 9):
+            today = date(2026, 11, day)
+            night = job._Night(today, today, today, tmp_path)
+            job._update_american_accounts(night, _CONTACT, companies, {}, SourceReport())
+            path = tmp_path / datasets.AMERICAN_ACCOUNTS.file_name()
+            published = json.loads(gzip.decompress(path.read_bytes()))["5678"]
+            profits.append(published["periods"][0]["figures"]["net_income_group"] / _M)
+        assert (profits[0], profits[-1]) == (20, 2)
 
     def test_nothing_read_apart_writes_no_file(self, edgar: _Edgar, tmp_path: Path) -> None:
         # Un tableau sans ligne serait refusé, et la nuit finirait en rouge.
@@ -528,6 +607,13 @@ class TestFailures:
         assert edgar.asked == ["index.json"]
         edgar.read(known=known)
         assert edgar.asked == []
+
+    def test_an_annual_report_left_for_the_next_night_is_not_read_another_way(
+        self, edgar: _Edgar, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(american_missing_reports, "_MOST_REPORTS", 0)
+        edgar.share_a_year()
+        assert (edgar.read(_BOTH).years, edgar.asked) == ([], [])
 
     def test_it_stops_when_the_sec_no_longer_answers(self, edgar: _Edgar) -> None:
         companies = {company: ("CMP",) for company in range(10, 18)}

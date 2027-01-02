@@ -669,7 +669,7 @@ def _update_american_accounts(
     quarters = only_valid(accounts.quarters, datasets.AMERICAN_QUARTERS, night.today, report)
     if not years or not quarters:
         raise ValueError("aucun compte lisible")
-    write_accounts(years, path)
+    write_accounts(years, path, accounts.of_others)
     write_quarters(quarters, night.directory / datasets.AMERICAN_QUARTERS.file_name())
     if accounts.missing_reports:
         write_missing_reports(accounts.missing_reports, night.directory)

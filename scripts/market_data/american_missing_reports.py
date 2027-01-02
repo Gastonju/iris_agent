@@ -4,7 +4,8 @@ Dans le grand fichier de la SEC, un groupe qui dépose un seul rapport avec ses 
 retrouve souvent que dans la page de l'une d'elles ; d'autres rapports n'y sont nulle part. Ils sont
 repérés dans le registre des dépôts et lus une seule fois. Leurs chiffres sont ensuite rangés
 chaque nuit dans la page de leur société, et retirés de celle de la filiale : tous les contrôles
-passent après, et restent les mêmes.
+passent après, et restent les mêmes. Jusqu'à cette lecture, quelques jours après le dépôt, la
+filiale montre encore les comptes du groupe.
 """
 
 from __future__ import annotations
@@ -98,6 +99,16 @@ class MissingReports:
         """Tous les chiffres lus, à garder pour les nuits suivantes."""
         return [figure for figures in self._filings.values() for figure in figures]
 
+    @property
+    def of_others(self) -> set[str]:
+        """Adresse de chaque rapport déposé au nom d'une société avec les comptes d'une autre."""
+        return {
+            deposit.page
+            for cik, deposits in self._deposits.items()
+            for deposit in deposits
+            if self._author(deposit.number) not in ("", str(cik))
+        }
+
     def complete(self, cik: int, company: dict[str, Any], page: bytes) -> None:
         """Ajoute à la page d'une société ses rapports absents, et en retire ceux de son groupe.
 
@@ -108,30 +119,33 @@ class MissingReports:
             company: Sa page du grand fichier, modifiée sur place.
             page: La même, telle que la SEC l'écrit.
         """
-        for deposit in self._deposits.get(cik, ()):
-            is_there = deposit.number.encode() in page
-            if is_there and self._is_of_another(cik, deposit.number):
-                _remove(company, deposit.number)
-            elif not is_there and not self.is_read(deposit.number):
+        deposits = self._deposits.get(cik, ())
+        for deposit in deposits:
+            if deposit.number.encode() not in page and not self._is_read(deposit.number):
                 self.expected += 1
                 if self.read < _MOST_REPORTS and len(self.missed) <= _MAX_MISSED:
                     self._read(deposit)
+        groups = {self._author(deposit.number) for deposit in deposits} - {"", str(cik)}
         for number, figures in self._filings.items():
-            # Un dépôt commun est aussi au nom des filiales : seul son auteur reçoit les chiffres.
-            if figures[0].company == str(cik) and number.encode() not in page:
+            # Un dépôt commun est aussi au nom des filiales : seul son auteur a les chiffres, même
+            # longtemps après, quand le registre ne cite plus ce rapport.
+            author = figures[0].company
+            if author == str(cik) and number.encode() not in page:
                 _add(company, figures)
+            elif author in groups and number.encode() in page:
+                _remove(company, number)
 
-    def _is_of_another(self, cik: int, number: str) -> bool:
-        """Vrai pour un rapport lu dont les comptes sont ceux d'une autre société."""
+    def _author(self, number: str) -> str:
+        """Société cotée dont un rapport lu donne les comptes, vide si on n'en connaît pas."""
         known = self._filings.get(number)
-        return known is not None and bool(known[0].tag) and known[0].company != str(cik)
+        if known is None or not known[0].tag:
+            return ""
+        # Une nouvelle maison mère dépose d'abord sous le numéro de celle qu'elle remplace, et qui
+        # n'est plus cotée : ce rapport reste le sien.
+        return known[0].company if int(known[0].company) in self._deposits else ""
 
-    def is_read(self, number: str) -> bool:
-        """Vrai pour un rapport déjà lu par cette version, ou déjà demandé en vain cette nuit.
-
-        Args:
-            number: Numéro du dépôt.
-        """
+    def _is_read(self, number: str) -> bool:
+        """Vrai pour un rapport déjà lu par cette version, ou déjà demandé en vain cette nuit."""
         known = self._filings.get(number)
         return number in self.missed or (known is not None and known[0].reading == str(READING))
 

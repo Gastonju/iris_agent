@@ -338,14 +338,21 @@ def only_valid(
     return [report for report in reports if report.company not in wrong]
 
 
-def write_accounts(reports: Iterable[CompanyReport], path: Path) -> Path:
+def write_accounts(
+    reports: Iterable[CompanyReport], path: Path, of_others: Iterable[str] = ()
+) -> Path:
     """Ajoute les nouveaux comptes au fichier existant, sans perdre ceux des nuits passées.
 
     Args:
         reports: Comptes lus cette nuit.
         path: Fichier à écrire, avec le contenu de la veille s'il existe.
+        of_others: Rapports publiés au nom d'une société avant de savoir qu'ils donnent les comptes
+            d'une autre : ceux-là ne sont pas gardés.
     """
-    companies = read_json(path)
+    wrong = set(of_others)
+    companies = {
+        company: known for company, known in read_json(path).items() if known["source"] not in wrong
+    }
     for report in reports:
         known = companies.get(report.company)
         if known is None or report.published.isoformat() >= known["published"]:
@@ -389,7 +396,9 @@ def write_missing_reports(figures: Iterable[MissingFigure], directory: Path) -> 
 def published_missing_reports(directory: Path) -> list[MissingFigure]:
     """Chiffres des rapports américains lus à part les nuits passées."""
     path = directory / AMERICAN_MISSING_REPORTS.file_name()
-    return [MissingFigure(*row) for row in _read_table(path)]
+    # Une colonne de plus, écrite par une version plus récente, arrêterait toute la nuit.
+    known = len(MissingFigure._fields)
+    return [MissingFigure(*row[:known]) for row in _read_table(path)]
 
 
 def _company(report: CompanyReport, *, annual: bool) -> dict[str, Any]:
