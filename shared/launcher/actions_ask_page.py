@@ -29,6 +29,7 @@ from shared.actions import (
     Step,
     StepStatus,
     Way,
+    is_call,
     is_correctable,
 )
 from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
@@ -320,10 +321,23 @@ class AskPage(QWidget):
         return box
 
     def _add(self, blank: Action) -> None:
-        step_id = self._actions.add(blank)
-        self._refresh()
+        step_id = self._already_there(blank)
+        if step_id is None:
+            step_id = self._actions.add(blank)
+            self._refresh()
         if step_id in self._cards:
             self._reveal(self._cards[step_id], is_to_fill=True)
+
+    def _already_there(self, blank: Action) -> int | None:
+        """Une fiche encore vide, ou l'appel déjà préparé : en ouvrir une autre tromperait.
+
+        « Appel » se prend pour le bouton qui appelle.
+        """
+        for step in reversed(self._actions.steps):
+            is_same = step.action == blank or (is_call(blank) and is_call(step.action))
+            if is_same and step.status is StepStatus.DRAFT:
+                return step.id
+        return None
 
     def _build_dropped(self) -> QWidget:
         # Sans parent, il s'ouvrirait comme une fenêtre.

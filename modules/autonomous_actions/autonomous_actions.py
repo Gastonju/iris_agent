@@ -394,7 +394,14 @@ class AutonomousActions(QObject):
                 corrected = replace(corrected, id=next(self._ids), is_corrected=False)
             touched[corrected.id] = corrected
         for action in reading.added:
-            step = Step(next(self._ids), self._completed(action, contacts))
+            # Une fiche vide de la même sorte attendait : elle resterait à côté, pour rien.
+            empty = (
+                id_
+                for id_, step in self._steps.items()
+                if id_ not in touched and _is_empty_for(step, action)
+            )
+            id_ = next(empty, None) or next(self._ids)
+            step = Step(id_, self._completed(action, contacts))
             touched[step.id] = step
         self._steps |= touched
         if touched or dropped:
@@ -540,7 +547,9 @@ class AutonomousActions(QObject):
             return None
         if not self.booking_name.strip():
             return TalkNeed.NAME
-        return self._talker.need if self.ai_consent_granted else TalkNeed.CONSENT
+        if not self.ai_consent_granted:
+            return TalkNeed.CONSENT
+        return self._talker.need_in(action.language)
 
     def _talk(self, step: Step, message: Message, talker: Talker) -> None:
         """Iris appelle et parle. La fiche attend la fin de l'appel."""
@@ -548,7 +557,7 @@ class AutonomousActions(QObject):
         if link is None:
             self._settle(after_talking(step, CallResult(CallEnd.NOT_CALLED)))
             return
-        errand = Errand(message.to_say, self.booking_name, message.recipient)
+        errand = Errand(message.to_say, self.booking_name, message.recipient, message.language)
         dial = partial(self._desktop.open, link.address)
         talker.start(errand, dial, partial(self._on_talked, step))
 
@@ -729,6 +738,18 @@ class AutonomousActions(QObject):
 
 def _system_country() -> str:
     return QLocale.territoryToCode(QLocale.system().territory())
+
+
+def _is_empty_for(step: Step, action: Action) -> bool:
+    """La personne a ouvert cette fiche, sans rien y écrire, pour la même sorte de chose."""
+    empty: Action
+    if isinstance(action, Booking):
+        empty = Booking(action.kind)
+    elif isinstance(action, Message):
+        empty = Message(way=Way.PHONE) if is_call(action) else Message()
+    else:
+        empty = type(action)()
+    return step.status is StepStatus.DRAFT and step.action == empty
 
 
 def _is_another(before: Step, after: Step) -> bool:

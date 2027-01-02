@@ -841,6 +841,28 @@ def test_a_card_can_be_filled_by_hand(show: Show, name: str, blank: Action) -> N
     assert actions.confirmed == []
 
 
+def test_the_call_already_prepared_is_shown_instead_of_an_empty_one(show: Show) -> None:
+    """« Appel » s'est pris pour le bouton qui appelle : il ouvrait une deuxième fiche, vide."""
+    actions = FakeActions(_TO_CALL, TABLE, TABLE, TABLE)
+    screen = show(actions)
+    _click(screen, "Appel")
+    assert [step.action for step in actions.steps] == [_TO_CALL, TABLE, TABLE, TABLE]
+    assert _is_in_view(_cards(screen)[0])
+    # Celle-là est partie : un autre appel se prépare.
+    actions.put(1, status=StepStatus.OPENED)
+    _click(screen, "Appel")
+    assert actions.steps[-1].action == Message(way=Way.PHONE) and len(actions.steps) == 5
+
+
+@pytest.mark.parametrize(("name", "blank"), BLANKS)
+def test_an_empty_card_is_not_opened_twice(show: Show, name: str, blank: Action) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    _click(screen, name)
+    _click(screen, name)
+    assert [step.action for step in actions.steps] == [blank]
+
+
 @pytest.mark.parametrize(
     ("action", "name", "typed", "expected"),
     [
@@ -1169,6 +1191,43 @@ def test_what_to_say_is_only_asked_for_a_call(show: Show) -> None:
     actions = FakeActions(_IRIS_TALKS)
     actions.can_talk = False
     assert shown_button(show(actions), "Confirmer et appeler").isEnabled()
+
+
+def test_the_language_of_a_call_is_the_one_of_iris_until_another_is_chosen(show: Show) -> None:
+    actions = FakeActions(_IRIS_TALKS)
+    screen = show(actions)
+    assert shown_button(screen, "Français").isChecked()
+    _click(screen, "English")
+    assert actions.steps[0].action == replace(_IRIS_TALKS, language="en")
+    assert shown_button(screen, "English").isChecked()
+    assert not shown_button(screen, "Français").isChecked()
+    # Une fiche refaite montre le choix, et non la langue d'Iris.
+    assert shown_button(show(actions), "English").isChecked()
+
+
+def test_the_language_is_only_asked_when_iris_talks(show: Show) -> None:
+    screen = show(FakeActions(_TO_CALL))
+    assert "Langue de l'appel" not in shown_text(screen)
+    _write(_named(screen, "Quoi dire"), "Demander s'il vient")
+    assert "Langue de l'appel" in shown_text(screen)
+    _write(_named(screen, "Quoi dire"), "")
+    assert "Langue de l'appel" not in shown_text(screen)
+
+
+@pytest.mark.parametrize("need", [TalkNeed.PHONE, TalkNeed.HEADSET])
+def test_the_card_sees_the_headset_go(
+    show: Show, monkeypatch: pytest.MonkeyPatch, need: TalkNeed
+) -> None:
+    """Un casque s'éteint sans que le module le sache."""
+    monkeypatch.setattr(actions_step_card, "_LOOK_AGAIN_MS", 1)
+    actions = FakeActions(_IRIS_TALKS)
+    actions.need = need
+    screen = show(actions)
+    button = shown_button(screen, "Confirmer : Iris appelle")
+    assert not button.isEnabled()
+    actions.need = None
+    QTest.qWait(50)
+    assert button.isEnabled() and actions_step_card.NEED_TEXTS[need] not in shown_text(screen)
 
 
 @pytest.mark.parametrize("need", list(TalkNeed))

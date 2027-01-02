@@ -51,7 +51,7 @@ _READING_MS = 20_000
 # Le temps que son « au revoir » arrive au bout de la ligne.
 _GOODBYE_S = 1.5
 # La personne parle déjà, ou doit prendre la suite : l'appel reste ouvert.
-_LEFT_TO_THE_PERSON = (CallEnd.TAKEN_OVER, CallEnd.BROKEN)
+_LEFT_TO_THE_PERSON = (CallEnd.TAKEN_OVER, CallEnd.BROKEN, CallEnd.NOTHING_HEARD)
 _SHOWN_TURNS = 3
 _SHOWN_CHARS, _SHOWN_NAME_CHARS = 160, 24
 
@@ -240,14 +240,17 @@ class AiCall(QObject):
         """Un appel se prépare, dure, ou se termine."""
         return self._call is not None
 
-    @property
-    def need(self) -> TalkNeed | None:
-        """Ce qui manque à ce PC pour qu'Iris parle dans un appel."""
+    def need_in(self, language: str) -> TalkNeed | None:
+        """Ce qui manque à ce PC pour qu'Iris parle dans un appel.
+
+        Args:
+            language: Langue de l'appel. Vide : celle d'Iris.
+        """
         if (need := self._devices.need) is not None:
             return need
         if not self._ear.is_installed:
             return TalkNeed.EAR
-        return None if self._voice.speaks(translator.language) else TalkNeed.VOICE
+        return None if self._voice.speaks(language or translator.language) else TalkNeed.VOICE
 
     def start(
         self, errand: Errand, dial: Callable[[], bool], on_ended: Callable[[CallResult], None]
@@ -259,7 +262,7 @@ class AiCall(QObject):
             dial: Lance l'appel. Rend faux si aucune appli ne s'ouvre.
             on_ended: Reçoit une fois, sur le fil Qt, ce que l'appel a donné.
         """
-        language = translator.language
+        language = errand.language or translator.language
         voice = self._create_voice(language)
         self._call = call = _Call(errand, language, voice, dial, on_ended)
         self._ear.awake_for.add(_NAME)

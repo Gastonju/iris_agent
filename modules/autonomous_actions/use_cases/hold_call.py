@@ -67,6 +67,10 @@ class CallLine(Protocol):
         """L'autre a raccroché. Faux tant qu'on n'en est pas sûr."""
         ...
 
+    def has_sound(self) -> bool:
+        """Un vrai son est déjà arrivé du téléphone, et pas seulement du vide."""
+        ...
+
 
 class CallEnd(StrEnum):
     """Comment un appel s'est terminé."""
@@ -74,6 +78,8 @@ class CallEnd(StrEnum):
     # Iris a fait ce qu'on lui demandait et a dit au revoir.
     DONE = "done"
     NO_ANSWER = "no_answer"
+    # Rien n'est arrivé du téléphone : quelqu'un a peut-être répondu. À la personne de continuer.
+    NOTHING_HEARD = "nothing_heard"
     # L'autre a raccroché, ou ne parle plus.
     CUT = "cut"
     AI_FAILED = "ai_failed"
@@ -102,6 +108,7 @@ class CallResult:
 # Ce que la fiche en dit. Les autres fins ont été voulues.
 PROBLEMS = {
     CallEnd.NO_ANSWER: StepProblem.NO_ANSWER,
+    CallEnd.NOTHING_HEARD: StepProblem.NOTHING_HEARD,
     CallEnd.CUT: StepProblem.CALL_CUT,
     CallEnd.AI_FAILED: StepProblem.AI_FAILED,
     CallEnd.BROKEN: StepProblem.CALL_BROKEN,
@@ -132,7 +139,7 @@ def hold_call(tools: CallTools, errand: Errand, language: str, stopped: Event) -
     Args:
         tools: Le son, l'oreille, la voix et l'IA.
         errand: Pourquoi Iris appelle.
-        language: Langue d'Iris (`fr` ou `en`).
+        language: Langue de l'appel (`fr` ou `en`).
         stopped: Levé pour se taire tout de suite.
 
     Raises:
@@ -152,7 +159,8 @@ class _Conversation:
     def hold(self) -> CallResult:
         heard = self._listen(_ANSWER_S)
         if not heard:
-            return self._ended(CallEnd.NO_ANSWER)
+            is_deaf = not (self._tools.line.has_sound() or self._tools.line.is_over())
+            return self._ended(CallEnd.NOTHING_HEARD if is_deaf else CallEnd.NO_ANSWER)
         self._add(Turn(is_iris=False, text=heard))
         self._greet()
         while not self._is_finished():

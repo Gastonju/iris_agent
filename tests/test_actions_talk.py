@@ -66,6 +66,17 @@ def test_iris_calls_and_brings_back_the_answer(scene: Scene) -> None:
     assert past.title == "Appel à Thomas"
 
 
+def test_the_call_is_in_the_language_of_the_card(scene: Scene) -> None:
+    """« Appelle Thomas en anglais », quand Iris est en français."""
+    in_english = replace(CALL, language="en")
+    scene.bench.confirm(in_english)
+    assert scene.talker.errands == [Errand(ASK, "Ada", "Thomas", "en")]
+    scene.talker.end(CallEnd.DONE)
+    scene.talker.languages.remove("en")
+    assert scene.actions.call_need(in_english) is TalkNeed.VOICE
+    assert scene.actions.call_need(CALL) is None
+
+
 def test_without_anything_to_say_the_person_talks(scene: Scene) -> None:
     scene.bench.confirm(NORMAL)
     assert scene.talker.errands == [] and scene.bench.desktop.opened == [f"tel:{NUMBER}"]

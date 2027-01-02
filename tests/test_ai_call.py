@@ -56,7 +56,7 @@ class FakeLine:
 
     def __init__(self) -> None:
         self.sounds = [SILENCE, SPEECH, SILENCE]
-        self.is_closed = self.has_hung_up = self.is_broken = False
+        self.is_closed = self.has_hung_up = self.is_broken = self.is_deaf = False
         self.said = 0
 
     def hear(self) -> bytes:
@@ -75,6 +75,9 @@ class FakeLine:
 
     def is_over(self) -> bool:
         return self.has_hung_up
+
+    def has_sound(self) -> bool:
+        return not self.is_deaf
 
     def close(self) -> None:
         self.is_closed = True
@@ -194,14 +197,24 @@ class Scene:
         self.is_app_there = True
         self.dialed = 0
         self.ends: list[CallResult] = []
+        # La langue de l'IA, puis celle de la voix.
+        self.languages: list[str] = []
         self.call = AiCall(
             self.devices,
             self.phone,
             self.ear,  # type: ignore[arg-type]
-            lambda _errand, _language: self._think,
+            self._create_think,
             voice=self.voice,  # type: ignore[arg-type]
-            create_voice=lambda _language: self.voice,  # type: ignore[arg-type,return-value]
+            create_voice=self._create_voice,  # type: ignore[arg-type]
         )
+
+    def _create_think(self, _errand: Errand, language: str) -> Callable[[Sequence[Turn]], Reply]:
+        self.languages.append(language)
+        return self._think
+
+    def _create_voice(self, language: str) -> FakeVoice:
+        self.languages.append(language)
+        return self.voice
 
     def _think(self, _turns: Sequence[Turn]) -> Reply:
         assert self.may_think.wait(5)
@@ -481,13 +494,16 @@ def test_a_microphone_plugged_in_during_the_call_is_muted(monkeypatch: pytest.Mo
 
 def test_what_is_missing_on_this_pc() -> None:
     scene = Scene()
-    assert scene.call.need is None
+    assert scene.call.need_in("") is scene.call.need_in("fr") is None
+    assert scene.call.need_in("en") is TalkNeed.VOICE
     translator.set_language("en")
-    assert scene.call.need is TalkNeed.VOICE
+    assert scene.call.need_in("") is TalkNeed.VOICE
+    # Iris en anglais, l'appel en français.
+    assert scene.call.need_in("fr") is None
     scene.ear.is_installed = False
-    assert scene.call.need is TalkNeed.EAR
+    assert scene.call.need_in("fr") is TalkNeed.EAR
     scene.devices.need = TalkNeed.PHONE
-    assert scene.call.need is TalkNeed.PHONE
+    assert scene.call.need_in("fr") is TalkNeed.PHONE
 
 
 def test_another_call_does_not_concern_iris() -> None:

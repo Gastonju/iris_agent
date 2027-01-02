@@ -15,10 +15,11 @@ from queue import Empty, SimpleQueue
 from threading import Event, Thread
 
 from modules.autonomous_actions.adapters.phone_link import AppNotReady, OngoingCall
-from modules.autonomous_actions.adapters.phone_sound import has_phone, linked_phone
+from modules.autonomous_actions.adapters.phone_sound import has_headset, has_phone, linked_phone
 from shared.app_settings import SettingsStore
 from shared.launcher.actions_controls import TalkNeed
 from shared.voice.ear import BYTES_PER_S
+from shared.voice.phone_tone import loudness
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,8 @@ _WATCH_EVERY_S = 1.0
 _MISSES = 2
 _HANG_UP_S = 3.0
 _RETRY_S = 0.3
+# Une voix est dix fois plus forte. En dessous, la liaison n'a transmis que du vide.
+_AUDIBLE = 0.005
 
 
 class WindowsCall:
@@ -50,7 +53,9 @@ class WindowsCall:
     @property
     def need(self) -> TalkNeed | None:
         """Voir `CallDevices.need`. Sa liaison peut dormir : l'appel la réveille."""
-        return None if has_phone() else TalkNeed.PHONE
+        if not has_phone():
+            return TalkNeed.PHONE
+        return TalkNeed.HEADSET if has_headset() else None
 
     def mute_microphone(self) -> None:
         """Voir `CallDevices.mute_microphone`."""
@@ -135,6 +140,7 @@ class _Line:
         self._stopped, self._closed = stopped, Event()
         # Quand le téléphone a donné du son pour la dernière fois. Zéro : pas encore écouté.
         self._heard_at = 0.0
+        self._heard_s = self._loudest = 0.0
         # Quand Iris a pu dire quelque chose pour la dernière fois.
         self._said_at = 0.0
         self._sounds: SimpleQueue[bytes] = SimpleQueue()
@@ -187,6 +193,9 @@ class _Line:
     def is_over(self) -> bool:
         return self._is_over
 
+    def has_sound(self) -> bool:
+        return self._loudest >= _AUDIBLE
+
     def close(self) -> None:
         """N'écoute plus."""
         self._closed.set()
@@ -209,9 +218,15 @@ class _Line:
         if not self._closed.is_set():
             logger.warning("Le téléphone n'est plus relié : l'appel n'est plus écouté.")
             self._has_failed = True
+        # Seulement combien : rien de ce qui s'est dit.
+        logger.info(
+            "Son de l'appel : %.0f s reçues, force %.3f au plus.", self._heard_s, self._loudest
+        )
 
     def _on_sound(self, sound: bytes) -> None:
         self._heard_at = time.monotonic()
+        self._heard_s += len(sound) / BYTES_PER_S
+        self._loudest = max(self._loudest, loudness(sound))
         self._sounds.put(sound)
 
     def _watch(self) -> None:

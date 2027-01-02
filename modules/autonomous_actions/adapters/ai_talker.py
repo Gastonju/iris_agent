@@ -24,17 +24,23 @@ class AiTalker:
     """Une réplique, un appel à l'IA. Un objet par conversation."""
 
     def __init__(
-        self, errand: Errand, language: str, is_allowed: Callable[[], bool], ask: Ask = ask_ai
+        self,
+        errand: Errand,
+        language: str,
+        told_in: str,
+        is_allowed: Callable[[], bool],
+        ask: Ask = ask_ai,
     ) -> None:
         """N'envoie rien encore.
 
         Args:
             errand: Pourquoi Iris appelle.
-            language: Langue d'Iris (`fr` ou `en`).
+            language: Langue de l'appel (`fr` ou `en`).
+            told_in: Langue d'Iris, pour ce que l'appel a donné.
             is_allowed: Dit si la personne accepte l'envoi à l'IA. Relu avant chaque réplique.
             ask: Accès à l'IA (Groq par défaut).
         """
-        self._errand, self._rules = errand, rules_in(language, errand.owner)
+        self._errand, self._rules = errand, rules_in(language, errand.owner, told_in)
         self._is_allowed, self._ask = is_allowed, ask
 
     def think(self, turns: Sequence[Turn]) -> Reply:

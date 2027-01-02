@@ -52,10 +52,12 @@ from shared.actions import (
     NewEvent,
     NewTask,
     Way,
+    is_call,
     missing_fields,
 )
 from shared.ask_ai import AiError, AiProblem
 from shared.clean_text import TYPED_SIGNS, clean_line, several_lines
+from shared.i18n.translator import SUPPORTED_LANGUAGES
 from shared.plain_text import plain
 from shared.task_kind import TaskKind
 
@@ -77,6 +79,12 @@ _OTHER_WORDS = {
     "tache": TaskKind.TASK.value,
     "devoir": TaskKind.HOMEWORK.value,
     "examen": TaskKind.EXAM.value,
+}
+# Les langues qu'Iris parle au téléphone, comme l'IA les écrit.
+_LANGUAGES = {
+    **{code: code for code in SUPPORTED_LANGUAGES},
+    **dict.fromkeys(("francais", "french"), "fr"),
+    **dict.fromkeys(("anglais", "english"), "en"),
 }
 # Une table n'a pas d'autre nom que son restaurant : ces mots-là ne sont pas un souhait.
 _NOT_A_WISH = frozenset({"table", "une table", "a table", "restaurant", "resto"})
@@ -193,6 +201,9 @@ def _loses_something(said: Mapping[str, Any], card: Action, today: date) -> bool
     if type(minutes) is int and minutes > _DAY_MIN and not isinstance(card, Message):
         # « Du 9 au 16 » : l'évènement n'occupe que le premier jour.
         return True
+    if is_call(card) and "language" in said and not _language(said["language"]):
+        # « En espagnol » : Iris parlerait dans sa langue, sans le dire.
+        return _word(said["language"]) not in _ERASED
     read: dict[Field, object] = {}
     if isinstance(card, Message):
         read[Field.WAY] = _way(said.get("way"), MESSAGE_WAYS)
@@ -305,6 +316,7 @@ def _card(
             phone=phone,
             email=email,
             to_say=clean_line(to_say, MAX_REQUEST_CHARS),
+            language=_language(row.get("language")) if way is Way.PHONE else "",
         )
     booked = _BOOKINGS[kind]
     if booked is BookingKind.TABLE and plain(what) in (*_NOT_A_WISH, plain(place)):
@@ -332,6 +344,11 @@ def _type_of(row: Mapping[str, Any]) -> str:
     # Une tâche n'a pas d'heure : ce qu'il faut faire à 18 h est un rendez-vous.
     is_timed = kind == TaskKind.TASK and _hour(row.get("time")) is not None
     return EVENT_TYPE if is_timed else kind
+
+
+def _language(value: object) -> str:
+    """Une langue qu'Iris parle. Vide sinon : ce sera la sienne."""
+    return _LANGUAGES.get(plain(_word(value)), "")
 
 
 def _word(value: object) -> str:

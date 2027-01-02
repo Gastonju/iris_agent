@@ -865,18 +865,26 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Pour appeler à ta place, Iris se sert de ton téléphone : relie-le à « Mobile connecté », "
-        "sur ce PC, Bluetooth allumé, puis refais cette fiche."
+        "sur ce PC, Bluetooth allumé."
     ): (
         "To call for you, Iris uses your phone: connect it to Phone Link on this PC, with "
-        "Bluetooth on, then make this card again."
+        "Bluetooth on."
     ),
+    (
+        "Déconnecte ton casque Bluetooth de ce PC : avec lui, le son de l'appel reste sur ton "
+        "téléphone, et Iris n'entend rien."
+    ): (
+        "Disconnect your Bluetooth headset from this PC: with it, the sound of the call stays on "
+        "your phone, and Iris hears nothing."
+    ),
+    "Langue de l'appel": "Language of the call",
     (
         "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
         "répond."
     ): "Click “Download” at the top of this page, so that Iris can understand the answers.",
-    "La voix d'Iris manque dans cette langue. Change la langue d'Iris, ou réinstalle Iris.": (
-        "The voice of Iris is missing in this language. Change the language of Iris, or install "
-        "Iris again."
+    "La voix d'Iris manque dans cette langue. Choisis l'autre, ou réinstalle Iris.": (
+        "The voice of Iris is missing in this language. Choose the other one, or install Iris "
+        "again."
     ),
     "Pour parler toi-même, efface « Quoi dire ».": "To talk yourself, clear “What to say”.",
     (
@@ -886,6 +894,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "The call did not go out. Check that your phone is connected to Phone Link, then try again."
     ),
     "Personne n'a répondu.": "Nobody answered.",
+    (
+        "Iris n'a rien entendu : le son de l'appel est peut-être resté sur ton téléphone. S'il "
+        "dure encore, continue toi-même : ton micro est de retour."
+    ): (
+        "Iris heard nothing: the sound of the call may have stayed on your phone. If the call is "
+        "still on, go on yourself: your microphone is back."
+    ),
     "L'appel s'est arrêté avant qu'Iris ait sa réponse.": (
         "The call stopped before Iris got an answer."
     ),

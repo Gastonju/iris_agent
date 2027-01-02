@@ -1,4 +1,4 @@
-"""Reconnaît une sonnerie, un « occupé » ou un bip : l'oreille y entend parfois un mot."""
+"""Ce que dit le son d'un appel, sans l'oreille : sa force, et si ce n'est qu'une sonnerie."""
 
 from __future__ import annotations
 
@@ -12,8 +12,22 @@ _NOTE_WIDTH_HZ = 15
 _MAX_REST = 0.1
 
 
+def loudness(sound: bytes) -> float:
+    """Force du son, de 0 (rien du tout) à 1.
+
+    Args:
+        sound: Un morceau, au format de l'oreille.
+    """
+    import numpy
+
+    points = numpy.frombuffer(sound, numpy.float32)
+    return float(numpy.abs(points).max()) if len(points) else 0.0
+
+
 def is_tone(sound: bytes) -> bool:
-    """Le son n'est fait que de quelques notes fixes.
+    """Le son n'est fait que de quelques notes fixes : sonnerie, « occupé » ou bip.
+
+    L'oreille y entend parfois un mot.
 
     Args:
         sound: Un morceau, au format de l'oreille.

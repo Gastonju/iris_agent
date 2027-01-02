@@ -30,9 +30,11 @@ from shared.actions import (
     Way,
     is_call,
     is_filled,
+    is_led_by_iris,
 )
 from shared.clean_text import clean_line, one_line
-from shared.i18n import tr
+from shared.i18n import tr, translator
+from shared.i18n.translator import LANGUAGE_DISPLAY_NAMES
 from shared.launcher.actions_fields import (
     FIELD_HEIGHT_PX,
     Cell,
@@ -179,6 +181,8 @@ class ActionFields(QWidget):
                 "" if is_call(self.action) else tr("Facultatif : sinon, tu choisis dans WhatsApp")
             )
             self._phone.setPlaceholderText(hint)
+            if self._can_talk:
+                self._language.setVisible(is_led_by_iris(self.action))
 
     # ─── Une fiche de chaque sorte ────────────────────────────────────────────
 
@@ -260,6 +264,11 @@ class ActionFields(QWidget):
             call = Cell(self._theme, tr("Quoi dire"), to_say)
             self._only_for.append((call, (Way.PHONE,)))
             self._layout.addWidget(call)
+            chosen = message.language or translator.language
+            language = Choice(self._theme, LANGUAGE_DISPLAY_NAMES, chosen)
+            language.edited.connect(lambda code: self._change(language=code))
+            self._language = Cell(self._theme, tr("Langue de l'appel"), language)
+            self._layout.addWidget(self._language)
         self._email = self._add_email(message.email)
         self._email.setPlaceholderText(tr("Facultatif : sinon, tu choisis dans ton appli"))
         subject = Cell(self._theme, tr("Objet"), self._text("subject", message.subject))

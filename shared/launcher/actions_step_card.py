@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 
 import shiboken6
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -182,16 +182,21 @@ NEED_TEXTS = {
     ),
     TalkNeed.PHONE: (
         "Pour appeler à ta place, Iris se sert de ton téléphone : relie-le à « Mobile connecté », "
-        "sur ce PC, Bluetooth allumé, puis refais cette fiche."
+        "sur ce PC, Bluetooth allumé."
+    ),
+    TalkNeed.HEADSET: (
+        "Déconnecte ton casque Bluetooth de ce PC : avec lui, le son de l'appel reste sur ton "
+        "téléphone, et Iris n'entend rien."
     ),
     TalkNeed.EAR: (
         "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
         "répond."
     ),
     TalkNeed.VOICE: (
-        "La voix d'Iris manque dans cette langue. Change la langue d'Iris, ou réinstalle Iris."
+        "La voix d'Iris manque dans cette langue. Choisis l'autre, ou réinstalle Iris."
     ),
 }
+_LOOK_AGAIN_MS = 1_000
 _OR_SPEAK = "Pour parler toi-même, efface « Quoi dire »."
 CARD_TEXTS = (
     *(_CONFIRM, _BOOKING_EMAIL_OPENED, _TEXT_TO_COPY, _TEXT_COPIED, _THEN_BOOKED, _THEN_SENT),
@@ -251,6 +256,10 @@ class StepCard(QWidget):
         self._speech: QLabel | None = None
         # Ce qui empêche l'appel, tel que la carte le montre.
         self._need: TalkNeed | None = None
+        # Le téléphone et le casque changent sans que le module le sache.
+        self._until_ready = QTimer(self)
+        self._until_ready.setInterval(_LOOK_AGAIN_MS)
+        self._until_ready.timeout.connect(lambda: self.follow(self._step))
         # « Appeler à nouveau », et pourquoi il est éteint.
         self._call_again: QPushButton | None = None
         # Reçoit le clavier quand le bouton choisi disparaît : la touche Tab repart d'ici.
@@ -415,6 +424,10 @@ class StepCard(QWidget):
         if self._actions.leaves_text_out(action):
             outcome = _TEXT_TO_COPY
         self._need = self._call_need(action)
+        if self._need in (TalkNeed.PHONE, TalkNeed.HEADSET):
+            self._until_ready.start()
+        else:
+            self._until_ready.stop()
         questions = [question_about(action, missing)]
         if self._need is not None:
             # Dire ce qu'il faut d'abord suffit.

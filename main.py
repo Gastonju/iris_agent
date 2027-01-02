@@ -75,6 +75,7 @@ from shared.app_autostart import (
 from shared.app_paths import app_data_dir
 from shared.app_settings import SettingsStore
 from shared.appearance import restore_appearance
+from shared.i18n import translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -462,7 +463,9 @@ def build_actions(
                 phone,
                 ear,
                 lambda errand, language: (
-                    AiTalker(errand, language, lambda: actions.ai_consent_granted).think
+                    AiTalker(
+                        errand, language, translator.language, lambda: actions.ai_consent_granted
+                    ).think
                 ),
                 parent=actions,
             )

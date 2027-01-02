@@ -52,7 +52,7 @@ def _card(kind: str, **fields: object) -> dict[str, Any]:
     texts = ("what", "place", "city", "day", "time", "way", "recipient", "phone", "email")
     return {
         **numbers,
-        **dict.fromkeys((*texts, "subject", "text", "to_say"), ""),
+        **dict.fromkeys((*texts, "subject", "text", "to_say", "language"), ""),
         "type": kind,
         **fields,
     }
@@ -855,6 +855,29 @@ def test_what_iris_must_say_in_a_call() -> None:
 
 
 @pytest.mark.parametrize(
+    ("said", "language"),
+    [("en", "en"), ("fr", "fr"), ("Anglais", "en"), ("Français", "fr"), ("es", ""), ("", "")],
+)
+def test_the_language_of_a_call(said: str, language: str) -> None:
+    """« Appelle Ada en anglais. » Vide : celle d'Iris."""
+    call = _card("message", recipient="Ada", way="phone", language=said)
+    assert _only(call) == Message("Ada", way=Way.PHONE, language=language)
+    # « Plutôt en anglais » : rien d'autre ne change.
+    draft = Message("Ada", way=Way.PHONE, phone=PHONE, to_say="Demander si elle vient")
+    assert _corrected({**_echo(1, draft), "language": said}, draft) == replace(
+        draft, language=language
+    )
+    # Un message est déjà écrit dans sa langue.
+    assert _only(_card("message", text="Hi", way="copy", language=said)).language == ""
+
+
+def test_the_language_of_a_call_can_go_back_to_the_one_of_iris() -> None:
+    draft = Message("Ada", way=Way.PHONE, language="en")
+    assert _corrected(_echo(1, draft), draft) == draft
+    assert _corrected({**_echo(1, draft), "language": "-"}, draft).language == ""
+
+
+@pytest.mark.parametrize(
     ("fields", "way"),
     [
         ({"phone": PHONE}, Way.PHONE),
@@ -1274,6 +1297,8 @@ def test_a_film_is_not_noted_twice() -> None:
         _card("exam", what="Maths", day="2027-01-04", time="matin"),
         _card("other", what="coupe", day="2027-01-01", time="9:00", people=60),
         _card("table", way="pigeon"),
+        # « En espagnol » : Iris parlerait dans sa langue.
+        _card("message", recipient="Ada", way="phone", language="es"),
         _card("cinema", day="2027-01-01", time="soir", people=2),
         _card("event", what="Vacances", day="2027-01-09", minutes=11_520),
         _card("task", what="Réviser", minutes=3_000),
@@ -1306,6 +1331,8 @@ def test_iris_says_when_something_could_not_be_read(card: dict[str, Any]) -> Non
         _card("event", place="Rue Hoche", day="2027-01-01", time="09:00"),
         # Un champ qui ne sert pas à cette fiche.
         _card("message", text="Salut", way="copy", time="soir", people=60),
+        _card("message", text="Hola", way="copy", language="es"),
+        _card("message", recipient="Ada", way="phone", language="-"),
         # Un numéro que la personne n'a pas donné : l'IA l'invente.
         _card("message", text="Salut", way="copy", phone="0699999999"),
     ],

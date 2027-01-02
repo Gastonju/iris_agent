@@ -68,6 +68,7 @@ SCHEMA = json_object(
             subject=_TEXT,
             text=_TEXT,
             to_say=_TEXT,
+            language=_TEXT,
         ),
     },
     dropped={"type": "array", "items": _NUMBER},
@@ -131,6 +132,8 @@ le lieu et l'heure des autres fiches. Vide si la personne ne dit pas de quoi par
 - `to_say` : pour un appel seulement, ce qu'il faut y demander ou y annoncer, en une phrase : \
 « Demander s'il est libre samedi » pour « appelle Ada et demande-lui si elle est libre samedi ». \
 Vide si la personne dit seulement qui appeler.
+- `language` : pour un appel seulement, la langue où parler, si la personne la dit : `en` pour \
+« appelle Ada en anglais », `fr` pour « en français ». Sinon vide.
 {MARK_RULE}"""
 
 
@@ -224,6 +227,7 @@ def _fields(draft: Action) -> dict[str, object]:
             "way": draft.way,
             # Écrit pour un message, puis caché : il ne sert plus.
             "to_say": draft.to_say if is_call(draft) else "",
+            "language": draft.language if is_call(draft) else "",
         }
     if isinstance(draft, NewEvent):
         place, _, city = draft.place.partition(DETAIL)

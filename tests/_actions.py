@@ -176,9 +176,15 @@ class FakeTalker:
     def __init__(self) -> None:
         self.is_busy = False
         self.need: TalkNeed | None = None
+        # Les langues installées. Vide : celle d'Iris.
+        self.languages = {"", "fr", "en"}
         self.errands: list[Errand] = []
         self.dial: Callable[[], bool] = lambda: False
         self._on_ended: Callable[[CallResult], None] = lambda _result: None
+
+    def need_in(self, language: str) -> TalkNeed | None:
+        """Voir `Talker`."""
+        return self.need if language in self.languages else TalkNeed.VOICE
 
     def start(
         self, errand: Errand, dial: Callable[[], bool], on_ended: Callable[[CallResult], None]

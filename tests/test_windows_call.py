@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 import time
+from array import array
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,7 +20,12 @@ from modules.autonomous_actions.adapters.phone_link import (
     OngoingCall,
     _WindowsKeypad,
 )
-from modules.autonomous_actions.adapters.phone_sound import PhoneSound, has_phone, linked_phone
+from modules.autonomous_actions.adapters.phone_sound import (
+    PhoneSound,
+    has_headset,
+    has_phone,
+    linked_phone,
+)
 from modules.autonomous_actions.adapters.windows_call import WindowsCall, create_windows_call
 from shared.app_settings import SettingsStore
 from shared.launcher.actions_controls import TalkNeed
@@ -193,7 +200,21 @@ def test_the_linked_phone_is_found(
     monkeypatch.setattr(phone_sound.sys, "platform", "win32")
     monkeypatch.setitem(sys.modules, "winreg", FakeRegistry(outputs, inputs))
     assert (linked_phone(), has_phone()) == (phone, is_known)
-    assert WindowsCall(settings).need is (None if is_known else TalkNeed.PHONE)
+    is_headset_there = any(_HEADSET in values for values in inputs.values())
+    assert has_headset() is is_headset_there
+    need = TalkNeed.HEADSET if is_headset_there else None
+    assert WindowsCall(settings).need is (need if is_known else TalkNeed.PHONE)
+
+
+@pytest.mark.parametrize(("state", "need"), [(_THERE, TalkNeed.HEADSET), (_GONE, None)])
+def test_a_headset_only_matters_while_it_is_connected(
+    monkeypatch: pytest.MonkeyPatch, settings: SettingsStore, state: int, need: TalkNeed | None
+) -> None:
+    """« Mobile connecté » n'appelle pas avec un casque Bluetooth : le PC n'entend rien."""
+    monkeypatch.setattr(phone_sound.sys, "platform", "win32")
+    inputs = {"{c}": (_HEADSET, state), "{d}": (_PIXEL, _GONE)}
+    monkeypatch.setitem(sys.modules, "winreg", FakeRegistry({"{b}": (_PIXEL, _GONE)}, inputs))
+    assert WindowsCall(settings).need is need
 
 
 # ─── Le micro de la personne ──────────────────────────────────────────────────
@@ -353,6 +374,28 @@ def test_the_line_hears_forgets_and_plays(sound: FakeSound, settings: SettingsSt
     assert (sound.listened, sound.played) == ([PHONE.from_other], said)
     line.close()
     _wait(lambda: not sound.is_listening)
+
+
+@pytest.mark.parametrize(("loudness", "has_sound"), [(0.0, False), (0.001, False), (0.08, True)])
+def test_the_line_knows_if_the_phone_lets_anything_through(
+    sound: FakeSound,
+    settings: SettingsStore,
+    caplog: pytest.LogCaptureFixture,
+    loudness: float,
+    has_sound: bool,
+) -> None:
+    """Relevé dans un vrai appel : du vide, puis une voix à 0,08."""
+    caplog.set_level(logging.INFO)
+    empty = bytes(BYTES_PER_S)
+    sound.sounds = [empty, array("f", [0.0, -loudness] * 8_000).tobytes(), empty]
+    line = WindowsCall(settings).open_line(Event())
+    assert not line.has_sound()
+    line.hear()
+    _wait(lambda: sound.is_listening and line._heard_s == 3)
+    assert line.has_sound() is has_sound
+    line.close()
+    # De quoi comprendre un essai raté, sans rien de ce qui s'est dit.
+    _wait(lambda: f"3 s reçues, force {loudness:.3f} au plus" in caplog.text)
 
 
 def test_a_link_cut_for_a_moment_is_taken_back(

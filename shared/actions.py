@@ -88,7 +88,8 @@ class Booking:
 class Message:
     """Quelqu'un à joindre. Iris écrit le message, la personne appuie sur « Envoyer ».
 
-    Par téléphone, c'est un appel : son texte ne sert pas, et `to_say` ne sert qu'à lui.
+    Par téléphone, c'est un appel : son texte ne sert pas. `to_say` et `language` ne servent
+    qu'à lui.
     """
 
     recipient: str = field(default="", repr=False)
@@ -100,6 +101,8 @@ class Message:
     email: str = field(default="", repr=False)
     # Ce qu'Iris doit demander ou annoncer dans l'appel. Vide : la personne parle elle-même.
     to_say: str = field(default="", repr=False)
+    # La langue où Iris parle dans l'appel (`fr` ou `en`). Vide : la sienne.
+    language: str = ""
 
 
 @dataclass(frozen=True)
@@ -262,6 +265,8 @@ class StepProblem(StrEnum):
     # Un appel où Iris parle : il n'est pas parti, ou personne n'a répondu.
     NOT_CALLED = "not_called"
     NO_ANSWER = "no_answer"
+    # Aucun son n'est arrivé du téléphone : quelqu'un a peut-être répondu.
+    NOTHING_HEARD = "nothing_heard"
     # L'autre a raccroché avant la fin, l'IA n'a plus répondu, ou Iris n'entend plus.
     CALL_CUT = "call_cut"
     AI_FAILED = "ai_failed"

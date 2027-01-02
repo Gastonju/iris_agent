@@ -52,6 +52,8 @@ class TalkNeed(StrEnum):
     CONSENT = "consent"
     # Aucun téléphone n'a été relié à ce PC.
     PHONE = "phone"
+    # Un casque Bluetooth est relié à ce PC : le son de l'appel resterait sur le téléphone.
+    HEADSET = "headset"
     # L'oreille, ou la voix dans cette langue : pas installée.
     EAR = "ear"
     VOICE = "voice"

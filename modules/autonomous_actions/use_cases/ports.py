@@ -57,9 +57,8 @@ class Talker(Protocol):
         """Un appel se prépare, dure, ou se termine."""
         ...
 
-    @property
-    def need(self) -> TalkNeed | None:
-        """Ce qui manque à ce PC."""
+    def need_in(self, language: str) -> TalkNeed | None:
+        """Ce qui manque à ce PC pour un appel dans cette langue. Vide : celle d'Iris."""
         ...
 
     def start(

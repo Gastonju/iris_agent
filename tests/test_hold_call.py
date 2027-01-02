@@ -49,6 +49,7 @@ class FakeCall:
         self.turns: list[Turn] = []
         self.asked: list[int] = []
         self.heard_s = 0.0
+        self.is_deaf = False
 
     # ─── CallLine ─────────────────────────────────────────────────────────────
 
@@ -66,6 +67,9 @@ class FakeCall:
 
     def is_over(self) -> bool:
         return len(self.said) >= self.hangs_up_after
+
+    def has_sound(self) -> bool:
+        return not self.is_deaf
 
     # ─── Le reste ─────────────────────────────────────────────────────────────
 
@@ -146,6 +150,17 @@ def test_a_ringing_phone_is_not_someone(sounds: list[bytes], words: list[str]) -
     assert call.said == [] and call.asked == []
     # Le temps d'une dizaine de sonneries, pas plus.
     assert 60 < call.heard_s < 90
+
+
+def test_a_silent_phone_is_not_someone_who_does_not_answer() -> None:
+    """Essai du 2027-01-02 : il avait dit « Hallo », le son n'est jamais arrivé jusqu'au PC."""
+    call = FakeCall([])
+    call.is_deaf = True
+    assert call.hold() == CallResult(CallEnd.NOTHING_HEARD)
+    # L'opérateur a coupé la sonnerie : là, vraiment personne.
+    call = FakeCall([])
+    call.is_deaf, call.hangs_up_after = True, 0
+    assert call.hold() == CallResult(CallEnd.NO_ANSWER)
 
 
 def test_someone_who_goes_on_is_not_interrupted() -> None:
