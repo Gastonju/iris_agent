@@ -578,11 +578,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "whole article or PDF with its pictures, or the picture you circle on screen."
     ),
     (
-        "Quand tu envoies une demande : ses mots, et ce que disent les fiches pas encore "
-        "terminées. Jamais leurs numéros de téléphone, leurs e-mails, ni ta liste de contacts."
+        "Tes demandes et les fiches pas encore terminées, sans leurs numéros, leurs e-mails ni ta "
+        "liste de contacts. Quand Iris téléphone : vos noms, « Quoi dire » et ce qu'elle entend."
     ): (
-        "When you send a request: its words, and what the cards you have not finished yet say. "
-        "Never their phone numbers, their email addresses, nor your contact list."
+        "Your requests, and unfinished cards without their numbers or emails. Never your contact "
+        "list. When Iris phones: both names, “What to say” and what it hears."
     ),
     # Autonomous Actions : textes des fiches (shared/action_texts.py)
     "ce que tu réserves": "what you are booking",
@@ -643,13 +643,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
     (
         "Quand tu envoies une demande, ses mots partent à l'IA (Groq), avec ce que disent les "
         "fiches pas encore terminées : noms, lieux, dates et messages. Jamais leurs numéros de "
-        "téléphone ni leurs adresses e-mail, ni ta liste de contacts. Sans cet accord, tu "
+        "téléphone ni leurs adresses e-mail, ni ta liste de contacts. Quand Iris téléphone à ta "
+        "place, partent aussi ton nom, celui de la personne appelée, ce que dit « Quoi dire », "
+        "même un numéro, et ce que cette personne dit pendant l'appel. Sans cet accord, tu "
         "remplis les fiches toi-même."
     ): (
         "When you send a request, its words go to the AI (Groq), with what the cards you have not "
         "finished yet say: names, places, dates and messages. Never their phone numbers or "
-        "email addresses, nor your contact list. Without this permission, you fill in the cards "
-        "yourself."
+        "email addresses, nor your contact list. When Iris phones for you, your name, the name of "
+        "the person called, what “What to say” says, even a number, and what that person says "
+        "during the call go too. Without this permission, you fill in the cards yourself."
     ),
     # Autonomous Actions : demander (shared/launcher/actions_ask_page.py)
     "Historique": "History",
@@ -829,6 +832,141 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "réessaie."
     ): "Iris could not save it. Check that there is room left on your disk, then try again.",
     "Iris l'ajoute à ton agenda…": "Iris is adding it to your calendar…",
+    # Autonomous Actions : un appel où Iris parle (actions_step_card.py, ai_call.py)
+    "Quoi dire": "What to say",
+    "Facultatif : Iris le dit à ta place. Vide, c'est toi qui parles.": (
+        "Optional: Iris says it for you. If empty, you do the talking."
+    ),
+    "Confirmer : Iris appelle": "Confirm: Iris calls",
+    (
+        "Iris appelle avec ton téléphone, dit ton nom et que c'est une IA, puis parle à ta place. "
+        "Ce qu'elle entend est transformé en texte sur ton PC, puis envoyé à l'IA (Groq). L'appel "
+        "n'est pas enregistré. Tu peux reprendre la main à tout moment."
+    ): (
+        "Iris calls with your phone, says your name and that it is an AI, then talks for you. "
+        "What it hears is turned into text on your PC, then sent to the AI (Groq). The call is "
+        "not recorded. You can take over at any time."
+    ),
+    "Iris s'occupe de l'appel. Suis-le sur la carte, dans le coin de ton écran.": (
+        "Iris is handling the call. Follow it on the card, in the corner of your screen."
+    ),
+    "Iris est déjà au téléphone. Attends la fin de l'appel.": (
+        "Iris is already on the phone. Wait for the call to end."
+    ),
+    "Iris doit dire pour qui elle appelle : écris ton nom dans l'onglet « Réglages ».": (
+        "Iris has to say who the call is for: write your name in the “Settings” tab."
+    ),
+    (
+        "Pour parler à ta place, Iris a besoin de ton accord pour l'IA : clique sur « Accepter », "
+        "en haut de cette page."
+    ): (
+        "To talk for you, Iris needs your permission to use the AI: click “Accept” at the top of "
+        "this page."
+    ),
+    (
+        "Pour appeler à ta place, Iris se sert de ton téléphone : relie-le à « Mobile connecté », "
+        "sur ce PC, Bluetooth allumé."
+    ): (
+        "To call for you, Iris uses your phone: connect it to Phone Link on this PC, with "
+        "Bluetooth on."
+    ),
+    (
+        "Déconnecte ton casque Bluetooth de ce PC : « Mobile connecté » ne sait pas appeler avec "
+        "lui."
+    ): ("Disconnect your Bluetooth headset from this PC: Phone Link cannot make calls with it."),
+    (
+        "Ton micro est coupé dans Windows (Paramètres, Système, Son) : réactive-le, sinon Iris "
+        "n'entend rien de l'appel. Il ne sera pas transmis."
+    ): (
+        "Your microphone is muted in Windows (Settings, System, Sound): unmute it, otherwise Iris "
+        "hears nothing of the call. It will not be sent."
+    ),
+    "Langue de l'appel": "Language of the call",
+    (
+        "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
+        "répond."
+    ): "Click “Download” at the top of this page, so that Iris can understand the answers.",
+    "La voix d'Iris manque dans cette langue. Choisis l'autre, ou réinstalle Iris.": (
+        "The voice of Iris is missing in this language. Choose the other one, or install Iris "
+        "again."
+    ),
+    "Pour parler toi-même, efface « Quoi dire ».": "To talk yourself, clear “What to say”.",
+    (
+        "Iris n'a pas lancé l'appel. Si tu l'as lancé toi-même, à toi de parler. Sinon, vérifie "
+        "que ton micro n'est pas coupé et que ton téléphone est relié à « Mobile connecté », puis "
+        "réessaie."
+    ): (
+        "Iris did not start the call. If you started it yourself, you do the talking. Otherwise, "
+        "check that your microphone is not muted and that your phone is connected to Phone Link, "
+        "then try again."
+    ),
+    "Personne n'a répondu.": "Nobody answered.",
+    (
+        "Iris n'a rien entendu : personne n'a répondu, ou le son est resté sur ton téléphone. Si "
+        "l'appel dure encore, continue toi-même : ton micro est de retour."
+    ): (
+        "Iris heard nothing: nobody answered, or the sound stayed on your phone. If the call is "
+        "still on, go on yourself: your microphone is back."
+    ),
+    "L'appel s'est arrêté avant qu'Iris ait sa réponse.": (
+        "The call stopped before Iris got an answer."
+    ),
+    "L'IA n'a pas répondu à temps. Iris s'est excusée et a dit que tu rappellerais.": (
+        "The AI did not answer in time. Iris apologised and said that you would call back."
+    ),
+    (
+        "Iris n'a pas réussi à se préparer. Personne n'a été appelé. Réessaie, ou redémarre Iris."
+    ): "Iris could not get ready. Nobody was called. Try again, or restart Iris.",
+    "Un appel est déjà en cours dans « Mobile connecté ». Termine-le, puis réessaie.": (
+        "A call is already going on in Phone Link. End it, then try again."
+    ),
+    (
+        "Iris n'arrive plus à entendre ou à parler. Si l'appel dure encore, continue toi-même, et "
+        "vérifie que ton micro n'est pas coupé dans Windows : plus rien ne s'entendrait."
+    ): (
+        "Iris can no longer hear or talk. If the call is still going, carry on yourself, and check "
+        "that your microphone is not muted in Windows: nothing would be heard."
+    ),
+    "Iris se prépare à appeler {topic}": "Iris is getting ready to call {topic}",
+    (
+        "Encore quelques secondes. Pendant l'appel, tu entendras la personne, mais elle "
+        "n'entendra qu'Iris. Ne coupe pas le micro de ce PC : il n'est pas transmis, et Iris "
+        "n'entendrait plus rien."
+    ): (
+        "A few more seconds. During the call you will hear the other person, but they will only "
+        "hear Iris. Do not mute the microphone of this PC: it is not sent, and Iris would no "
+        "longer hear anything."
+    ),
+    "Iris appelle {topic}": "Iris is calling {topic}",
+    "Ça sonne. Dès que quelqu'un répond, Iris dit pour qui elle appelle, et que c'est une IA.": (
+        "It is ringing. When someone answers, Iris says who the call is for, and that it is an AI."
+    ),
+    "Iris parle à {topic}": "Iris is talking to {topic}",
+    "À toi de parler à {topic}": "Your turn to talk to {topic}",
+    (
+        "Ton micro est de retour, Iris se tait. Pour finir, raccroche dans « Mobile connecté » ou "
+        "sur ton téléphone."
+    ): (
+        "Your microphone is back, Iris is silent. To finish, hang up in Phone Link or on your "
+        "phone."
+    ),
+    "L'autre": "The other person",
+    "{who} : {words}": "{who}: {words}",
+    "L'appel à {topic} se termine": "The call to {topic} is ending",
+    "Iris raccroche.": "Iris is hanging up.",
+    "Appel à {topic} terminé": "Call to {topic} finished",
+    "Appel à {topic}": "Call to {topic}",
+    "Raccroche toi-même": "Hang up yourself",
+    (
+        "Iris n'a pas réussi à raccrocher, et l'autre t'entend de nouveau. Raccroche dans « Mobile "
+        "connecté » ou sur ton téléphone."
+    ): (
+        "Iris could not hang up, and the other person can hear you again. Hang up in Phone Link or "
+        "on your phone."
+    ),
+    "cette personne": "this person",
+    "Reprendre la main": "Take over",
+    "Raccrocher": "Hang up",
     "La page est ouverte dans ton navigateur.": "The page is open in your browser.",
     "Appelle ce numéro.": "Call this number.",
     "Appeler le {number}": "Call {number}",
@@ -983,10 +1121,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris dit ce qui manque pour finir une fiche, et quand tout est prêt.": (
         "Iris says what is missing to finish a card, and when everything is ready."
     ),
-    "Réservations": "Bookings",
-    "Nom pour les réservations": "Name for bookings",
-    "Donné quand tu réserves par téléphone ou par e-mail.": (
-        "Given when you book by phone or by email."
+    "Réservations et appels": "Bookings and calls",
+    "Donné quand tu réserves, et quand Iris téléphone à ta place.": (
+        "Given when you book, and when Iris phones for you."
     ),
     "Ton nom": "Your name",
     "Ton historique ne s'ouvre pas": "Your history can't be opened",

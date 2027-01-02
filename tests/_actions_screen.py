@@ -23,12 +23,13 @@ from shared.actions import (
     StepStatus,
     Way,
     as_agreed,
+    is_led_by_iris,
     missing_fields,
 )
 from shared.ask_ai import AiProblem
 from shared.clean_text import several_lines
 from shared.contact_accounts import ContactAccountControls
-from shared.launcher.actions_controls import VoiceState, WakeState
+from shared.launcher.actions_controls import TalkNeed, VoiceState, WakeState
 from shared.module_status import ModuleStatus
 
 NOW = datetime(2026, 12, 29, 18, 0)
@@ -134,6 +135,9 @@ class FakeActions(QObject):
         self._dropped_by_answer: tuple[Step, ...] = ()
         # Le texte ne tient pas dans un lien.
         self.is_text_too_long = False
+        # Iris sait parler dans un appel, et ce qui l'en empêche.
+        self.can_talk = True
+        self.need: TalkNeed | None = None
         self.contacts: tuple[Contact, ...] = ()
         self.history: tuple[PastAction, ...] = ()
         # Ce que l'écran a demandé, dans l'ordre.
@@ -234,12 +238,16 @@ class FakeActions(QObject):
     def leaves_text_out(self, action: Action) -> bool:
         return self.is_text_too_long
 
+    def call_need(self, action: Action) -> TalkNeed | None:
+        is_blocked = self.need is TalkNeed.BUSY or is_led_by_iris(action)
+        return self.need if is_blocked else None
+
     def confirm(self, step_id: int, seen: Action) -> bool:
         self.on_confirm()
         step = next((one for one in self.steps if one.id == step_id), None)
         if step is None or step.status is not StepStatus.DRAFT or step.action != seen:
             return False
-        if missing_fields(seen, NOW):
+        if self.call_need(seen) is not None or missing_fields(seen, NOW):
             return False
         self.confirmed.append(seen)
         opens = isinstance(seen, Booking) or (

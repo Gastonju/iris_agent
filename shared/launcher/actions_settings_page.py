@@ -119,13 +119,15 @@ class SettingsPage(QWidget):
         self._contacts = _ContactsCard(theme, actions)
         name_row = build_settings_row(
             theme,
-            tr("Nom pour les réservations"),
-            tr("Donné quand tu réserves par téléphone ou par e-mail."),
+            tr("Ton nom"),
+            tr("Donné quand tu réserves, et quand Iris téléphone à ta place."),
             self._name,
         )
         self._layout.addWidget(self._broken)
         self._layout.addWidget(self._general)
-        self._layout.addWidget(build_settings_section(theme, tr("Réservations"), [name_row]))
+        self._layout.addWidget(
+            build_settings_section(theme, tr("Réservations et appels"), [name_row])
+        )
         self._layout.addWidget(self._name_refused)
         if actions.accounts is not None:
             self._layout.addWidget(ContactAccountsCard(theme, actions.accounts))
@@ -240,7 +242,7 @@ class SettingsPage(QWidget):
         field = make_text_field(self._theme, MAX_SHORT_CHARS)
         field.setFixedWidth(_NAME_WIDTH_PX)
         field.setPlaceholderText(tr("Ton nom"))
-        field.setAccessibleName(tr("Nom pour les réservations"))
+        field.setAccessibleName(tr("Ton nom"))
         field.setText(self._actions.booking_name)
         field.editingFinished.connect(self._save_name)
         return field

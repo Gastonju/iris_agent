@@ -40,6 +40,7 @@ from shared.actions import (
     DEFAULT_EVENT_MIN,
     MAX_DAYS_AHEAD,
     MAX_PEOPLE,
+    MAX_REQUEST_CHARS,
     MAX_SHORT_CHARS,
     MAX_TEXT_CHARS,
     MESSAGE_WAYS,
@@ -51,10 +52,12 @@ from shared.actions import (
     NewEvent,
     NewTask,
     Way,
+    is_call,
     missing_fields,
 )
 from shared.ask_ai import AiError, AiProblem
-from shared.clean_text import clean_line, several_lines
+from shared.clean_text import TYPED_SIGNS, clean_line, several_lines
+from shared.i18n.translator import SUPPORTED_LANGUAGES
 from shared.plain_text import plain
 from shared.task_kind import TaskKind
 
@@ -77,13 +80,17 @@ _OTHER_WORDS = {
     "devoir": TaskKind.HOMEWORK.value,
     "examen": TaskKind.EXAM.value,
 }
+# Les langues qu'Iris parle au téléphone, comme l'IA les écrit.
+_LANGUAGES = {
+    **{code: code for code in SUPPORTED_LANGUAGES},
+    **dict.fromkeys(("francais", "french"), "fr"),
+    **dict.fromkeys(("anglais", "english"), "en"),
+}
 # Une table n'a pas d'autre nom que son restaurant : ces mots-là ne sont pas un souhait.
 _NOT_A_WISH = frozenset({"table", "une table", "a table", "restaurant", "resto"})
 # « 20:30 », « 20:30:00 », « 20 h 30 », « 20h », « 8:30 pm », « 8 p.m. ». Pas « 20 » tout seul.
 _TIME = re.compile(r"([0-9]{1,2})(?: ?[:h] ?([0-9]{2})(?::[0-9]{2})?| ?h)?(?: ?([ap])\.?m\.?)?")
 _NOON = 12
-# Signes que l'IA préfère et qu'un clavier ne tape pas : ils trahiraient le message d'une machine.
-_TYPED_SIGNS = str.maketrans({"\u2011": "-", "\u2019": "'"})
 # Ce que l'IA écrit pour effacer un champ (voir la consigne).
 _ERASED = ("-", "–", "—")
 
@@ -194,6 +201,9 @@ def _loses_something(said: Mapping[str, Any], card: Action, today: date) -> bool
     if type(minutes) is int and minutes > _DAY_MIN and not isinstance(card, Message):
         # « Du 9 au 16 » : l'évènement n'occupe que le premier jour.
         return True
+    if is_call(card) and "language" in said and not _language(said["language"]):
+        # « En espagnol » : Iris parlerait dans sa langue, sans le dire.
+        return _word(said["language"]) not in _ERASED
     read: dict[Field, object] = {}
     if isinstance(card, Message):
         read[Field.WAY] = _way(said.get("way"), MESSAGE_WAYS)
@@ -296,13 +306,17 @@ def _card(
         title = with_details(what, phone, email)
         return NewEvent(title, where, day, at, _minutes(row.get("minutes")))
     if kind == MESSAGE_TYPE:
+        way = _way(row.get("way"), MESSAGE_WAYS) or _way(row.get("type"), (Way.PHONE,))
+        to_say = text(row.get("to_say")) if way is Way.PHONE else ""
         return Message(
             recipient=clean_line(text(row.get("recipient")), MAX_SHORT_CHARS),
             text=text(row.get("text")),
             subject=clean_line(text(row.get("subject")), MAX_SHORT_CHARS),
-            way=_way(row.get("way"), MESSAGE_WAYS) or _way(row.get("type"), (Way.PHONE,)),
+            way=way,
             phone=phone,
             email=email,
+            to_say=clean_line(to_say, MAX_REQUEST_CHARS),
+            language=_language(row.get("language")) if way is Way.PHONE else "",
         )
     booked = _BOOKINGS[kind]
     if booked is BookingKind.TABLE and plain(what) in (*_NOT_A_WISH, plain(place)):
@@ -332,6 +346,11 @@ def _type_of(row: Mapping[str, Any]) -> str:
     return EVENT_TYPE if is_timed else kind
 
 
+def _language(value: object) -> str:
+    """Une langue qu'Iris parle. Vide sinon : ce sera la sienne."""
+    return _LANGUAGES.get(plain(_word(value)), "")
+
+
 def _word(value: object) -> str:
     return clean_line(value, MAX_SHORT_CHARS).lower()
 
@@ -341,7 +360,7 @@ def _text(value: object, *, words: tuple[str, ...], written: str) -> str:
 
     Les liens, adresses et numéros qu'elle ajoute n'y restent pas.
     """
-    text = value.translate(_TYPED_SIGNS) if isinstance(value, str) else ""
+    text = value.translate(TYPED_SIGNS) if isinstance(value, str) else ""
     if text.strip() in _ERASED:
         return ""
     # Nettoyé avant : un signe invisible au milieu d'un lien le ferait passer.

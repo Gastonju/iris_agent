@@ -17,6 +17,7 @@ from shared.actions import (
     NewEvent,
     NewTask,
     Step,
+    StepProblem,
     StepStatus,
     is_call,
     is_correctable,
@@ -61,6 +62,33 @@ ALREADY_NOTED = "Ce qui est déjà noté se change dans « Calendrier » ou « �
 PARTLY_READ = (
     "Iris n'a peut-être pas tout noté. Compare avec ta demande, et redemande ce qui manque."
 )
+# Pourquoi un appel où Iris parlait n'a pas abouti.
+CALL_PROBLEMS = {
+    StepProblem.NOT_CALLED: (
+        "Iris n'a pas lancé l'appel. Si tu l'as lancé toi-même, à toi de parler. Sinon, vérifie "
+        "que ton micro n'est pas coupé et que ton téléphone est relié à « Mobile connecté », puis "
+        "réessaie."
+    ),
+    StepProblem.NO_ANSWER: "Personne n'a répondu.",
+    StepProblem.NOTHING_HEARD: (
+        "Iris n'a rien entendu : personne n'a répondu, ou le son est resté sur ton téléphone. Si "
+        "l'appel dure encore, continue toi-même : ton micro est de retour."
+    ),
+    StepProblem.CALL_CUT: "L'appel s'est arrêté avant qu'Iris ait sa réponse.",
+    StepProblem.AI_FAILED: (
+        "L'IA n'a pas répondu à temps. Iris s'est excusée et a dit que tu rappellerais."
+    ),
+    StepProblem.CALL_BROKEN: (
+        "Iris n'arrive plus à entendre ou à parler. Si l'appel dure encore, continue toi-même, et "
+        "vérifie que ton micro n'est pas coupé dans Windows : plus rien ne s'entendrait."
+    ),
+    StepProblem.NOT_READY: (
+        "Iris n'a pas réussi à se préparer. Personne n'a été appelé. Réessaie, ou redémarre Iris."
+    ),
+    StepProblem.ALREADY_ON_CALL: (
+        "Un appel est déjà en cours dans « Mobile connecté ». Termine-le, puis réessaie."
+    ),
+}
 TELL_THE_PLACE = "Si tu avais déjà réservé, préviens le lieu toi-même."
 _ASKED = "Je voudrais réserver {wanted}, {when}."
 _ASKED_IN_ITS_WORDS = "Je voudrais faire une réservation : {wanted}, {when}."

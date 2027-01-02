@@ -18,14 +18,17 @@ from typing import Any
 
 from PySide6.QtCore import QLocale, QObject, Signal
 
+from modules.autonomous_actions.use_cases.call_talk import Errand
 from modules.autonomous_actions.use_cases.carry_out import (
     after_saving,
+    after_talking,
     carry_out,
     event_of,
     leaves_text_out,
     past_of,
     show,
 )
+from modules.autonomous_actions.use_cases.hold_call import CallEnd, CallResult
 from modules.autonomous_actions.use_cases.links import call_link
 from modules.autonomous_actions.use_cases.ports import (
     Desktop,
@@ -33,6 +36,7 @@ from modules.autonomous_actions.use_cases.ports import (
     Interpreter,
     Notebook,
     Reading,
+    Talker,
 )
 from modules.autonomous_actions.use_cases.recipient import named, with_contact
 from modules.autonomous_actions.use_cases.reply import reply_about
@@ -52,7 +56,9 @@ from shared.actions import (
     StepStatus,
     Way,
     as_agreed,
+    is_call,
     is_correctable,
+    is_led_by_iris,
     missing_fields,
 )
 from shared.agenda import Saved
@@ -63,7 +69,12 @@ from shared.contact_accounts import ContactAccountControls
 from shared.i18n import tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
-from shared.launcher.actions_controls import HandsFreeControls, VoiceControls, VoiceState
+from shared.launcher.actions_controls import (
+    HandsFreeControls,
+    TalkNeed,
+    VoiceControls,
+    VoiceState,
+)
 from shared.module_status import ModuleStatus
 from shared.phone_number import tidy_phone
 
@@ -128,6 +139,8 @@ class AutonomousActions(QObject):
         self._settings, self._voice, self._accounts = settings, voice, accounts
         # Liée après coup par `attach_hands_free` : l'écoute a besoin du module, déjà construit.
         self._hands_free: HandsFreeControls | None = None
+        # Liée après coup aussi, par `attach_talker`.
+        self._talker: Talker | None = None
         self._country = country if country is not None else _system_country()
         self._now = now
         self._enabled = settings is None or settings.get(_ENABLED_SETTING) is not False
@@ -154,8 +167,19 @@ class AutonomousActions(QObject):
     # ─── Marche, arrêt et réglages ────────────────────────────────────────────
 
     def stop(self) -> None:
-        """N'attend plus rien et ferme le micro. Le réglage de la personne ne change pas."""
+        """N'attend plus rien et ferme le micro, une fois l'appel raccroché. Avant de fermer Iris.
+
+        Le réglage ne change pas.
+        """
+        self._pause()
+        if self._talker is not None:
+            self._talker.stop()
+
+    def _pause(self) -> None:
+        """Sans attendre : raccrocher prend plusieurs secondes, et figerait la fenêtre."""
         self._forget_request()
+        if self._talker is not None:
+            self._talker.hang_up()
         if self._voice is not None:
             self._voice.cancel()
 
@@ -170,7 +194,7 @@ class AutonomousActions(QObject):
         if self._settings is not None:
             self._settings.set(_ENABLED_SETTING, enabled)
         if not enabled:
-            self.stop()
+            self._pause()
         self.changed.emit()
 
     @property
@@ -183,6 +207,9 @@ class AutonomousActions(QObject):
         self._consents.set_consent(_CONSENT, granted=granted)
         if not granted:
             self._forget_request()
+            if self._talker is not None:
+                # Sans l'IA, Iris ne ferait que s'excuser auprès de quelqu'un.
+                self._talker.hang_up()
         self.changed.emit()
 
     @property
@@ -207,6 +234,24 @@ class AutonomousActions(QObject):
             hands_free: L'écoute que l'écran des réglages montrera.
         """
         self._hands_free = hands_free
+
+    @property
+    def can_talk(self) -> bool:
+        """Iris sait parler à la place de la personne dans un appel, sur ce système."""
+        return self._talker is not None
+
+    @property
+    def is_talking(self) -> bool:
+        """Iris est au téléphone à la place de la personne."""
+        return self._talker is not None and self._talker.is_busy
+
+    def attach_talker(self, talker: Talker) -> None:
+        """Lie ce qui parle dans un appel.
+
+        Args:
+            talker: Un `AiCall`.
+        """
+        self._talker = talker
 
     # ─── Demander ─────────────────────────────────────────────────────────────
 
@@ -358,7 +403,14 @@ class AutonomousActions(QObject):
                 corrected = replace(corrected, id=next(self._ids), is_corrected=False)
             touched[corrected.id] = corrected
         for action in reading.added:
-            step = Step(next(self._ids), self._completed(action, contacts))
+            # Une fiche vide de la même sorte attendait : elle resterait à côté, pour rien.
+            empty = (
+                id_
+                for id_, step in self._steps.items()
+                if id_ not in touched and _is_empty_for(step, action)
+            )
+            id_ = next(empty, None) or next(self._ids)
+            step = Step(id_, self._completed(action, contacts))
             touched[step.id] = step
         self._steps |= touched
         if touched or dropped:
@@ -478,16 +530,49 @@ class AutonomousActions(QObject):
             return False
         if missing_fields(step.action, self._now()):
             return False
+        # Une réservation par téléphone n'appelle pas encore : elle montre d'abord quoi dire.
+        if is_call(step.action) and self.call_need(step.action) is not None:
+            return False
         # Avant d'agir : ouvrir un lien peut laisser passer le clic suivant.
         step = replace(step, status=StepStatus.WORKING, problem=None, is_corrected=False)
         self._put(step)
         if isinstance(step.action, NewEvent):
             self._save(step, StepStatus.DRAFT)
+        elif self._talker is not None and is_led_by_iris(step.action):
+            self._talk(step, step.action, self._talker)
         else:
             name = self._notebook.booking_name
             self._settle(carry_out(step, name, self._desktop, self._diary))
         self.changed.emit()
         return True
+
+    def call_need(self, action: Action) -> TalkNeed | None:
+        """Ce qui empêche cet appel. `None` : rien, ou ce n'est pas un appel."""
+        if self._talker is None or getattr(action, "way", None) is not Way.PHONE:
+            return None
+        if self._talker.is_busy:
+            return TalkNeed.BUSY
+        if not is_led_by_iris(action):
+            return None
+        if not self.booking_name.strip():
+            return TalkNeed.NAME
+        if not self.ai_consent_granted:
+            return TalkNeed.CONSENT
+        return self._talker.need_in(action.language)
+
+    def _talk(self, step: Step, message: Message, talker: Talker) -> None:
+        """Iris appelle et parle. La fiche attend la fin de l'appel."""
+        link = call_link(message.phone)
+        if link is None:
+            self._settle(after_talking(step, CallResult(CallEnd.NOT_CALLED)))
+            return
+        errand = Errand(message.to_say, self.booking_name, message.recipient, message.language)
+        dial = partial(self._desktop.open, link.address)
+        talker.start(errand, dial, partial(self._on_talked, step))
+
+    def _on_talked(self, step: Step, result: CallResult) -> None:
+        self._settle(after_talking(step, result))
+        self.changed.emit()
 
     def call(self, contact: Contact) -> bool:
         """Demande l'appel tout de suite, sans fiche. Seulement si la personne vient de le dire.
@@ -499,7 +584,12 @@ class AutonomousActions(QObject):
             Faux si rien n'est parti.
         """
         link = call_link(contact.phone)
-        if link is None or not self._enabled or contact not in self._notebook.contacts:
+        if (
+            link is None
+            or not self._enabled
+            or self.is_talking
+            or contact not in self._notebook.contacts
+        ):
             return False
         if not self._desktop.open(link.address):
             return False
@@ -518,6 +608,8 @@ class AutonomousActions(QObject):
         if step is None or not self._enabled:
             return
         if step.status not in (StepStatus.OPENED, StepStatus.DONE):
+            return
+        if self.is_talking and getattr(step.action, "way", None) is Way.PHONE:
             return
         shown = show(step, self._notebook.booking_name, self._desktop)
         # Ouvrir peut laisser passer un autre clic, qui a retiré ou terminé la fiche.
@@ -655,6 +747,18 @@ class AutonomousActions(QObject):
 
 def _system_country() -> str:
     return QLocale.territoryToCode(QLocale.system().territory())
+
+
+def _is_empty_for(step: Step, action: Action) -> bool:
+    """La personne a ouvert cette fiche, sans rien y écrire, pour la même sorte de chose."""
+    empty: Action
+    if isinstance(action, Booking):
+        empty = Booking(action.kind)
+    elif isinstance(action, Message):
+        empty = Message(way=Way.PHONE) if is_call(action) else Message()
+    else:
+        empty = type(action)()
+    return step.status is StepStatus.DRAFT and step.action == empty
 
 
 def _is_another(before: Step, after: Step) -> bool:

@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 
 import shiboken6
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -17,7 +17,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.action_texts import booking_request, question_about, summary_of, title_of
+from shared.action_texts import (
+    CALL_PROBLEMS,
+    booking_request,
+    question_about,
+    summary_of,
+    title_of,
+)
 from shared.actions import (
     Action,
     Booking,
@@ -33,10 +39,11 @@ from shared.actions import (
     is_call,
     is_correctable,
     is_filled,
+    is_led_by_iris,
     missing_fields,
 )
 from shared.i18n import tr
-from shared.launcher.actions_controls import ActionsControls
+from shared.launcher.actions_controls import ActionsControls, TalkNeed
 from shared.launcher.actions_fields import breakable, make_main_button, make_plain_button
 from shared.launcher.actions_form import ActionFields
 from shared.launcher.fit_row import FitRow
@@ -94,6 +101,12 @@ _TO_CALL = (
     "Appelle avec ton téléphone, par l'appli d'appels de ton PC, comme « Mobile connecté » sous "
     "Windows. C'est toi qui parles.",
 )
+_IRIS_CALLS = (
+    "Confirmer : Iris appelle",
+    "Iris appelle avec ton téléphone, dit ton nom et que c'est une IA, puis parle à ta place. Ce "
+    "qu'elle entend est transformé en texte sur ton PC, puis envoyé à l'IA (Groq). L'appel n'est "
+    "pas enregistré. Tu peux reprendre la main à tout moment.",
+)
 _TO_COPY = ("Confirmer et copier le texte", "Copie le message. Tu le colles où tu veux.")
 _TO_AGENDA = (
     "Confirmer et ajouter à l'agenda",
@@ -106,7 +119,7 @@ _TO_TASKS_AND_ACCOUNT = (
 )
 OUTCOMES = (
     *(_IN_MAPS, _IN_SEARCH, _BY_PHONE, _BOOK_BY_EMAIL, _IN_WHATSAPP, _IN_WHATSAPP_TO_SOMEONE),
-    *(_IN_EMAIL, _IN_EMAIL_TO_SOMEONE, _TO_CALL, _TO_COPY),
+    *(_IN_EMAIL, _IN_EMAIL_TO_SOMEONE, _TO_CALL, _IRIS_CALLS, _TO_COPY),
     *(_TO_AGENDA, _TO_TASKS, _TO_TASKS_AND_ACCOUNT),
 )
 OPENED_TEXTS = {
@@ -156,19 +169,56 @@ _IN_TASKS = "C'est dans « À faire »."
 _COPIED = "Le message est copié. Colle-le où tu veux."
 _SENT = "C'est envoyé."
 _CALLED = "C'est fait."
+_SAVING = "Iris l'ajoute à ton agenda…"
+_TALKING = "Iris s'occupe de l'appel. Suis-le sur la carte, dans le coin de ton écran."
+NEED_TEXTS = {
+    TalkNeed.BUSY: "Iris est déjà au téléphone. Attends la fin de l'appel.",
+    TalkNeed.NAME: (
+        "Iris doit dire pour qui elle appelle : écris ton nom dans l'onglet « Réglages »."
+    ),
+    TalkNeed.CONSENT: (
+        "Pour parler à ta place, Iris a besoin de ton accord pour l'IA : clique sur « Accepter », "
+        "en haut de cette page."
+    ),
+    TalkNeed.PHONE: (
+        "Pour appeler à ta place, Iris se sert de ton téléphone : relie-le à « Mobile connecté », "
+        "sur ce PC, Bluetooth allumé."
+    ),
+    TalkNeed.HEADSET: (
+        "Déconnecte ton casque Bluetooth de ce PC : « Mobile connecté » ne sait pas appeler avec "
+        "lui."
+    ),
+    TalkNeed.MICROPHONE: (
+        "Ton micro est coupé dans Windows (Paramètres, Système, Son) : réactive-le, sinon Iris "
+        "n'entend rien de l'appel. Il ne sera pas transmis."
+    ),
+    TalkNeed.EAR: (
+        "Clique sur « Télécharger », en haut de cette page : Iris pourra comprendre ce qu'on lui "
+        "répond."
+    ),
+    TalkNeed.VOICE: (
+        "La voix d'Iris manque dans cette langue. Choisis l'autre, ou réinstalle Iris."
+    ),
+}
+# Réglé hors d'Iris, sans qu'elle en soit prévenue.
+_SEEN_BY_LOOKING = (TalkNeed.PHONE, TalkNeed.HEADSET, TalkNeed.MICROPHONE)
+_LOOK_AGAIN_MS = 1_000
+_OR_SPEAK = "Pour parler toi-même, efface « Quoi dire »."
 CARD_TEXTS = (
     *(_CONFIRM, _BOOKING_EMAIL_OPENED, _TEXT_TO_COPY, _TEXT_COPIED, _THEN_BOOKED, _THEN_SENT),
     *(_NOT_OPENED_DRAFT, _NOT_OPENED, _NOT_SAVED, _REFUSED, _CHANGED),
     *(_ONLY_HERE, _IN_AGENDA, _IN_TASKS, _COPIED, _SENT),
-    *(_CALL_OPENED, _THEN_CALLED, _NO_CALL_APP, _CALLED),
+    *(_CALL_OPENED, _THEN_CALLED, _NO_CALL_APP, _CALLED, _SAVING, _TALKING, _OR_SPEAK),
+    *NEED_TEXTS.values(),
 )
 
 
-def outcome_of(action: Action) -> tuple[str, str]:
+def outcome_of(action: Action, *, can_talk: bool = False) -> tuple[str, str]:
     """Le bouton qui confirme une fiche, et ce qui va se passer (textes sources en français).
 
     Args:
         action: La fiche. Un message sans moyen choisi n'a encore rien à annoncer.
+        can_talk: Iris sait parler dans un appel, sur ce système.
     """
     if isinstance(action, NewEvent):
         return _TO_AGENDA
@@ -183,7 +233,7 @@ def outcome_of(action: Action) -> tuple[str, str]:
     if action.way is Way.EMAIL:
         return _IN_EMAIL if action.email else _IN_EMAIL_TO_SOMEONE
     if action.way is Way.PHONE:
-        return _TO_CALL
+        return _IRIS_CALLS if can_talk and is_led_by_iris(action) else _TO_CALL
     return _TO_COPY if action.way is Way.COPY else (_CONFIRM, "")
 
 
@@ -210,6 +260,14 @@ class StepCard(QWidget):
         self._fields: ActionFields | None = None
         # Ce qu'il faut dire au téléphone : suit l'heure corrigée.
         self._speech: QLabel | None = None
+        # Ce qui empêche l'appel, tel que la carte le montre.
+        self._need: TalkNeed | None = None
+        # Le téléphone et le casque changent sans que le module le sache.
+        self._until_ready = QTimer(self)
+        self._until_ready.setInterval(_LOOK_AGAIN_MS)
+        self._until_ready.timeout.connect(lambda: self.follow(self._step))
+        # « Appeler à nouveau », et pourquoi il est éteint.
+        self._call_again: QPushButton | None = None
         # Reçoit le clavier quand le bouton choisi disparaît : la touche Tab repart d'ici.
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._layout = QVBoxLayout(self)
@@ -229,6 +287,9 @@ class StepCard(QWidget):
         """
         seen, self._step = self._step, step
         if step == seen:
+            if self._fields is not None and self._need != self._call_need(self._fields.action):
+                self._show_fields()
+            self._show_busy()
             return False
         is_typed = self._fields is not None and step.action == self._fields.action
         if step.status is StepStatus.OPENED:
@@ -257,7 +318,7 @@ class StepCard(QWidget):
             # Quitter un champ peut encore le changer : la fiche affichée n'est plus celle-là.
             self._fields.blockSignals(True)
             self._fields = None
-        self._speech = None
+        self._speech = self._call_again = None
         theme, step = self._theme, self._step
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         column = fill_card(card, spacing=12)
@@ -270,6 +331,7 @@ class StepCard(QWidget):
         # Une fois rangé dans la page : avant, un texte montré s'ouvrirait comme une fenêtre.
         self._show_head(step.action)
         self._show_fields()
+        self._show_busy()
         if had_focus:
             self.setFocus()
         self.rebuilt.emit()
@@ -298,9 +360,12 @@ class StepCard(QWidget):
         for label in (self._title, self._summary, self._changed):
             texts.addWidget(label)
         if step.status is StepStatus.WORKING:
-            texts.addWidget(make_paragraph(tr("Iris l'ajoute à ton agenda…"), theme.teal))
+            doing = _TALKING if is_call(step.action) else _SAVING
+            texts.addWidget(make_paragraph(tr(doing), theme.teal))
         elif is_done:
-            texts.addWidget(make_paragraph(tr(_done_text(step)), theme.slate_600))
+            # Ce que l'autre a répondu à Iris est déjà dans sa langue.
+            done = breakable(step.result) or tr(_done_text(step))
+            texts.addWidget(make_paragraph(done, theme.slate_600))
         row.addLayout(texts, 1)
         if is_done:
             if isinstance(step.action, Message) and step.action.way is Way.COPY:
@@ -324,7 +389,13 @@ class StepCard(QWidget):
     def _build_draft(self, column: QVBoxLayout, step: Step) -> None:
         theme = self._theme
         actions = self._actions
-        self._fields = ActionFields(theme, step.action, actions.contacts, actions.contacts_named)
+        self._fields = ActionFields(
+            theme,
+            step.action,
+            actions.contacts,
+            actions.contacts_named,
+            can_talk=actions.can_talk,
+        )
         self._fields.edited.connect(self._on_edited)
         column.addWidget(self._fields)
         self._question = make_paragraph("", theme.amber_dark, bold=True)
@@ -355,22 +426,37 @@ class StepCard(QWidget):
             self._speech.setText(self._what_to_say(action))
 
     def _show_draft(self, action: Action, missing: Sequence[Field]) -> None:
-        button, outcome = outcome_of(action)
+        button, outcome = outcome_of(action, can_talk=self._actions.can_talk)
         if self._actions.leaves_text_out(action):
             outcome = _TEXT_TO_COPY
+        self._need = self._call_need(action)
+        if self._need in _SEEN_BY_LOOKING:
+            self._until_ready.start()
+        else:
+            self._until_ready.stop()
+        questions = [question_about(action, missing)]
+        if self._need is not None:
+            # Dire ce qu'il faut d'abord suffit.
+            questions.append(tr(NEED_TEXTS[self._need]))
+            if is_led_by_iris(action) and self._need is not TalkNeed.BUSY:
+                questions.append(tr(_OR_SPEAK))
+            outcome = ""
         # S'il manque quelque chose, le dire suffit.
         trouble = _REFUSED if self._is_refused and not missing else _trouble_of(self._step)
         for label, text in (
-            (self._question, question_about(action, missing)),
+            (self._question, " ".join(filter(None, questions))),
             (self._trouble, tr(trouble)),
             (self._outcome, tr(outcome)),
         ):
             label.setText(text)
             label.setVisible(bool(text))
         self._confirm_button.setText(tr(button))
-        self._confirm_button.setEnabled(not missing)
+        self._confirm_button.setEnabled(not missing and self._need is None)
         for part in (self._confirm_button, self._drop_button):
             part.setAccessibleName(f"{part.text()} : {title_of(action)}")
+
+    def _call_need(self, action: Action) -> TalkNeed | None:
+        return self._actions.call_need(action) if is_call(action) else None
 
     def _on_edited(self) -> None:
         if self._fields is None:
@@ -387,7 +473,8 @@ class StepCard(QWidget):
         # Le module a pu fermer l'écran entre-temps.
         if is_agreed or not shiboken6.isValid(self) or self._step.status is not StepStatus.DRAFT:
             return
-        self._is_refused = True
+        # Un casque vient de se relier : la fiche dit déjà quoi faire, et rien n'y a changé.
+        self._is_refused = self._call_need(self._step.action) is None
         # La fiche du module, et non celle d'avant : c'est elle qu'il faut relire.
         self._rebuild()
 
@@ -420,7 +507,20 @@ class StepCard(QWidget):
             place = 1 if is_open else 0
             buttons.insert(place, self._button(again, self._open_again, is_main=not is_open))
         buttons.append(self._button(tr("Retirer"), self._drop))
+        if again and by_phone:
+            self._call_again = buttons[place]
+            self._busy = make_paragraph(tr(NEED_TEXTS[TalkNeed.BUSY]), theme.amber_dark, bold=True)
+            self._busy.hide()
+            column.addWidget(self._busy)
         column.addLayout(_buttons_row(*buttons))
+
+    def _show_busy(self) -> None:
+        """Un second appel prendrait la place de celui d'Iris."""
+        if self._call_again is None:
+            return
+        is_busy = self._actions.call_need(self._step.action) is TalkNeed.BUSY
+        self._call_again.setEnabled(not is_busy)
+        self._busy.setVisible(is_busy)
 
     def _build_speech(self, booking: Booking) -> QWidget:
         """Ce qu'il faut dire au téléphone."""
@@ -497,6 +597,8 @@ def _trouble_of(step: Step) -> str:
     """Pourquoi rien n'a abouti (texte source en français), vide si tout va bien."""
     if step.problem is StepProblem.NOT_SAVED:
         return _NOT_SAVED
+    if step.problem in CALL_PROBLEMS:
+        return CALL_PROBLEMS[step.problem]
     if step.problem is StepProblem.NOT_OPENED:
         if isinstance(step.action, Booking | Message) and step.action.way is Way.PHONE:
             return _NO_CALL_APP

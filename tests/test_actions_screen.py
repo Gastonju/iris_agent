@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 from modules.autonomous_actions.use_cases.ports import Reading
 from shared.action_texts import (
     ALREADY_NOTED,
+    CALL_PROBLEMS,
     NOT_UNDERSTOOD,
     NOTHING_TO_CHANGE,
     PARTLY_READ,
@@ -88,7 +89,7 @@ from shared.launcher.actions_ask_page import (
     BLANKS,
     EXAMPLES,
 )
-from shared.launcher.actions_controls import VoiceState
+from shared.launcher.actions_controls import TalkNeed, VoiceState
 from shared.launcher.actions_screen import TABS, ActionsScreen
 from shared.launcher.actions_step_card import StepCard
 from shared.launcher.ai_uses import AI_USES
@@ -784,9 +785,12 @@ def test_without_the_ai_the_cards_still_work(show: Show) -> None:
 def test_what_leaves_for_the_ai_is_said_exactly() -> None:
     """Le nom écrit dans une fiche part, une réservation ouverte aussi : seule la liste reste."""
     (sends,) = (use.sends for use in AI_USES if use.feature is ConsentFeature.CLOUD_ACTIONS)
-    for told in (sends, ACTIONS_AI_DESCRIPTION):
+    said = "ce que cette personne dit pendant l'appel"
+    for told, heard in ((sends, "ce qu'elle entend"), (ACTIONS_AI_DESCRIPTION, said)):
         assert "ni ta liste de contacts" in told and "ni tes contacts" not in told
         assert "les fiches pas encore terminées" in told and told in _EN_TRANSLATIONS
+        # Un appel mené par Iris : ce que la personne y a écrit part aussi, et ce qui s'entend.
+        assert "Quand Iris téléphone" in told and "« Quoi dire »" in told and heard in told
 
 
 def test_a_paused_module_offers_to_start_again(show: Show) -> None:
@@ -837,6 +841,28 @@ def test_a_card_can_be_filled_by_hand(show: Show, name: str, blank: Action) -> N
     assert actions.confirmed == []
 
 
+def test_the_call_already_prepared_is_shown_instead_of_an_empty_one(show: Show) -> None:
+    """« Appel » s'est pris pour le bouton qui appelle : il ouvrait une deuxième fiche, vide."""
+    actions = FakeActions(_TO_CALL, TABLE, TABLE, TABLE)
+    screen = show(actions)
+    _click(screen, "Appel")
+    assert [step.action for step in actions.steps] == [_TO_CALL, TABLE, TABLE, TABLE]
+    assert _is_in_view(_cards(screen)[0])
+    # Celle-là est partie : un autre appel se prépare.
+    actions.put(1, status=StepStatus.OPENED)
+    _click(screen, "Appel")
+    assert actions.steps[-1].action == Message(way=Way.PHONE) and len(actions.steps) == 5
+
+
+@pytest.mark.parametrize(("name", "blank"), BLANKS)
+def test_an_empty_card_is_not_opened_twice(show: Show, name: str, blank: Action) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    _click(screen, name)
+    _click(screen, name)
+    assert [step.action for step in actions.steps] == [blank]
+
+
 @pytest.mark.parametrize(
     ("action", "name", "typed", "expected"),
     [
@@ -869,6 +895,7 @@ def test_a_card_can_be_filled_by_hand(show: Show, name: str, blank: Action) -> N
             "+44 20 7946 0958",
             replace(MESSAGE, phone="+442079460958"),
         ),
+        (_TO_CALL, "Quoi dire", "S'il\nvient", replace(_TO_CALL, to_say="S'il vient")),
         (_EMAIL, "Objet", "Vendredi", replace(_EMAIL, subject="Vendredi")),
         (_EMAIL, "Adresse e-mail", "", replace(_EMAIL, email="")),
         # Mal recopié, un numéro reste tel quel : sans sa lettre, il serait celui d'un autre.
@@ -1125,6 +1152,13 @@ def test_a_missing_field_stops_being_shown_once_filled(show: Show) -> None:
             "Appelle avec ton téléphone, par l'appli d'appels de ton PC, comme « Mobile connecté » "
             "sous Windows. C'est toi qui parles.",
         ),
+        (
+            replace(_TO_CALL, to_say="Demander s'il vient"),
+            "Confirmer : Iris appelle",
+            "Iris appelle avec ton téléphone, dit ton nom et que c'est une IA, puis parle à ta "
+            "place. Ce qu'elle entend est transformé en texte sur ton PC, puis envoyé à l'IA "
+            "(Groq). L'appel n'est pas enregistré. Tu peux reprendre la main à tout moment.",
+        ),
         (_COPY, "Confirmer et copier le texte", "Copie le message. Tu le colles où tu veux."),
     ],
 )
@@ -1137,6 +1171,135 @@ def test_the_card_says_what_a_click_will_do(
     _click(screen, button)
     # Exactement ce qui est affiché.
     assert actions.confirmed == [action]
+
+
+_IRIS_TALKS = replace(_TO_CALL, to_say="Demander s'il vient")
+
+
+def test_what_to_say_is_only_asked_for_a_call(show: Show) -> None:
+    """Et seulement là où Iris sait parler dans un appel."""
+    for action, can_talk, is_shown in (
+        (_TO_CALL, True, True),
+        (_TO_CALL, False, False),
+        (MESSAGE, True, False),
+    ):
+        actions = FakeActions(action)
+        actions.can_talk = can_talk
+        shown = shown_text(show(actions)).splitlines()
+        assert ("Quoi dire" in shown) is is_shown
+    # Ailleurs, un appel reste un appel : la personne parle.
+    actions = FakeActions(_IRIS_TALKS)
+    actions.can_talk = False
+    assert shown_button(show(actions), "Confirmer et appeler").isEnabled()
+
+
+def test_the_language_of_a_call_is_the_one_of_iris_until_another_is_chosen(show: Show) -> None:
+    actions = FakeActions(_IRIS_TALKS)
+    screen = show(actions)
+    assert shown_button(screen, "Français").isChecked()
+    _click(screen, "English")
+    assert actions.steps[0].action == replace(_IRIS_TALKS, language="en")
+    assert shown_button(screen, "English").isChecked()
+    assert not shown_button(screen, "Français").isChecked()
+    # Une fiche refaite montre le choix, et non la langue d'Iris.
+    assert shown_button(show(actions), "English").isChecked()
+
+
+def test_the_language_is_only_asked_when_iris_talks(show: Show) -> None:
+    screen = show(FakeActions(_TO_CALL))
+    assert "Langue de l'appel" not in shown_text(screen)
+    _write(_named(screen, "Quoi dire"), "Demander s'il vient")
+    assert "Langue de l'appel" in shown_text(screen)
+    _write(_named(screen, "Quoi dire"), "")
+    assert "Langue de l'appel" not in shown_text(screen)
+
+
+@pytest.mark.parametrize("need", [TalkNeed.PHONE, TalkNeed.HEADSET, TalkNeed.MICROPHONE])
+def test_the_card_sees_what_changes_outside_iris(
+    show: Show, monkeypatch: pytest.MonkeyPatch, need: TalkNeed
+) -> None:
+    """Un casque s'éteint, un micro se rouvre, sans que le module le sache."""
+    monkeypatch.setattr(actions_step_card, "_LOOK_AGAIN_MS", 1)
+    actions = FakeActions(_IRIS_TALKS)
+    actions.need = need
+    screen = show(actions)
+    button = shown_button(screen, "Confirmer : Iris appelle")
+    assert not button.isEnabled()
+    actions.need = None
+    QTest.qWait(50)
+    assert button.isEnabled() and actions_step_card.NEED_TEXTS[need] not in shown_text(screen)
+
+
+def test_a_headset_connected_just_before_the_click_is_the_only_reason(show: Show) -> None:
+    actions = FakeActions(_IRIS_TALKS)
+    screen = show(actions)
+    button = shown_button(screen, "Confirmer : Iris appelle")
+    actions.need = TalkNeed.HEADSET
+    button.click()
+    text = shown_text(screen)
+    assert actions_step_card.NEED_TEXTS[TalkNeed.HEADSET] in text
+    assert "venait de changer" not in text
+
+
+@pytest.mark.parametrize("need", list(TalkNeed))
+def test_the_card_says_what_iris_needs_to_talk(show: Show, need: TalkNeed) -> None:
+    actions = FakeActions(_IRIS_TALKS)
+    actions.need = need
+    screen = show(actions)
+    assert not shown_button(screen, "Confirmer : Iris appelle").isEnabled()
+    text = shown_text(screen)
+    assert actions_step_card.NEED_TEXTS[need] in text
+    # Une seule chose à lire : ce qu'il faut faire d'abord.
+    assert "Tu peux reprendre la main" not in text
+    assert ("efface « Quoi dire »" in text) is (need is not TalkNeed.BUSY)
+    # Réglé ailleurs : la fiche le remarque sans qu'on y touche.
+    actions.need = None
+    actions.changed.emit()
+    assert shown_button(screen, "Confirmer : Iris appelle").isEnabled()
+
+
+def test_a_normal_call_only_waits_for_the_line(show: Show) -> None:
+    actions = FakeActions(_TO_CALL)
+    actions.need = TalkNeed.PHONE
+    screen = show(actions)
+    assert shown_button(screen, "Confirmer et appeler").isEnabled()
+    actions.need = TalkNeed.BUSY
+    actions.changed.emit()
+    assert not shown_button(screen, "Confirmer et appeler").isEnabled()
+
+
+@pytest.mark.parametrize("action", [_TO_CALL, _CALL], ids=["appel", "réservation"])
+def test_a_second_call_waits_for_the_one_of_iris(show: Show, action: Action) -> None:
+    actions = FakeActions(action)
+    screen = show(actions)
+    actions.put(1, status=StepStatus.OPENED)
+    busy = actions_step_card.NEED_TEXTS[TalkNeed.BUSY]
+    name = "Appeler à nouveau" if isinstance(action, Message) else "Appeler le 0476000000"
+    assert shown_button(screen, name).isEnabled() and busy not in shown_text(screen)
+    actions.need = TalkNeed.BUSY
+    actions.changed.emit()
+    assert not shown_button(screen, name).isEnabled() and busy in shown_text(screen)
+
+
+def test_the_card_follows_a_call_led_by_iris(show: Show) -> None:
+    actions = FakeActions(_IRIS_TALKS)
+    screen = show(actions)
+    actions.put(1, status=StepStatus.WORKING)
+    assert "Iris s'occupe de l'appel." in shown_text(screen)
+    actions.put(1, status=StepStatus.DONE, result="Il vient à 20 h.")
+    assert "Il vient à 20 h." in shown_text(screen)
+    # La personne a repris la main : Iris n'a rien à rapporter.
+    actions.put(1, result="")
+    assert "C'est fait." in shown_text(screen)
+
+
+@pytest.mark.parametrize("problem", list(CALL_PROBLEMS))
+def test_a_failed_call_says_why_and_can_be_tried_again(show: Show, problem: StepProblem) -> None:
+    actions = FakeActions(_IRIS_TALKS)
+    screen = show(actions)
+    actions.put(1, problem=problem)
+    assert CALL_PROBLEMS[problem] in shown_text(screen)
+    assert shown_button(screen, "Confirmer : Iris appelle").isEnabled()
 
 
 def test_nothing_is_promised_before_a_way_is_chosen(show: Show) -> None:
@@ -2769,7 +2932,7 @@ def test_the_name_for_bookings_is_kept(show: Show) -> None:
     actions = FakeActions()
     actions.booking_name = "Martin"
     screen = show(actions, "Réglages")
-    name = _named(screen, "Nom pour les réservations")
+    name = _named(screen, "Ton nom")
     assert name.text() == "Martin"
     _write(name, "  Marie   Martin ")
     # Un autre changement n'efface pas ce qui se tape.
@@ -2948,7 +3111,7 @@ def test_what_the_pc_refuses_is_said(show: Show, monkeypatch: pytest.MonkeyPatch
     assert refused not in shown_text(screen) and actions.contacts == ()
 
     actions.is_disk_full = True
-    name = _named(screen, "Nom pour les réservations")
+    name = _named(screen, "Ton nom")
     _write(name, "Durand")
     QTest.keyClick(name, Qt.Key.Key_Return)
     assert refused in shown_text(screen) and name.text() == "Durand"
@@ -3128,7 +3291,7 @@ def test_a_broken_memory_can_start_over(show: Show, monkeypatch: pytest.MonkeyPa
     actions.can_start_over = True
     _click(screen, "Repartir à zéro")
     assert "Rien ne peut être retenu" not in shown_text(screen)
-    assert actions.contacts == () and _named(screen, "Nom pour les réservations").text() == ""
+    assert actions.contacts == () and _named(screen, "Ton nom").text() == ""
 
 
 def test_a_memory_that_opens_again_has_not_failed(
@@ -3344,6 +3507,7 @@ def test_every_text_exists_in_english() -> None:
     ):
         texts |= set(names.values())
     texts |= {actions_form.TO_FILL, actions_form.WHICH_ONE, actions_form.MORE_PEOPLE}
+    texts |= {actions_form.TO_SAY_HINT, *CALL_PROBLEMS.values()}
     texts |= set(actions_step_card.CARD_TEXTS)
     texts |= {actions_fields.TOO_LONG, actions_ask_page.CORRECTION, actions_ask_page.TO_READ_AGAIN}
     texts |= {text for outcome in actions_step_card.OUTCOMES for text in outcome}

@@ -68,8 +68,8 @@ class Ear:
         """
         self.directory = directory if directory is not None else ear_dir()
         self._model: TextResultsAsrAdapter | None = None
-        # « Hi Iris » s'en sert à tout moment : recharger prendrait plusieurs secondes.
-        self.stays_awake = False
+        # Qui s'en sert à tout moment, comme « Hi Iris » : recharger prendrait plusieurs secondes.
+        self.awake_for: set[str] = set()
         self._lock = Lock()
 
     @property
@@ -106,9 +106,9 @@ class Ear:
                 raise EarError(type(error).__name__) from None
 
     def rest(self) -> None:
-        """Rend la mémoire (un gigaoctet), sauf si `stays_awake`. Le modèle se rechargera."""
+        """Rend la mémoire (un gigaoctet), sauf si `awake_for` nomme quelqu'un."""
         with self._lock:
-            if not self.stays_awake:
+            if not self.awake_for:
                 self._model = None
 
     def _written(self, sounds: Sequence[bytes]) -> list[str]:

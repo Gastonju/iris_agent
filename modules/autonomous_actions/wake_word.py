@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 # Micro débranché, ou pris par la mise en veille : Iris le reprend toute seule.
 _RETRY_MS = 15_000
+_NAME = "wake-word"
 
 
 class WakeMicrophone(Protocol):
@@ -118,7 +119,7 @@ class WakeWord(QObject):
         sound, self._sound = self._sound, None
         if sound is not None:
             self._microphone.stop()
-        self._ear.stays_awake = False
+        self._ear.awake_for.discard(_NAME)
         if self._state is not WakeState.OFF:
             self._go(WakeState.OFF)
             # À part : l'oreille finit peut-être un morceau.
@@ -130,11 +131,11 @@ class WakeWord(QObject):
         if self._microphone.is_missing:
             self._lose_microphone()
             return
-        self._ear.stays_awake = True
+        self._ear.awake_for.add(_NAME)
         self._received_s = 0.0
         self._watch.start()
         self._go(WakeState.STARTING)
-        Thread(target=self._work, args=(sound,), name="wake-word", daemon=True).start()
+        Thread(target=self._work, args=(sound,), name=_NAME, daemon=True).start()
 
     def _check_microphone(self) -> None:
         """Après une mise en veille, un micro se tait parfois sans le dire : il est repris."""

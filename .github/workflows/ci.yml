@@ -55,8 +55,11 @@ jobs:
         # de la découverte de fichiers — passer le script explicitement.
         run: mypy . .github/scripts/review_pr.py
 
+      # Par groupes de fichiers, chacun dans son programme : la mémoire se libère entre deux.
+      # D'un bloc, GitHub a perdu deux fois le contact avec le Mac pendant les tests.
       - name: pytest
-        run: pytest -q
+        shell: bash
+        run: git ls-files 'tests/test_*.py' | xargs -n 25 pytest -q
 
   # Un seul résultat pour les trois machines : c'est lui que les règles de
   # `master` exigent (`.github/master-ruleset.json`), donc changer de machine

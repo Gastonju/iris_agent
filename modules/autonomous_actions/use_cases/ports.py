@@ -7,8 +7,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Protocol
 
+from modules.autonomous_actions.use_cases.call_talk import Errand
+from modules.autonomous_actions.use_cases.hold_call import CallResult
 from shared.actions import Action, Contact, PastAction
 from shared.agenda import Event, Saved
+from shared.launcher.actions_controls import TalkNeed
 from shared.task_kind import TaskKind
 
 
@@ -43,6 +46,39 @@ class Interpreter(Protocol):
         Raises:
             AiError: Pas de réponse utilisable.
         """
+        ...
+
+
+class Talker(Protocol):
+    """Iris parle à la place de la personne dans un appel. Un `AiCall`."""
+
+    @property
+    def is_busy(self) -> bool:
+        """Un appel se prépare, dure, ou se termine."""
+        ...
+
+    def need_in(self, language: str) -> TalkNeed | None:
+        """Ce qui manque à ce PC pour un appel dans cette langue. Vide : celle d'Iris."""
+        ...
+
+    def start(
+        self, errand: Errand, dial: Callable[[], bool], on_ended: Callable[[CallResult], None]
+    ) -> None:
+        """Appelle, puis parle. Seulement sur un clic de la personne.
+
+        Args:
+            errand: Pourquoi Iris appelle.
+            dial: Lance l'appel. Rend faux si aucune appli ne s'ouvre.
+            on_ended: Reçoit une fois, sur le fil Qt, ce que l'appel a donné.
+        """
+        ...
+
+    def hang_up(self) -> None:
+        """Se tait et raccroche, sans attendre que ce soit fait."""
+        ...
+
+    def stop(self) -> None:
+        """Comme `hang_up`, en attendant que ce soit fait. Bloquant."""
         ...
 
 

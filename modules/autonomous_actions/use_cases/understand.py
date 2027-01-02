@@ -27,6 +27,7 @@ from shared.actions import (
     NewEvent,
     NewTask,
     Way,
+    is_call,
 )
 from shared.ask_ai import LANGUAGE_NAMES, json_object
 from shared.clean_text import clean_line
@@ -66,6 +67,8 @@ SCHEMA = json_object(
             email=_TEXT,
             subject=_TEXT,
             text=_TEXT,
+            to_say=_TEXT,
+            language=_TEXT,
         ),
     },
     dropped={"type": "array", "items": _NUMBER},
@@ -126,6 +129,11 @@ vides. Jamais ceux de la personne qui demande (« mon numéro, c'est le… »).
 familier si elle l'est, poli si le destinataire le demande. Dans la langue de la demande, sauf si \
 elle en veut une autre ; si elle est trop courte pour le savoir, en {{language}}. Tu peux y dire \
 le lieu et l'heure des autres fiches. Vide si la personne ne dit pas de quoi parler.
+- `to_say` : pour un appel seulement, ce qu'il faut y demander ou y annoncer, en une phrase : \
+« Demander s'il est libre samedi » pour « appelle Ada et demande-lui si elle est libre samedi ». \
+Vide si la personne dit seulement qui appeler.
+- `language` : pour un appel seulement, la langue où parler, si la personne la dit : `en` pour \
+« appelle Ada en anglais », `fr` pour « en français ». Sinon vide.
 {MARK_RULE}"""
 
 
@@ -217,6 +225,9 @@ def _fields(draft: Action) -> dict[str, object]:
             "subject": draft.subject,
             "text": draft.text,
             "way": draft.way,
+            # Écrit pour un message, puis caché : il ne sert plus.
+            "to_say": draft.to_say if is_call(draft) else "",
+            "language": draft.language if is_call(draft) else "",
         }
     if isinstance(draft, NewEvent):
         place, _, city = draft.place.partition(DETAIL)

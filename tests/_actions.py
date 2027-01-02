@@ -11,6 +11,8 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication
 
 from modules.autonomous_actions.autonomous_actions import AutonomousActions
+from modules.autonomous_actions.use_cases.call_talk import Errand
+from modules.autonomous_actions.use_cases.hold_call import CallEnd, CallResult
 from modules.autonomous_actions.use_cases.ports import Reading
 from shared.actions import Action, Contact, PastAction, Step
 from shared.agenda import Event, Saved
@@ -18,7 +20,7 @@ from shared.app_settings import SettingsStore
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
-from shared.launcher.actions_controls import VoiceControls
+from shared.launcher.actions_controls import TalkNeed, VoiceControls
 from shared.task_kind import TaskKind
 
 NOW = datetime(2026, 12, 29, 18, 0)
@@ -166,6 +168,48 @@ class FakeDiary:
         if self.keeps_tasks:
             self.tasks.append((title, kind, due))
         return self.keeps_tasks
+
+
+class FakeTalker:
+    """Ce qui parle dans un appel : le test dit comment l'appel finit."""
+
+    def __init__(self) -> None:
+        self.is_busy = False
+        self.need: TalkNeed | None = None
+        # Les langues installées. Vide : celle d'Iris.
+        self.languages = {"", "fr", "en"}
+        self.errands: list[Errand] = []
+        # Combien de fois on a attendu que l'appel soit raccroché : la fenêtre se fige pendant.
+        self.waited = 0
+        self.dial: Callable[[], bool] = lambda: False
+        self._on_ended: Callable[[CallResult], None] = lambda _result: None
+
+    def need_in(self, language: str) -> TalkNeed | None:
+        """Voir `Talker`."""
+        return self.need if language in self.languages else TalkNeed.VOICE
+
+    def start(
+        self, errand: Errand, dial: Callable[[], bool], on_ended: Callable[[CallResult], None]
+    ) -> None:
+        """Voir `Talker`."""
+        self.is_busy = True
+        self.errands.append(errand)
+        self.dial, self._on_ended = dial, on_ended
+
+    def end(self, end: CallEnd, text: str = "") -> None:
+        """Termine l'appel."""
+        self.is_busy = False
+        self._on_ended(CallResult(end, text))
+
+    def hang_up(self) -> None:
+        """Voir `Talker`."""
+        if self.is_busy:
+            self.end(CallEnd.STOPPED)
+
+    def stop(self) -> None:
+        """Voir `Talker`."""
+        self.waited += 1
+        self.hang_up()
 
 
 class ActionsBench:

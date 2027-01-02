@@ -61,6 +61,9 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v --tb=short"
+# Un test bloqué s'arrête et montre où, au lieu de retenir la machine.
+faulthandler_timeout = 300
+faulthandler_exit_on_timeout = true
 [tool.coverage.run]
 source = ["modules", "core", "security", "interface"]
 omit = ["venv/*", "tests/*"]

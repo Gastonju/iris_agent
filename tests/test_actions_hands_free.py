@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import Event, Thread
+from typing import ClassVar
 from unittest.mock import Mock
 
 import numpy
@@ -24,6 +25,7 @@ from modules.autonomous_actions.adapters.phone_link import (
     place_call,
 )
 from modules.autonomous_actions.hands_free import CARD_TEXTS, HandsFree
+from modules.autonomous_actions.use_cases.hold_call import CallEnd
 from modules.autonomous_actions.use_cases.recipient import MAX_CHOICES, closest, to_call
 from modules.autonomous_actions.use_cases.spoken_call import (
     after_wake_word,
@@ -32,7 +34,7 @@ from modules.autonomous_actions.use_cases.spoken_call import (
     who_to_call,
 )
 from modules.autonomous_actions.wake_word import WakeWord
-from shared.actions import MAX_CONTACTS, Contact
+from shared.actions import MAX_CONTACTS, Contact, Message, Way
 from shared.contact_accounts import ContactAccount, ContactAccountStatus, ContactSource
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
@@ -41,7 +43,7 @@ from shared.launcher.actions_controls import VoiceState, WakeState
 from shared.page_corner.corner_card import CornerCard
 from shared.voice.ear import BYTES_PER_S, SAMPLE_RATE, Ear, EarError
 from shared.voice.microphone import SoundSink
-from tests._actions import ActionsBench
+from tests._actions import ActionsBench, FakeTalker
 from tests._actions_screen import FakeVoice
 
 pytestmark = pytest.mark.usefixtures("qt_app")
@@ -239,76 +241,75 @@ def test_a_whole_phone_book_is_searched_quickly() -> None:
 
 
 class FakeKeypad:
-    """Le clavier d'appel, tel que l'appli le montre."""
+    """Le numéro et son bouton, tels que l'appli les montre."""
 
-    def __init__(self, shown: str = "", *, waits: int = 0) -> None:
-        self.shown, self.waits = shown, waits
-        self.is_lit = True
+    def __init__(self, *shown: str, waits: int = 0) -> None:
+        """`shown` : ce que l'appli montre, regard après regard. Le dernier reste."""
+        self.shown, self.waits = list(shown or (NUMBER,)), waits
+        self.is_lit, self.is_on = True, False
         self.called: list[str] = []
-        self.written: list[str] = []
-        self.on_write: Callable[[str], str] = lambda number: number
         self.on_press: Callable[[], None] = lambda: None
+        self._read = ""
 
     def number(self) -> str:
         if self.waits:
             self.waits -= 1
             raise AppNotReady
-        return self.shown
-
-    def write(self, number: str) -> None:
-        self.written.append(number)
-        self.shown = self.on_write(number)
+        self._read = self.shown.pop(0) if len(self.shown) > 1 else self.shown[0]
+        return self._read
 
     def press_call(self) -> bool:
         if self.is_lit:
-            self.called.append(self.shown)
+            self.called.append(self._read)
             self.on_press()
         return self.is_lit
+
+    def is_calling(self) -> bool:
+        return self.is_on
 
 
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("modules.autonomous_actions.adapters.phone_link._RETRY_S", 0.001)
+    monkeypatch.setattr("modules.autonomous_actions.adapters.phone_link._STARTS_S", 0.05)
 
 
-def test_iris_writes_the_number_and_calls() -> None:
+def test_iris_calls_once_the_number_is_there() -> None:
     keypad = FakeKeypad(waits=3)
     assert place_call(keypad, NUMBER, Event(), timeout_s=5)
-    assert (keypad.written, keypad.called) == ([NUMBER], [NUMBER])
+    assert keypad.called == [NUMBER]
 
 
 @pytest.mark.parametrize(
     "shown",
     ["+33 6 12 34 56 78", "06 12 34 56 78", "+33 (0)6 12 34 56 78", "0033612345678", NUMBER],
 )
-def test_a_number_already_there_is_kept(shown: str) -> None:
-    """Le lien l'a peut-être déjà écrit, à la façon de l'appli."""
+def test_the_number_may_be_written_another_way(shown: str) -> None:
     keypad = FakeKeypad(shown)
     assert place_call(keypad, NUMBER, Event(), timeout_s=5)
-    assert (keypad.written, keypad.called) == ([], [shown])
+    assert keypad.called == [shown]
 
 
 @pytest.mark.parametrize(
     "shown",
     [
-        *("+33 6 99 99 99 99", "0612345", "12345678", "36", "612345678", "012345678"),
+        *("", "+33 6 99 99 99 99", "0612345", "12345678", "36", "612345678", "012345678"),
         # Les mêmes neuf derniers chiffres, mais quelqu'un d'autre.
         *("06987654320612345678", "+49612345678", "+44 612345678", "+1 (261) 234-5678"),
         *("0899 0612345678", "*21*+33612345678#", "**21*0612345678#", "#31#0612345678"),
     ],
 )
-def test_another_number_is_replaced_first(shown: str) -> None:
+def test_another_number_is_never_called(shown: str) -> None:
+    """Celui d'avant, que l'appli montre encore."""
     keypad = FakeKeypad(shown)
+    assert not place_call(keypad, NUMBER, Event(), timeout_s=0.03)
+    assert keypad.called == []
+
+
+def test_iris_waits_for_the_link_to_replace_the_number_before() -> None:
+    keypad = FakeKeypad("+33699999999", "+33699999999", NUMBER)
     assert place_call(keypad, NUMBER, Event(), timeout_s=5)
     assert keypad.called == [NUMBER]
-
-
-def test_iris_never_calls_another_number() -> None:
-    """L'appli garde le numéro d'avant, quoi qu'on y écrive."""
-    keypad = FakeKeypad("+33699999999")
-    keypad.on_write = lambda _number: "+33699999999"
-    assert not place_call(keypad, NUMBER, Event(), timeout_s=0.1)
-    assert keypad.called == []
 
 
 @pytest.mark.parametrize(
@@ -324,14 +325,16 @@ def test_iris_never_calls_another_number() -> None:
 def test_a_number_written_as_in_its_country_is_the_same(number: str, shown: str) -> None:
     keypad = FakeKeypad(shown)
     assert place_call(keypad, number, Event(), timeout_s=5)
-    assert (keypad.written, keypad.called) == ([], [shown])
+    assert keypad.called == [shown]
 
 
-def test_an_answer_that_does_not_come_is_not_a_second_press() -> None:
-    """L'appel est peut-être parti : un autre appui appellerait deux fois."""
+@pytest.mark.parametrize("is_on", [True, False])
+def test_an_answer_that_does_not_come_is_not_a_second_press(is_on: bool) -> None:
+    """Un autre appui appellerait deux fois. L'appel se voit, s'il est parti."""
     keypad, results = FakeKeypad(), list[bool]()
 
     def no_answer() -> None:
+        keypad.is_on = is_on
         raise PressUnknown
 
     keypad.on_press = no_answer
@@ -339,13 +342,70 @@ def test_an_answer_that_does_not_come_is_not_a_second_press() -> None:
     phone.finished.connect(results.append)
     phone.call(NUMBER)
     _wait(lambda: bool(results))
-    assert (keypad.called, results) == ([NUMBER], [False])
+    assert (keypad.called, results, phone.has_called) == ([NUMBER], [is_on], True)
 
 
-def test_a_short_number_must_be_the_same() -> None:
-    keypad = FakeKeypad("0800003631")
-    assert place_call(keypad, "3631", Event(), timeout_s=5)
-    assert keypad.called == ["3631"]
+def test_a_press_without_an_answer_is_known_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """« Annuler » juste après : sans cela, l'appel partait, et Iris ne disait rien."""
+    monkeypatch.setattr("modules.autonomous_actions.adapters.phone_link._STARTS_S", 5.0)
+    keypad = FakeKeypad()
+
+    def no_answer() -> None:
+        raise PressUnknown
+
+    keypad.on_press = no_answer
+    phone = PhoneLink(open_keypad=lambda: keypad)
+    phone.call(NUMBER)
+    start = time.monotonic()
+    _wait(lambda: phone.has_called)
+    assert time.monotonic() - start < 2
+    keypad.is_on = True
+    _wait_thread("phone-link")
+
+
+@pytest.mark.parametrize(("shown", "is_called"), [(NUMBER, True), ("+33699999999", False)])
+def test_a_call_started_by_the_person_counts(shown: str, is_called: bool) -> None:
+    """Vu en vrai le 2027-01-01 : Gaston a appuyé lui-même, et Iris se taisait."""
+    # Le grand clavier reste là pendant l'appel, vide. Un autre numéro : l'appel n'est pas le nôtre.
+    keypad = FakeKeypad(shown, "")
+    keypad.is_lit = False
+    read = keypad.number
+
+    def number() -> str:
+        # Elle appuie une fois le numéro montré.
+        number, keypad.is_on = read(), True
+        return number
+
+    keypad.number = number  # type: ignore[method-assign]
+    assert place_call(keypad, NUMBER, Event(), timeout_s=0.1) is is_called
+
+
+def test_the_call_of_someone_else_does_not_count() -> None:
+    """Iris parlerait à la mauvaise personne."""
+    # Un appel était déjà là.
+    keypad = FakeKeypad()
+    keypad.is_lit, keypad.is_on = False, True
+    assert not place_call(keypad, NUMBER, Event(), timeout_s=0.05)
+    # La personne tape un autre numéro, et l'appelle.
+    keypad = FakeKeypad(NUMBER, "+33699999999")
+    keypad.is_lit = False
+    read = keypad.number
+
+    def number() -> str:
+        shown = read()
+        keypad.is_on = shown != NUMBER
+        return shown
+
+    keypad.number = number  # type: ignore[method-assign]
+    assert not place_call(keypad, NUMBER, Event(), timeout_s=0.05)
+    assert keypad.called == []
+
+
+@pytest.mark.parametrize("shown", ["0800003631", "3631"])
+def test_a_short_number_must_be_the_same(shown: str) -> None:
+    keypad = FakeKeypad(shown)
+    assert place_call(keypad, "3631", Event(), timeout_s=0.05) is (shown == "3631")
+    assert keypad.called == (["3631"] if shown == "3631" else [])
 
 
 def test_iris_gives_up_when_the_button_stays_off() -> None:
@@ -359,7 +419,7 @@ def test_a_cancelled_call_does_not_start() -> None:
     keypad, cancelled = FakeKeypad(), Event()
     cancelled.set()
     assert not place_call(keypad, NUMBER, cancelled, timeout_s=5)
-    assert (keypad.written, keypad.called) == ([], [])
+    assert keypad.called == []
 
 
 def _wait(condition: Callable[[], bool]) -> None:
@@ -460,7 +520,8 @@ class FakeEar:
 
     def __init__(self, *said: str | Exception) -> None:
         self.said = list(said)
-        self.is_installed, self.stays_awake = True, False
+        self.is_installed = True
+        self.awake_for: set[str] = set()
         self.rested = 0
         self.written: list[bytes] = []
 
@@ -502,7 +563,10 @@ class FakeMicrophone:
 class WakeScene:
     """L'écoute seule."""
 
+    opened: ClassVar[list[WakeScene]] = []
+
     def __init__(self, *said: str | Exception) -> None:
+        self.opened.append(self)
         self.ear, self.microphone = FakeEar(*said), FakeMicrophone()
         self.wake = WakeWord(self.ear, microphone=self.microphone)  # type: ignore[arg-type]
         self.said: list[str] = []
@@ -514,11 +578,17 @@ class WakeScene:
 
 @pytest.fixture
 def quiet_threads() -> Iterator[None]:
+    WakeScene.opened.clear()
     yield
     end = time.monotonic() + 5
-    while any(one.name in ("wake-word", "ear-rest") for one in _threads()):
-        assert time.monotonic() < end, "l'écoute ne s'arrête pas"
-        time.sleep(0.005)
+    try:
+        while any(one.name in ("wake-word", "ear-rest") for one in _threads()):
+            assert time.monotonic() < end, "l'écoute ne s'arrête pas"
+            time.sleep(0.005)
+    finally:
+        # Un essai raté laisse son écoute ouverte : les suivants échoueraient avec lui.
+        for scene in WakeScene.opened:
+            scene.wake.stop()
 
 
 def _threads() -> list[Thread]:
@@ -533,13 +603,13 @@ def test_each_short_sentence_is_written_down(caplog: pytest.LogCaptureFixture) -
     scene = WakeScene("Hi Iris, appelle Martial.", "Il fait beau.")
     scene.wake.start()
     scene.go_until(WakeState.LISTENING)
-    assert scene.ear.stays_awake
+    assert scene.ear.awake_for == {"wake-word"}
     scene.microphone.hear(SILENCE, SPEECH, SILENCE, SPEECH, SILENCE)
     _wait(lambda: len(scene.said) == 2)
     assert scene.said == ["Hi Iris, appelle Martial.", "Il fait beau."]
     scene.wake.stop()
     assert (scene.wake.state, scene.microphone.is_open) == (WakeState.OFF, False)
-    assert not scene.ear.stays_awake
+    assert not scene.ear.awake_for
     _wait(lambda: scene.ear.rested == 1)
     # Ce qui se dit dans la pièce n'est noté nulle part.
     assert "Martial" not in caplog.text
@@ -624,7 +694,8 @@ def test_a_word_said_while_the_ear_writes_is_not_missed() -> None:
     scene.wake.start()
     scene.microphone.hear(SILENCE, SPEECH, SILENCE, SPEECH, SILENCE)
     is_queued.set()
-    _wait(lambda: len(scene.said) == 2 and not scene.wake.is_hearing)
+    # `heard` est prévenu après `is_hearing` : attendre celui-ci ne suffit pas.
+    _wait(lambda: len(scene.said) == 2 and heard[-1:] == [False])
     assert heard == [True, False]
     scene.wake.stop()
 
@@ -700,10 +771,13 @@ def test_without_its_ear_iris_does_not_open_the_microphone() -> None:
 def test_an_ear_in_use_stays_in_memory(tmp_path: Path) -> None:
     ear = Ear(tmp_path)
     ear._model = object()  # type: ignore[assignment]
-    ear.stays_awake = True
+    ear.awake_for |= {"wake-word", "ai-call"}
+    ear.rest()
+    # L'un s'arrête, l'autre s'en sert encore.
+    ear.awake_for.discard("wake-word")
     ear.rest()
     assert ear.is_awake
-    ear.stays_awake = False
+    ear.awake_for.clear()
     ear.rest()
     assert not ear.is_awake
 
@@ -910,6 +984,7 @@ def test_changing_ones_mind_calls_only_the_second_person(tmp_path: Path) -> None
     _wait_thread("phone-link")
     QCoreApplication.processEvents()
     assert keypad.called == [] and "J'appelle Maman" in scene.card
+    keypad.shown = [NUMBER, NUMBER, MAMAN.phone]
     scene.wait_before_call()
     _wait(lambda: not scene.card)
     assert keypad.called == [MAMAN.phone]
@@ -1197,3 +1272,21 @@ def test_the_card_exists_in_english(tmp_path: Path) -> None:
     scene = Scene(tmp_path)
     scene.say("Hi Iris, call Marshall.")
     assert "Call Martial Dupont?" in scene.card
+
+
+def test_hi_iris_is_silent_while_iris_is_on_the_phone(tmp_path: Path) -> None:
+    """Son micro est celui de l'appel, et l'appli d'appels ne sert qu'à un appel à la fois."""
+    scene, talker = Scene(tmp_path), FakeTalker()
+    actions = scene.bench.actions
+    actions.attach_talker(talker)
+    assert actions.set_booking_name("Ada")
+    scene.say("Hi Iris.")
+    assert scene.card and scene.wake.state is not WakeState.OFF
+    message = Message("Martial", way=Way.PHONE, phone=NUMBER, to_say="Demander s'il vient")
+    scene.bench.confirm(message)
+    assert (scene.wake.state, scene.card, scene.phone.stopped) == (WakeState.OFF, "", 0)
+    # L'appli répond : cela regarde l'appel d'Iris.
+    scene.phone.finished.emit(False)
+    assert scene.card == ""
+    talker.end(CallEnd.DONE)
+    assert scene.wake.state is not WakeState.OFF

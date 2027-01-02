@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
+from typing import TypeGuard
 
 from shared.email_address import is_email
 from shared.phone_number import is_international, to_dial
@@ -87,7 +88,8 @@ class Booking:
 class Message:
     """Quelqu'un à joindre. Iris écrit le message, la personne appuie sur « Envoyer ».
 
-    Par téléphone, c'est un appel : son texte ne sert pas.
+    Par téléphone, c'est un appel : son texte ne sert pas. `to_say` et `language` ne servent
+    qu'à lui.
     """
 
     recipient: str = field(default="", repr=False)
@@ -97,6 +99,10 @@ class Message:
     way: Way | None = None
     phone: str = field(default="", repr=False)
     email: str = field(default="", repr=False)
+    # Ce qu'Iris doit demander ou annoncer dans l'appel. Vide : la personne parle elle-même.
+    to_say: str = field(default="", repr=False)
+    # La langue où Iris parle dans l'appel (`fr` ou `en`). Vide : la sienne.
+    language: str = ""
 
 
 @dataclass(frozen=True)
@@ -125,6 +131,11 @@ Action = Booking | Message | NewEvent | NewTask
 def is_call(action: Action) -> bool:
     """La personne veut parler à quelqu'un, et non lui écrire. Réserver par téléphone est à part."""
     return isinstance(action, Message) and action.way is Way.PHONE
+
+
+def is_led_by_iris(action: Action) -> TypeGuard[Message]:
+    """Un appel où la personne a écrit quoi dire : c'est Iris qui parle, si ce PC le permet."""
+    return isinstance(action, Message) and is_call(action) and bool(action.to_say.strip())
 
 
 def missing_fields(action: Action, now: datetime) -> tuple[Field, ...]:
@@ -237,7 +248,7 @@ class StepStatus(StrEnum):
 
     # Attend la confirmation de la personne.
     DRAFT = "draft"
-    # Confirmée : Iris l'ajoute à l'agenda.
+    # Confirmée : Iris l'ajoute à l'agenda, ou parle au téléphone.
     WORKING = "working"
     # Page ou appli ouverte : à la personne de finir, puis de le dire à Iris.
     OPENED = "opened"
@@ -251,6 +262,18 @@ class StepProblem(StrEnum):
     NOT_OPENED = "not_opened"
     # L'agenda ou la liste des tâches n'a pas pu être écrit.
     NOT_SAVED = "not_saved"
+    # Un appel où Iris parle : il n'est pas parti, ou personne n'a répondu.
+    NOT_CALLED = "not_called"
+    NO_ANSWER = "no_answer"
+    # Aucun son n'est arrivé du téléphone : quelqu'un a peut-être répondu.
+    NOTHING_HEARD = "nothing_heard"
+    # L'autre a raccroché avant la fin, l'IA n'a plus répondu, ou Iris n'entend plus.
+    CALL_CUT = "call_cut"
+    AI_FAILED = "ai_failed"
+    CALL_BROKEN = "call_broken"
+    # Personne n'a été appelé : Iris n'a pas pu se préparer, ou la personne est déjà au téléphone.
+    NOT_READY = "not_ready"
+    ALREADY_ON_CALL = "already_on_call"
 
 
 @dataclass(frozen=True)
@@ -267,6 +290,8 @@ class Step:
     is_only_on_this_pc: bool = False
     # La dernière demande vient de changer cette fiche, que la personne avait peut-être déjà relue.
     is_corrected: bool = False
+    # Ce que l'autre a répondu à Iris au téléphone, en une phrase. Jamais dans l'historique.
+    result: str = field(default="", repr=False)
 
 
 def is_correctable(step: Step) -> bool:

@@ -223,6 +223,38 @@ def test_filling_a_card_by_hand_ends_what_iris_said(
     assert bench.actions.request == request_left
 
 
+@pytest.mark.parametrize(
+    ("empty", "asked", "is_filled"),
+    [
+        (Message(way=Way.PHONE), Message("Thomas", way=Way.PHONE), True),
+        (Booking(BookingKind.CINEMA), CINEMA, True),
+        (NewTask(), TASK, True),
+        # Autre chose : la personne voulait peut-être les deux.
+        (Message(), Message("Thomas", way=Way.PHONE), False),
+        (Booking(BookingKind.TABLE), CINEMA, False),
+        # Déjà commencée.
+        (Message("Ada", way=Way.PHONE), Message("Thomas", way=Way.PHONE), False),
+    ],
+)
+def test_a_request_fills_the_empty_card_that_was_waiting(
+    make_bench: MakeBench, empty: Action, asked: Action, is_filled: bool
+) -> None:
+    """« Appel », puis « appelle Thomas » : deux fiches d'appel, dont une vide, trompaient."""
+    bench = make_bench((asked,))
+    bench.actions.add(empty)
+    bench.ask()
+    assert bench.shown == ((asked,) if is_filled else (empty, asked))
+    assert bench.actions.dropped == ()
+
+
+def test_one_empty_card_is_filled_once(make_bench: MakeBench) -> None:
+    ada, thomas = (Message(name, way=Way.PHONE) for name in ("Ada", "Thomas"))
+    bench = make_bench((ada, thomas))
+    bench.actions.add(Message(way=Way.PHONE))
+    bench.ask()
+    assert bench.shown == (ada, thomas)
+
+
 @pytest.mark.parametrize("is_address_lost", [False, True])
 def test_a_request_without_any_card_is_not_read_in_part(
     make_bench: MakeBench, is_address_lost: bool

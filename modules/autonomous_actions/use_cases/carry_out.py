@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime
 
+from modules.autonomous_actions.use_cases.hold_call import PROBLEMS, CallEnd, CallResult
 from modules.autonomous_actions.use_cases.links import (
     Link,
     booking_link,
@@ -126,6 +127,18 @@ def after_saving(step: Step, saved: Saved, retry: StepStatus) -> Step:
         return replace(step, status=retry, problem=StepProblem.NOT_SAVED)
     is_only_here = saved is Saved.ONLY_HERE
     return replace(step, status=StepStatus.DONE, is_only_on_this_pc=is_only_here)
+
+
+def after_talking(step: Step, result: CallResult) -> Step:
+    """La fiche une fois l'appel fini : terminée, ou de nouveau à confirmer.
+
+    Args:
+        step: Fiche de l'appel, sans problème en cours.
+        result: Ce que l'appel a donné.
+    """
+    if result.end in (CallEnd.DONE, CallEnd.TAKEN_OVER):
+        return replace(step, status=StepStatus.DONE, result=result.text)
+    return replace(step, status=StepStatus.DRAFT, problem=PROBLEMS.get(result.end))
 
 
 def past_of(action: Action, done_at: datetime) -> PastAction:

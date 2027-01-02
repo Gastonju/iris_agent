@@ -26,10 +26,13 @@ from PySide6.QtWidgets import QApplication
 
 from modules.article_reader.article_reader import ArticleReader
 from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
+from modules.autonomous_actions.adapters.ai_talker import AiTalker
 from modules.autonomous_actions.adapters.desktop import QtDesktop
 from modules.autonomous_actions.adapters.phone_link import create_phone_link
 from modules.autonomous_actions.adapters.sealed_notebook import SealedNotebook
 from modules.autonomous_actions.adapters.vcard import read_vcards
+from modules.autonomous_actions.adapters.windows_call import create_windows_call
+from modules.autonomous_actions.ai_call import AiCall
 from modules.autonomous_actions.autonomous_actions import AutonomousActions
 from modules.autonomous_actions.contact_accounts import ContactAccounts, create_contact_accounts
 from modules.autonomous_actions.hands_free import HandsFree
@@ -72,6 +75,7 @@ from shared.app_autostart import (
 from shared.app_paths import app_data_dir
 from shared.app_settings import SettingsStore
 from shared.appearance import restore_appearance
+from shared.i18n import translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -449,8 +453,23 @@ def build_actions(
     actions.replied.connect(voice.say)
     wake = WakeWord(ear, actions)
     hands_free = HandsFree(actions, wake, consents, phone=phone, parent=actions)
+    devices = create_windows_call()
     if phone is not None:
         phone.setParent(actions)
+    if phone is not None and devices is not None:
+        actions.attach_talker(
+            AiCall(
+                devices,
+                phone,
+                ear,
+                lambda errand, language: (
+                    AiTalker(
+                        errand, language, translator.language, lambda: actions.ai_consent_granted
+                    ).think
+                ),
+                parent=actions,
+            )
+        )
     actions.attach_hands_free(hands_free)
     return actions, hands_free
 

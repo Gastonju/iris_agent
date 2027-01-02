@@ -313,9 +313,7 @@ def test_a_file_without_sound_is_told(qt_app: QApplication, tmp_path: Path) -> N
 
 def test_a_computer_that_cannot_be_heard_is_told(monkeypatch: pytest.MonkeyPatch) -> None:
     """Sous Linux et macOS, le module de Windows ne peut même pas être chargé."""
-    monkeypatch.setitem(
-        __import__("sys").modules, "modules.tutor.windows_computer_sound", _BrokenSound()
-    )
+    monkeypatch.setitem(__import__("sys").modules, "shared.voice.windows_sound", _BrokenSound())
     queue = SoundQueue()
     ComputerSound().start(queue)
     assert queue.take(Event()) == []
