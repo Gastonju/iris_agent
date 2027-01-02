@@ -9,6 +9,7 @@ import json
 import logging
 import zlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import astuple
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -38,10 +39,12 @@ from scripts.market_data.datasets import (
     PRESS_COUNTS,
     SEC_REFERENCE_PRICES,
     SECURITIES,
+    TAIWAN_SALES,
     Family,
 )
 from scripts.market_data.record_checks import READING, SCOPE, check_release, filing_number
 from scripts.market_data.run_report import SourceReport
+from scripts.market_data.taiwan_sales import MonthlySales, read_archive
 
 logger = logging.getLogger(__name__)
 
@@ -227,6 +230,25 @@ def published_press_counts(reading: int, directory: Path) -> dict[date, dict[str
         if version == str(reading):
             counts.setdefault(date.fromisoformat(day), {})[subject] = int(titles)
     return counts
+
+
+def write_taiwan_sales(found: Iterable[MonthlySales], directory: Path) -> Path:
+    """Complète les ventes mensuelles des sociétés de Taïwan. Aucun mois gardé ne disparaît.
+
+    Une société n'a qu'une ligne par mois : relue, elle remplace l'ancienne, même si la société a
+    changé de bourse entre-temps.
+
+    Args:
+        found: Ventes lues cette nuit.
+        directory: Dossier de sortie.
+
+    Raises:
+        ValueError: Le fichier de la veille est abîmé. Il n'est pas remplacé.
+    """
+    path = directory / TAIWAN_SALES.file_name()
+    known = read_archive(_unpack(path)) if path.exists() else []
+    rows = {(sales.month, sales.company): sales for sales in (*known, *found)}
+    return _write_table(path, TAIWAN_SALES, (astuple(rows[key]) for key in sorted(rows)))
 
 
 def write_securities(day: date, securities: Iterable[Security], directory: Path) -> Path:

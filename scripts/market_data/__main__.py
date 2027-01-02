@@ -4,9 +4,10 @@ Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et
 prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats. Et,
 avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
 tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse,
-les chiffres officiels de l'économie, la liste des titres échangés en Europe, leurs cours de chaque
-semaine, de quoi faire la fiche d'une société, ce que ses dirigeants achètent et vendent, quels
-grands fonds la détiennent, et les jeunes sociétés à surveiller.
+les chiffres officiels de l'économie, les ventes mensuelles des sociétés de Taïwan, la liste des
+titres échangés en Europe, leurs cours de chaque semaine, de quoi faire la fiche d'une société, ce
+que ses dirigeants achètent et vendent, quels grands fonds la détiennent, et les jeunes sociétés à
+surveiller.
 
 Usage :
     python -m scripts.market_data dossier
@@ -77,6 +78,7 @@ from scripts.market_data import (
     sparcero_prices,
     state_rates,
     stock_debuts,
+    taiwan_sales,
     trends,
     web,
     world_companies,
@@ -111,6 +113,7 @@ from scripts.market_data.publish import (
     write_releases,
     write_securities,
     write_share_kinds,
+    write_taiwan_sales,
     write_text,
 )
 from scripts.market_data.run_report import (
@@ -237,6 +240,7 @@ def main() -> int:
     rates = _read_rates(night)
     measured = _update_trends(night, rates)
     _update_economy(night)
+    night.attempt(sources.TAIWAN_SALES, lambda report: _update_taiwan_sales(night, report))
     night.attempt(sources.ESMA_SECURITIES, lambda report: _update_securities(night, report))
     night.attempt(
         sources.HISTORIES,
@@ -532,6 +536,10 @@ def _update_economy(night: _Night) -> None:
         sources.ECONOMY,
         lambda report: economy.prepare_economy(night.directory, today, report, fresh),
     )
+
+
+def _update_taiwan_sales(night: _Night, report: SourceReport) -> None:
+    write_taiwan_sales(taiwan_sales.read_sales(night.today, report), night.directory)
 
 
 def _update_fund_contents(night: _Night, report: SourceReport) -> None:
