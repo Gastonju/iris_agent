@@ -236,7 +236,10 @@ class StudyRoom(QObject):
             self.choose_mode(StudyMode.CARDS)
 
     def stop(self) -> None:
-        """Le Tutor s'éteint : le podcast se tait, et plus rien n'est écouté."""
+        """Le Tutor s'éteint : le podcast se tait, et plus rien n'est écouté ni lu."""
+        if self._is_adding and self._desk.is_working:
+            # Le cours ne se fera pas : l'élève retrouve ses documents, au lieu d'une attente.
+            self.ask_for_course()
         self._draft.stop()
         if self._heard is not None and self._mode is StudyMode.PODCAST:
             # L'épisode affiché commanderait une écoute qui n'existe plus.
@@ -649,6 +652,9 @@ class StudyRoom(QObject):
                 return error.text
             except OSError:
                 return MISSING_FILE_TEXT
+            if cancelled.is_set():
+                # Abandonné pendant la lecture : inutile de déranger l'IA.
+                raise AiError(AiProblem.FAILED)
             part = part_from(course, 1)
             if part is None:
                 raise AiError(AiProblem.FAILED)

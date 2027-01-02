@@ -91,7 +91,7 @@ class DraftDocument:
     notes: NoteTaker | None = field(default=None, repr=False)
     # Écrit avant un redémarrage d'Iris.
     kept_text: str = field(default="", repr=False)
-    # Retiré par l'élève, ou Tutor éteint : inutile de finir de lire son PDF.
+    # Retiré par l'élève, cours créé ou Tutor éteint : inutile de finir de lire son PDF.
     is_dropped: Event = field(default_factory=Event, repr=False, compare=False)
 
     @property
@@ -303,6 +303,7 @@ class CourseDraft(QObject):
     def clear(self) -> None:
         """Le cours est créé : recommence à vide."""
         for document in self._documents:
+            document.is_dropped.set()
             if document.notes is not None:
                 document.notes.cancel()
         self._documents = []

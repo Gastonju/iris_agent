@@ -5,19 +5,19 @@ Les seuls essais qui lancent le vrai petit programme. Ailleurs, `conftest.py` le
 
 from __future__ import annotations
 
-import atexit
 import subprocess
 import sys
-from collections.abc import Callable
+import time
 from pathlib import Path
 from threading import Event
 from typing import Any
 
+import psutil
 import pytest
 
 from modules.tutor import course
 from modules.tutor.page import Page
-from modules.tutor.study_page import exercises_of
+from modules.tutor.study_page import as_written_in_pdf, exercises_of
 from shared import pdf_answers, pdf_program, pdf_statement
 from shared.pdf_figures import PdfFigures
 from shared.pdf_program import read_pdf_safely
@@ -28,6 +28,7 @@ from shared.table_problem import FileProblem, TableFileError
 from tests._figure_ai import use_figure_ai
 from tests._finance import TODAY
 from tests._pdf_files import curve, photo, sentence, table_row, write_pdf
+from tests._web_site import use_web_site
 
 _ROOT = Path(__file__).resolve().parents[1]
 # Gardé avant que `conftest.py` ne le remplace.
@@ -162,6 +163,18 @@ def test_a_course_is_read_as_it_was_inside_iris(
     assert len(asked[0][1]) == 2
 
 
+def test_an_unexpected_error_stops_the_program_without_a_word() -> None:
+    """Une erreur qui sort d'un programme installé ouvre une fenêtre, qui attend un clic."""
+    done = subprocess.run(
+        [sys.executable, str(_ROOT / "iris_pdf.py")],
+        input=b"pas une question",
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (1, b"", b"")
+
+
 def test_a_reading_that_lasts_too_long_is_stopped(
     program: list[subprocess.Popen[bytes]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -172,33 +185,92 @@ def test_a_reading_that_lasts_too_long_is_stopped(
 
 
 def test_a_reading_given_up_stops_the_program_at_once(
-    program: list[subprocess.Popen[bytes]], tmp_path: Path
+    program: list[subprocess.Popen[bytes]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    given_up = Event()
-    given_up.set()
     path = write_pdf(tmp_path / "cours.pdf", sentence("The Solow model explains growth."))
-    with pytest.raises(TableFileError):
-        read_pdf_statement(path, TODAY, given_up)
-    with pytest.raises(PdfError):
-        course.pdf_pages(path, given_up)
-    PdfFigures(path).explain(cancelled=given_up)
+    given_up, popen = Event(), subprocess.Popen
+
+    def start(*args: Any, **options: Any) -> subprocess.Popen[bytes]:
+        reader = popen(*args, **options)
+        given_up.set()
+        return reader
+
+    def read_everything() -> None:
+        """Le relevé, le texte d'un cours, puis ses schémas."""
+        with pytest.raises(TableFileError):
+            read_pdf_statement(path, TODAY, given_up)
+        given_up.clear()
+        with pytest.raises(PdfError):
+            course.pdf_pages(path, given_up)
+        given_up.clear()
+        PdfFigures(path).explain(cancelled=given_up)
+
+    with monkeypatch.context() as here:
+        here.setattr(subprocess, "Popen", start)
+        read_everything()
     assert len(program) == 3
     assert all(each.returncode not in (None, 0) for each in program)
+    # Abandonné avant même son tour : rien n'est lancé.
+    monkeypatch.setattr(given_up, "clear", lambda: None)
+    read_everything()
+    assert len(program) == 3
     # Ajouté de nouveau, il se lit.
     assert course.pdf_pages(path) == ("The Solow model explains growth.",)
 
 
-def test_quitting_iris_stops_the_program(
+def test_quitting_iris_stops_the_program(tmp_path: Path) -> None:
+    """Un programme quitte pour de vrai, pendant une lecture qui n'en finit pas."""
+    endless = tmp_path / "endless.py"
+    endless.write_text("import time; time.sleep(60)", encoding="utf-8")
+    iris = f"""
+import threading, time
+from pathlib import Path
+from shared import pdf_program
+pdf_program._SCRIPT = Path({str(endless)!r})
+read = threading.Thread(target=pdf_program.read_pdf_safely, args=(b"",), daemon=True)
+read.start()
+while not pdf_program._readers:
+    time.sleep(0.01)
+print(*(reader.pid for reader in pdf_program._readers))
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", iris], cwd=_ROOT, capture_output=True, timeout=60, check=True
+    )
+    left = int(done.stdout)
+    deadline = time.monotonic() + 5
+    while psutil.pid_exists(left) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not psutil.pid_exists(left)
+
+
+def test_no_program_starts_while_iris_quits(
     program: list[subprocess.Popen[bytes]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    at_exit: list[Callable[[], None]] = []
-    monkeypatch.setattr(atexit, "register", at_exit.append)
-    monkeypatch.setattr(atexit, "unregister", at_exit.remove)
-    monkeypatch.setattr(pdf_program, "_reply_of", lambda *_: at_exit[0]() or b"{}")
+    """La création d'un cours attend la lecture en cours, et prendrait sa place."""
+    monkeypatch.setattr(pdf_program, "_is_quitting", Event())
+    pdf_program._stop_all()
     with pytest.raises(PdfError):
         read_pdf_safely(write_pdf(tmp_path / "cours.pdf", sentence("Bonjour")))
-    assert program[0].returncode not in (None, 0)
-    assert at_exit == []
+    assert program == []
+
+
+@pytest.mark.usefixtures("qt_app")
+def test_the_tutor_opens_no_pdf_inside_iris(
+    program: list[subprocess.Popen[bytes]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chaque façon de lire un cours lance le petit programme."""
+    path = write_pdf(tmp_path / "TD 1.pdf", sentence("Exercice 1. Calculer le capital."))
+    address = "https://cours.test/td-1.pdf"
+    use_web_site(monkeypatch, {address: path.read_bytes()})
+    page = Page("TD 1.pdf", "Exercice 1. Calculer.", pdf=path)
+    (exercise,) = exercises_of(page)
+    assert len(program) == 1
+    assert "le capital" in as_written_in_pdf(exercise).text
+    assert len(program) == 2
+    assert course.course_from_web("TD 1", "", address).is_numbered
+    assert len(program) == 3
+    assert course.course_from_pdf("TD 1", path).is_numbered
+    assert len(program) == 4
 
 
 @pytest.mark.usefixtures("program")

@@ -172,7 +172,7 @@ def test_an_unreadable_scan_is_not_read_again_and_again(
 ) -> None:
     readings: list[Path] = []
 
-    def read(path: Path, *, with_formulas: bool) -> tuple[str, ...]:
+    def read(path: Path, **_: object) -> tuple[str, ...]:
         readings.append(path)
         raise PdfError(PdfProblem.SCANNED)
 

@@ -19,7 +19,7 @@ from shared.ask_ai import AiError
 from shared.figure_explainer import MAX_WAIT_S
 from shared.pdf_figures import figures_of
 from shared.pdf_program import read_pdf_safely
-from shared.pdf_text.pdf_file import PdfError
+from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.pdf_text.pdf_formulas import without_shuffled_formulas
 from shared.plain_text import plain
 from shared.web_figures import web_figures
@@ -44,8 +44,8 @@ _STEM_CHARS = 5
 # À mots égaux, la page que l'élève étudie l'emporte.
 _CURRENT_PART_WEIGHT = 1.5
 _PDF_LOCK = Lock()
-# Le dernier PDF lu : son chemin, sa date et sa taille, et son texte.
-_last_pdf: dict[tuple[Path, int, int], tuple[str, ...]] = {}
+# Le dernier PDF lu : son chemin, sa date et sa taille, et son texte ou ce qui a empêché de le lire.
+_last_pdf: dict[tuple[Path, int, int], tuple[str, ...] | PdfProblem] = {}
 # « k* », « G(E) », ou un sigle.
 _NOTATION = re.compile(r"\b[^\W\d_]\*|\b[A-Z]\([A-Z]\)|\b[A-Z0-9]*[A-Z][A-Z0-9]+\b")
 
@@ -111,11 +111,19 @@ def pdf_pages(path: Path, cancelled: Event | None = None) -> tuple[str, ...]:
     version = (path, state.st_mtime_ns, state.st_size)
     # L'élève crée son cours pendant qu'Iris lit encore : la seconde demande attend la première.
     with _PDF_LOCK:
-        if version not in _last_pdf:
-            pages = read_pdf_safely(path, cancelled=cancelled)
-            _last_pdf.clear()
-            _last_pdf[version] = pages
-        return _last_pdf[version]
+        known = _last_pdf.pop(version, None)
+        _last_pdf.clear()
+        if isinstance(known, PdfProblem):
+            # Il a déjà attendu. Un échec ne se répète qu'une fois : s'il insiste, Iris relit.
+            raise PdfError(known)
+        try:
+            pages = known or read_pdf_safely(path, cancelled=cancelled)
+        except PdfError as error:
+            if cancelled is None or not cancelled.is_set():
+                _last_pdf[version] = error.problem
+            raise
+        _last_pdf[version] = pages
+        return pages
 
 
 def course_from_web(title: str, text: str, address: str, cancelled: Event | None = None) -> Course:

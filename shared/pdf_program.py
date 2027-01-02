@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 from typing import Any, TypeVar
 
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
@@ -33,6 +33,11 @@ _SCRIPT = Path(__file__).resolve().parents[1] / "iris_pdf.py"
 LONGEST_COURSE_S = 300.0
 # Le temps qu'un abandon met à arrêter le petit programme, au plus.
 _GLANCE_S = 0.2
+# Les petits programmes ouverts. Une seule porte pour en lancer un et pour les fermer tous : sans
+# elle, une lecture qui attendait son tour en lancerait un pendant qu'Iris quitte.
+_DOOR = Lock()
+_readers: set[subprocess.Popen[bytes]] = set()
+_is_quitting = Event()
 
 _T = TypeVar("_T")
 
@@ -62,7 +67,7 @@ def ask_pdf_program(
         pdf: Fichier, ou son contenu.
         understand: Range la réponse. Une erreur de valeur, de type ou de clé la fait refuser.
         longest_s: Au-delà, le petit programme est arrêté.
-        cancelled: Arrête le petit programme aussitôt.
+        cancelled: Arrête le petit programme aussitôt. Déjà levé, rien n'est lancé.
         details: Ce qui précise la question, en JSON.
 
     Raises:
@@ -107,34 +112,51 @@ def read_pdf_safely(
 
 def _run(question: bytes, longest_s: float, cancelled: Event) -> bytes:
     """Lance le petit programme, et attend sa réponse. Il ne survit jamais à cette fonction."""
-    program, script = Path(sys.executable), [str(_SCRIPT)]
-    if getattr(sys, "frozen", False):
-        # Iris installée : il est dans le même dossier qu'elle.
-        program, script = program.with_name(READER_PROGRAM + program.suffix), []
-    try:
-        reader = subprocess.Popen(
-            [str(program), *script],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except OSError as error:
-        # Un antivirus l'a peut-être retiré : le fichier, lui, n'y est pour rien.
-        logger.warning("Le lecteur de PDF ne démarre pas : %s.", type(error).__name__)
-        raise PdfError(PdfProblem.NO_READER) from error
-    # Quitter Iris pendant la lecture l'arrête aussi.
-    atexit.register(reader.kill)
+    reader = _start(cancelled)
     try:
         reply = _reply_of(reader, question, longest_s, cancelled)
     finally:
         reader.kill()
         reader.communicate()
-        atexit.unregister(reader.kill)
+        with _DOOR:
+            _readers.discard(reader)
     if reader.returncode != 0:
         logger.warning("Le lecteur de PDF s'est arrêté : code %#x.", reader.returncode & 0xFFFFFFFF)
         raise PdfError(PdfProblem.UNREADABLE)
     return reply
+
+
+def _start(cancelled: Event) -> subprocess.Popen[bytes]:
+    program, script = Path(sys.executable), [str(_SCRIPT)]
+    if getattr(sys, "frozen", False):
+        # Iris installée : il est dans le même dossier qu'elle.
+        program, script = program.with_name(READER_PROGRAM + program.suffix), []
+    with _DOOR:
+        if cancelled.is_set() or _is_quitting.is_set():
+            raise PdfError(PdfProblem.UNREADABLE)
+        try:
+            reader = subprocess.Popen(
+                [str(program), *script],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError as error:
+            # Un antivirus l'a peut-être retiré : le fichier, lui, n'y est pour rien.
+            logger.warning("Le lecteur de PDF ne démarre pas : %s.", type(error).__name__)
+            raise PdfError(PdfProblem.NO_READER) from error
+        _readers.add(reader)
+    return reader
+
+
+@atexit.register
+def _stop_all() -> None:
+    """Iris quitte : aucun petit programme ne lui survit, et plus aucun ne démarre."""
+    with _DOOR:
+        _is_quitting.set()
+        for reader in _readers:
+            reader.kill()
 
 
 def _reply_of(

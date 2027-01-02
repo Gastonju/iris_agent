@@ -562,6 +562,12 @@ def test_a_pdf_the_student_no_longer_wants_is_not_read_to_the_end(desk: _Desk) -
     assert not desk.dropped[1].is_set()
     desk.draft.stop()
     assert desk.dropped[1].is_set()
+    # Un cours déjà dans le carnet : Iris ne finit pas de le lire.
+    desk.draft.remove(desk.draft.documents[0])
+    desk.draft.add_files([desk.file("connu.pdf")])
+    _wait(lambda: len(desk.dropped) == 3)
+    desk.draft.clear()
+    assert desk.dropped[2].is_set()
 
 
 def test_what_cannot_be_added_is_explained(desk: _Desk) -> None:

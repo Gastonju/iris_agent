@@ -25,11 +25,15 @@ _MOST_WORK_S = 2 * int(LONGEST_COURSE_S)
 
 def main() -> None:
     """Répond à la seule question posée."""
-    # Avant d'ouvrir le fichier.
-    limit_this_process(_MOST_MEMORY, _MOST_WORK_S)
-    app = QCoreApplication(sys.argv[:1])
-    sys.stdout.buffer.write(answer(sys.stdin.buffer.read()))
-    del app
+    try:
+        # Avant d'ouvrir le fichier.
+        limit_this_process(_MOST_MEMORY, _MOST_WORK_S)
+        app = QCoreApplication(sys.argv[:1])
+        sys.stdout.buffer.write(answer(sys.stdin.buffer.read()))
+        del app
+    except Exception:
+        # Iris installée : une erreur qui sort d'ici ouvrirait une fenêtre sur l'écran.
+        sys.exit(1)
 
 
 if __name__ == "__main__":
