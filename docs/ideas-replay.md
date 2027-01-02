@@ -1,7 +1,8 @@
-# « Sociétés à étudier » : ce que le passé dit du tri, de dix autres signaux et de deux nouveaux tris
+# « Sociétés à étudier » : ce que le passé dit du tri, de quatorze signaux et de trois nouveaux tris
 
-Essai fait le 31 décembre 2026, avec `python -m scripts.check_ideas DOSSIER --signals`. Toutes les
-lignes sont ici, y compris celles qui échouent.
+Essais faits du 31 décembre 2026 au 2 janvier 2027, la plupart avec
+`python -m scripts.check_ideas DOSSIER --signals`. Toutes les lignes sont ici, y compris celles qui
+échouent.
 
 **En bref**
 
@@ -32,6 +33,12 @@ lignes sont ici, y compris celles qui échouent.
 - **La liste refaite chaque année, de 2016 à 2025, perd aussi (partie 8).** 10 000 dollars seraient
   devenus environ 2 000 avec le tri actuel et 28 000 avec « Solide à prix raisonnable », contre 35 000
   dans un fonds S&P 500.
+- **Un tri qui ajoute les analystes, la demande et la tendance du métier a été essayé (partie 9). Il
+  n'est pas retenu, mais il fait bien mieux que le tri actuel.** Ses trois recettes ont de 2,6 à 4,8
+  points d'avance sur des sociétés comparables, là où le tri actuel a 12,7 points de retard. Aucune de
+  ces avances n'est sûre, et elles disparaissent sans les trois plus gros gains. Avec une autre façon
+  de compter l'âge des comptes, l'une des trois passe le filtre. Sur sept ans, au départ du milieu,
+  elles font comme le fonds S&P 500, ou un peu moins bien.
 - **En comptant tous les essais faits sur ces années, rien n'est au-dessus de la chance**, pas même
   S8, le meilleur signal, qui est derrière depuis 2021.
 - **Le tri de l'application n'a pas changé.** Il ne suit aucun de ces résultats. Une seule règle y a
@@ -566,6 +573,90 @@ peut-être à un fournisseur qui ne permet pas de les redonner. Ils ont servi à
 et cette page n'en donne que des résultats d'ensemble, calculés par Iris. Ils ne sont ni publiés, ni
 lus par la tâche de nuit, ni montrés dans l'application.
 
+### Résultat : mieux que le tri actuel, mais rien de sûr
+
+**Aucune des trois recettes ne réunit les quatre conditions.** Elles font bien mieux que le tri de
+l'application, qui a 12,7 points de retard sur les mêmes années. Mais pour chacune, la marge d'erreur
+de l'avance comprend zéro.
+
+| Après un an, en points | Achats | Avance à armes égales (marge) | 2018-2021 | 2022-2025 | Sans la meilleure année |
+|---|---|---|---|---|---|
+| S11, tendance du métier | 2 626 | +2,9 (−0,0 à +6,2) | +5,0 | +0,4 | +1,8 |
+| S12, demande du métier | 2 099 | −1,8 (−6,5 à +3,1) | −3,9 | +0,7 | −3,4 |
+| S13, prévision relevée | 1 585 | +0,8 (−3,1 à +5,7) | −1,2 | +3,4 | −0,7 |
+| S14, « Strong Buy » | 1 097 | +2,2 (−5,4 à +9,6) | −1,5 | +7,2 | −0,6 |
+| **R7, tout à la fois** | 182 | **+4,8** (−1,4 à +11,6) | +3,8 | +7,0 | +2,8 |
+| **R8, en moyenne** | 318 | **+3,2** (−2,5 à +8,8) | +0,0 | +7,5 | +1,1 |
+| **R9, dix sociétés** | 383 | **+2,6** (−2,3 à +6,9) | +0,3 | +5,2 | +1,5 |
+| Tri de l'application | 66 | −12,7 (−25,6 à −3,0) | −19,4 | −4,7 | −18,5 |
+
+Les recettes ont jugé 1 336 sociétés, soit 38 % de ce qui est comparé chaque mois.
+
+**Un détail que la règle n'avait pas écrit change le verdict de R7** : à partir de quand des comptes
+sont trop vieux pour dire la demande du moment. Le tableau compte 200 jours depuis leur dépôt ;
+l'application les compte depuis la fin du trimestre. De cette seconde façon, R7 réunit les quatre
+conditions : +6,4 points, avec une marge de +0,4 à +13,6. R8 (+4,8, de −1,3 à +10,7) et R9 (+3,0, de
+−1,8 à +7,0) échouent encore. Retenir la façon qui réussit, une fois le résultat connu, serait
+tricher. Et la cinquième condition reste loin dans les deux cas : 74 % au mieux, pour moins de 5 %
+demandés.
+
+**L'avance tient à quelques achats.** Trois sociétés ont été multipliées par sept à neuf en un an. Sans
+ses trois plus gros gains, chaque recette du tableau passe derrière : −0,4 point pour R7, −1,9 pour
+R8, −2,4 pour R9. Des listes de même taille, tirées au sort parmi les sociétés jugées, font aussi bien
+une fois sur dix environ.
+
+**Face au fonds S&P 500**, R7 fait jeu égal (+0,1 point), R8 est un peu derrière (−0,5) et R9 un peu
+devant (+2,1), avec des marges qui comprennent toutes zéro.
+
+Ce que deviennent 10 000 dollars après sept ans :
+
+| | Liste du 31 décembre 2018 | Douze départs | Départ du milieu | Devant le fonds |
+|---|---|---|---|---|
+| Fonds S&P 500 | 27 449 | 20 890 à 27 449 | 22 862 | |
+| Toutes les sociétés comparées | 21 178 | 14 055 à 24 119 | 17 726 | 2 sur 12 |
+| Celles que les recettes ont jugées | 27 833 | 15 960 à 27 833 | 19 288 | 4 sur 12 |
+| Tri de l'application | 3 297 | 355 à 23 127 | 8 860 | 1 sur 12 |
+| S13 seul | 33 325 | 13 254 à 34 676 | 23 536 | 5 sur 12 |
+| **R7** | 58 286 | 8 370 à 69 383 | 23 213 | 6 sur 12 |
+| **R8** | 55 602 | 12 825 à 98 718 | 20 862 | 4 sur 12 |
+| **R9** | 65 503 | 12 375 à 65 503 | 20 819 | 4 sur 12 |
+
+**La première colonne est trompeuse.** C'est l'un des meilleurs départs des douze pour tout le monde,
+le fonds compris, et R7 n'y achète que quelques sociétés par an. Au départ du milieu, les trois
+recettes arrivent au même endroit que le fonds, ou un peu derrière.
+
+**Ce que l'essai apprend :**
+
+- **Les analystes seuls n'apportent rien de sûr**, ni par leurs prévisions relevées, ni par « Strong
+  Buy ».
+- **La demande seule est plutôt derrière.** Acheter dans les métiers dont les ventes montent le plus
+  vite n'a pas payé : le cours en tenait peut-être déjà compte.
+- **Le tri de l'application est le seul dont le résultat est net**, et il est mauvais.
+
+**Ce qui a changé après le premier résultat.** Les trois recettes échouaient déjà, avec +4,9, +5,1 et
++3,9 points. Un calcul refait à part a ensuite montré que les mesures s'écartaient de la règle écrite.
+Elles ont été refaites, sans toucher à la règle :
+
+- les prévisions de neuf listes sur 91 venaient d'une photo incomplète, ou décalée d'une colonne dans
+  la base ;
+- 2 230 sociétés-mois étaient mises de côté pour une division d'action possible : neuf fois sur dix, il
+  n'y en avait pas ;
+- la demande oubliait les 2 604 sociétés, sur 11 350, qui n'ont pas de cours lisible ;
+- le code en bourse de certaines sociétés manquait, ou était celui d'une autre ;
+- la surchauffe multipliait les milieux de quatre semestres, au lieu de prendre le milieu des hausses
+  sur deux ans.
+
+Deux phrases ont aussi été réécrites plus haut : d'où viennent les prévisions, et ce qu'il faudrait pour
+montrer R9 dans l'application. Les deux calculs, faits séparément avec la même table de codes en
+bourse, donnent maintenant les mêmes prévisions pour 29 017 sociétés-mois sur 29 083, et les mêmes
+verdicts.
+
+**Limites.** Huit années seulement : les prévisions datées ne remontent qu'à la fin de 2017. Il faut au
+moins trois analystes, donc ce sont surtout de grandes sociétés. Le métier d'une société est le dernier
+connu, pas celui de l'époque. Quelques sociétés nées d'une séparation sont suivies avec le cours de
+l'autre moitié : 2 des 383 achats de R9. Le calcul a été fait à part : la commande de la partie 10 ne
+l'affiche pas.
+
 ## 10. Refaire l'essai
 
 Dans un même dossier, avec les fichiers gratuits de la SEC :
@@ -582,8 +673,9 @@ python -m scripts.check_ideas DOSSIER --signals --workers 3
 
 Une demi-heure environ. La commande affiche tous les tableaux, sauf « Sans 2020 », « Sans le plus
 gros gain », les 44 %, les chiffres « depuis 2021 », les parts d'achats gagnants, « À quoi
-tiennent ces avances », « Et en direct » et toute la partie 8, calculés à part. Sans `--signals`, seuls
-les cinq groupes de la partie 2 sont refaits. Rien n'est téléchargé, rien n'est publié.
+tiennent ces avances », « Et en direct » et toutes les parties 8 et 9, calculés à part. Sans
+`--signals`, seuls les cinq groupes de la partie 2 sont refaits. Rien n'est téléchargé, rien n'est
+publié.
 
 Iris n'est pas un conseiller financier. Ces résultats portent sur le passé et ne disent pas ce que
 fera une action.
