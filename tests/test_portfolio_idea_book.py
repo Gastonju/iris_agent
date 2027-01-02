@@ -6,7 +6,7 @@ import csv
 import gzip
 import io
 import json
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -34,6 +34,7 @@ from modules.portfolio.entities.idea import (
     Idea,
     IdeaBook,
     IdeaSearch,
+    Listing,
     Market,
     Obstacle,
     Region,
@@ -74,6 +75,8 @@ from tests._ideas import (
 from tests._statements import TODAY
 
 _NOTHING = IdeaSearch((), {})
+# Une société inventée, cotée à New York et enregistrée en Irlande.
+_IRISH = "IE00TEST0000"
 _FUND = {TODAY - timedelta(back): 100.0 + (0.1 * (60 - back)) for back in range(61)}
 
 
@@ -787,6 +790,66 @@ class TestNight:
         assert [idea.company for idea in after.ideas] == ["1"]
         assert {idea.company for idea in after.tracked} == {"1", "DE0007164600"}
         assert set(after.steps) == {Market.AMERICAN}
+
+    @staticmethod
+    def _registered_abroad(
+        directory: Path, known: Mapping[date, TradedPrice]
+    ) -> dict[str, Listing]:
+        """La société 2 a le métier et l'annonce de la 1, et un titre que la SEC ne dit pas."""
+        rows = [{"company": company, "sic": "3674"} for company in "12"]
+        _table(directory, datasets.AMERICAN_COMPANIES, "", *rows)
+        path = directory / "results-us-2026-11.json.gz"
+        days = json.loads(gzip.decompress(path.read_bytes()))
+        (release,) = days["2026-11-04"]["releases"]
+        days["2026-11-04"]["releases"].append(release | {"company": "2"})
+        _json(directory, path.name, days)
+        return {"2": Listing("T2", _IRISH, known)}
+
+    def test_a_company_registered_abroad_is_judged_like_the_american_ones(
+        self, night: Path
+    ) -> None:
+        """Ses comptes viennent de la SEC, son titre d'ailleurs. Seules les idées le citent."""
+        new_york = self._registered_abroad(night, prices(2))
+        # Celle-ci n'a pas de trimestre : la SEC ne dit rien de ses ventes.
+        new_york["9"] = Listing("T9", "NL00TEST0004", prices(3))
+        alone, _ = self._prepare(night)
+        before = {path: path.read_bytes() for path in night.iterdir() if "ideas" not in path.name}
+        report = SourceReport()
+        ideas.prepare_ideas(night, TODAY, report, new_york=new_york)
+        found = self._published(night)[Currency.EURO]
+        assert report.coverage["EUR_american_examined"] == 2
+        assert [(i.company, i.ticker, i.isin, i.market) for i in found.ideas] == [
+            ("1", "T1", APPLE, Market.AMERICAN),
+            ("2", "T2", _IRISH, Market.AMERICAN),
+        ]
+        assert {path: path.read_bytes() for path in before} == before
+        # Le bilan s'est complété. Une nuit sans cette liste, il ne perd rien.
+        assert [idea.company for idea in found.tracked] == ["1", "2"]
+        assert found.tracked[0] == alone.tracked[0]
+        after, _ = self._prepare(night, TODAY + timedelta(1))
+        assert [idea.company for idea in after.ideas] == ["1"]
+        assert after.tracked == found.tracked
+
+    def test_its_splits_are_those_of_its_ticker(self, night: Path) -> None:
+        """Une action divisée par deux n'a pas perdu la moitié de sa valeur."""
+        first = date(2026, 11, 3)
+        split = {
+            "ticker": "T2",
+            "company": "2",
+            "last_old_day": first - timedelta(1),
+            "first_new_day": first,
+            "verdict": Verdict.SPLIT,
+            "ratio": 2,
+        }
+        _table(night, datasets.AMERICAN_JUMPS, "", split)
+        raw = {
+            day: TradedPrice(price.close * (2 if day < first else 1), price.turnover)
+            for day, price in prices(2).items()
+        }
+        new_york = self._registered_abroad(night, raw)
+        ideas.prepare_ideas(night, TODAY, SourceReport(), new_york=new_york)
+        found = self._published(night)[Currency.EURO].ideas[1]
+        assert (found.company, found.high) == ("2", pytest.approx(100, rel=0.05))
 
     @staticmethod
     def _rates(start: float = 1.0, end: float = 1.0) -> dict[date, dict[str, float]]:

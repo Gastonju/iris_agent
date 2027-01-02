@@ -72,6 +72,7 @@ class TestPrices:
         )
         self.tickers = found.tickers
         self.kinds = found.kinds
+        self.without_isin = found.without_isin
         return {
             half: [(p.ticker, p.day.isoformat(), p.price) for p in prices]
             for half, prices in found.by_half.items()
@@ -210,6 +211,23 @@ class TestPrices:
         }
         self._run(monkeypatch, files, date(2026, 11, 20))
         assert self.tickers == {"US0378331005": "CMP", "CA0378331007": "CMP"}
+
+    def test_titles_numbered_abroad_are_left_to_another_source(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Un numéro à lettre ne donne pas d'ISIN. Un titre peut en changer : le dernier compte."""
+        files = {
+            "202611a": _half("20261113|G23456789|CMPB|5|COMPANY PLC|9"),
+            "202611b": _half(
+                "20261116|037833100|CMP|5|COMPANY INC|6",
+                "20261117|594918104|CMPB|5|COMPANY INC|9",
+                "20261118|G7997R103|OTH|5|OTHER PLC|6",
+                "20261117|123456789|OTH|5|OTHER PLC ADR|6",
+                "20261118|G00000001|UNKNOWN|5|STRANGER PLC|6",
+            ),
+        }
+        self._run(monkeypatch, files, date(2026, 11, 20))
+        assert self.without_isin == {"OTH"}
 
     def test_page_without_any_file_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(ValueError, match="illisible"):

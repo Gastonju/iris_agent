@@ -9,7 +9,7 @@ from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import IO, Any
 from xml.etree import ElementTree
 
 from modules.portfolio.use_cases.build_accounts import TaggedAmount
@@ -25,6 +25,8 @@ NEW_REGISTER_DAYS = 5
 
 _COMPANIES_URL = f"https://{HOST}/files/company_tickers_exchange.json"
 _REPORT_PATH = re.compile(r"edgar/data/\d+/(\d{10}-\d\d-\d{6})\.txt")
+_FIGURES_FILE = re.compile(r"[\w.-]+_htm\.xml")
+_MAX_REPORT_BYTES = 200_000_000
 _REGISTER_COLUMNS = 5
 # La SEC ajoute parfois au nom l'endroit où la société est enregistrée : « AMETEK INC/ »,
 # « CLOROX CO /DE/ », « Rivian Automotive, Inc. / DE ». « A/S » et « SA/NV » font partie du nom.
@@ -107,6 +109,31 @@ def read_register(text: str, forms: Collection[str]) -> Iterator[Deposit]:
         cik, name, form, filed, path = columns
         if place := _REPORT_PATH.fullmatch(path):
             yield Deposit(int(cik), name, place[1], date.fromisoformat(filed), form)
+
+
+def download_figures(deposit: Deposit, contact: str) -> IO[bytes] | None:
+    """Fichier de chiffres que la SEC tire d'un rapport, en deux demandes.
+
+    Args:
+        deposit: Dépôt du rapport.
+        contact: Adresse e-mail que la SEC exige de tout programme.
+
+    Returns:
+        Le fichier, ou `None` si le rapport n'a aucun chiffre étiqueté.
+
+    Raises:
+        DownloadError: La SEC ne répond pas ou refuse.
+        ValueError: La liste des fichiers du dépôt n'a pas le format attendu.
+    """
+    try:
+        listing = json.load(download(f"{deposit.folder}/index.json", HOST, MAX_LIST_BYTES, contact))
+        names = [str(item["name"]) for item in listing["directory"]["item"]]
+    except (KeyError, TypeError, RecursionError) as error:
+        raise ValueError("liste des fichiers du dépôt illisible") from error
+    figures = next((name for name in names if _FIGURES_FILE.fullmatch(name)), None)
+    if figures is None:
+        return None
+    return download(f"{deposit.folder}/{figures}", HOST, _MAX_REPORT_BYTES, contact)
 
 
 def parse_xml(content: bytes) -> ElementTree.Element:

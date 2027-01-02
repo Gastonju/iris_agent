@@ -28,6 +28,7 @@ from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.economy import EconomyBook
+from modules.portfolio.entities.idea import Listing
 from modules.portfolio.entities.price_history import HistoryBook, PriceHistory
 from modules.portfolio.entities.quote import ShareKind
 from modules.portfolio.entities.security import Income, Security, SecurityKind
@@ -1324,6 +1325,7 @@ class TestJob:
             },
             {_APPLE: "CMP"},
             {"CMP": (ShareKind.SHARE, date(2026, 11, 18))},
+            frozenset({"PLC"}),
         )
         profile = CompanyProfile(1, "7372", "US", date(2026, 11, 2))
         proof = SplitEvidence([(date(2026, 12, 1), 10.0)])
@@ -1342,9 +1344,14 @@ class TestJob:
             book = HistoryBook(_DAY, (week,), known)
             write_json(directory / datasets.HISTORIES.file_name(), write_histories(book))
 
+        def read_candidates(*arguments: Any) -> Any:
+            *_, without_isin, new_york = arguments
+            new_york.update({"77": Listing(code, "IE00TEST0000", {}) for code in without_isin})
+            return source("world", [])()
+
         def prepare_ideas(*arguments: Any) -> None:
             source("ideas", None)()
-            read_events = arguments[-1]
+            *_, read_events, self.new_york = arguments
             assert read_events({"1"}) == ({} if "events" in down else {"1": ()})
 
         def update_events(*arguments: Any) -> Any:
@@ -1364,7 +1371,7 @@ class TestJob:
             (sparcero_prices, "download_prices", source("sparcero", [fresh])),
             (american_results, "download_releases", source("releases", [ReleaseDay(_DAY, ())])),
             (ecb_rates, "download_rates", source("rates", {_DAY: dict.fromkeys(Currency, 1.05)})),
-            (world_companies, "read_candidates", source("world", [])),
+            (world_companies, "read_candidates", read_candidates),
             (american_events, "update_events", update_events),
             (ideas, "prepare_ideas", prepare_ideas),
             (sparcero_etfs, "download_fees", source("fees", {})),
@@ -1448,6 +1455,19 @@ class TestJob:
         mention = found["sources"]["taiwan_sales"]["attribution"]
         assert mention == taiwan_sales.NOTICE.format(year=found["generation"][:4])
         assert "Open Government Data License" in mention and mention in notice
+
+    @pytest.mark.parametrize("down", [(), ("world",)])
+    def test_titles_whose_isin_the_sec_does_not_give_reach_the_search(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, down: tuple[str, ...]
+    ) -> None:
+        """Même quand les comptes du reste du monde ont manqué ensuite."""
+        self._run(monkeypatch, tmp_path, down=down)
+        assert {company: known.ticker for company, known in self.new_york.items()} == {"77": "PLC"}
+        # Ni leur code ni leur ISIN ne rejoignent les fichiers publiés.
+        for path in (tmp_path / "release").iterdir():
+            content = path.read_bytes()
+            text = gzip.decompress(content) if path.suffix == ".gz" else content
+            assert b"IE00TEST0000" not in text and b"PLC" not in text, path.name
 
     def test_wrong_company_does_not_block_the_others(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
