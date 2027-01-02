@@ -4,9 +4,10 @@ Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et
 prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats. Et,
 avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
 tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse,
-les chiffres officiels de l'économie, la liste des titres échangés en Europe, leurs cours de chaque
-semaine, de quoi faire la fiche d'une société, ce que ses dirigeants achètent et vendent, quels
-grands fonds la détiennent, et les jeunes sociétés à surveiller.
+les chiffres officiels de l'économie, les ventes mensuelles des sociétés de Taïwan, la liste des
+titres échangés en Europe, leurs cours de chaque semaine, de quoi faire la fiche d'une société, ce
+que ses dirigeants achètent et vendent, quels grands fonds la détiennent, et les jeunes sociétés à
+surveiller.
 
 Usage :
     python -m scripts.market_data dossier
@@ -35,7 +36,7 @@ from modules.portfolio.adapters.published_rates import write_rates
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook
-from modules.portfolio.entities.idea import Candidate
+from modules.portfolio.entities.idea import Candidate, Listing
 from modules.portfolio.entities.official_filing import OfficialFiling
 from modules.portfolio.entities.trend import Caveat
 from modules.portfolio.entities.young_company import PrivateCompany
@@ -77,6 +78,7 @@ from scripts.market_data import (
     sparcero_prices,
     state_rates,
     stock_debuts,
+    taiwan_sales,
     trends,
     web,
     world_companies,
@@ -96,6 +98,7 @@ from scripts.market_data.manifest import (
 from scripts.market_data.publish import (
     only_valid,
     published_companies_day,
+    published_missing_reports,
     published_result_days,
     published_securities_day,
     published_sources,
@@ -104,6 +107,7 @@ from scripts.market_data.publish import (
     write_american_companies,
     write_american_tickers,
     write_json,
+    write_missing_reports,
     write_price_jumps,
     write_prices,
     write_quarters,
@@ -111,6 +115,7 @@ from scripts.market_data.publish import (
     write_releases,
     write_securities,
     write_share_kinds,
+    write_taiwan_sales,
     write_text,
 )
 from scripts.market_data.run_report import (
@@ -169,6 +174,8 @@ class _Night:
         self.directory = directory
         self.licence_max_age = licence_max_age
         self.reports = {source.name: SourceReport() for source in sources.SOURCES}
+        # Titres de New York dont la SEC ne donne pas l'ISIN : la recherche des idées le demande.
+        self.without_isin: frozenset[str] = frozenset()
 
     def attempt(self, source: Source, update: Callable[[SourceReport], None]) -> None:
         """Lit une source : en panne ou illisible, elle n'empêche pas de lire les autres.
@@ -237,6 +244,7 @@ def main() -> int:
     rates = _read_rates(night)
     measured = _update_trends(night, rates)
     _update_economy(night)
+    night.attempt(sources.TAIWAN_SALES, lambda report: _update_taiwan_sales(night, report))
     night.attempt(sources.ESMA_SECURITIES, lambda report: _update_securities(night, report))
     night.attempt(
         sources.HISTORIES,
@@ -412,6 +420,7 @@ def _update_ideas(night: _Night, rates: _Rates) -> None:
     # Présente : sans elle, aucune des sources de la SEC n'aurait répondu.
     contact = os.environ.get("SEC_CONTACT", "").strip()
     abroad: list[Candidate] = []
+    new_york: dict[str, Listing] = {}
     if rates:
         night.attempt(
             sources.SPARCERO_ACCOUNTS,
@@ -422,6 +431,8 @@ def _update_ideas(night: _Night, rates: _Rates) -> None:
                     night.today,
                     report,
                     {day: known[Currency.DOLLAR] for day, known in rates.items()},
+                    night.without_isin,
+                    new_york,
                 )
             ),
         )
@@ -443,7 +454,7 @@ def _update_ideas(night: _Night, rates: _Rates) -> None:
     night.attempt(
         sources.IDEAS,
         lambda report: ideas.prepare_ideas(
-            night.directory, night.today, report, abroad, rates, read_events
+            night.directory, night.today, report, abroad, rates, read_events, new_york
         ),
     )
     events = night.reports[sources.SEC_EVENTS.name]
@@ -532,6 +543,10 @@ def _update_economy(night: _Night) -> None:
         sources.ECONOMY,
         lambda report: economy.prepare_economy(night.directory, today, report, fresh),
     )
+
+
+def _update_taiwan_sales(night: _Night, report: SourceReport) -> None:
+    write_taiwan_sales(taiwan_sales.read_sales(night.today, report), night.directory)
 
 
 def _update_fund_contents(night: _Night, report: SourceReport) -> None:
@@ -653,16 +668,19 @@ def _update_american_accounts(
     report: SourceReport,
 ) -> None:
     path = night.directory / datasets.AMERICAN_ACCOUNTS.file_name()
+    known = published_missing_reports(night.directory)
     accounts = american_accounts.download_accounts(
-        contact, companies, night.today, published_sources(path), report
+        contact, companies, night.today, published_sources(path), report, known
     )
     evidence.update(accounts.splits)
     years = only_valid(accounts.years, datasets.AMERICAN_ACCOUNTS, night.today, report)
     quarters = only_valid(accounts.quarters, datasets.AMERICAN_QUARTERS, night.today, report)
     if not years or not quarters:
         raise ValueError("aucun compte lisible")
-    write_accounts(years, path)
+    write_accounts(years, path, accounts.of_others)
     write_quarters(quarters, night.directory / datasets.AMERICAN_QUARTERS.file_name())
+    if accounts.missing_reports:
+        write_missing_reports(accounts.missing_reports, night.directory)
 
 
 def _update_reference_prices(
@@ -677,6 +695,7 @@ def _update_reference_prices(
     since = min(night.prices_since, night.today - timedelta(_REFERENCE_PRICES_DAYS))
     found = american_prices.download_prices(contact, since, night.today, tickers, report)
     codes.update(found.tickers)
+    night.without_isin = found.without_isin
     if not found.by_half:
         raise ValueError("aucun prix")
     for label, rows in found.by_half.items():

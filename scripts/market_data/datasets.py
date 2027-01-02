@@ -18,6 +18,7 @@ from typing import Any, NoReturn
 from modules.portfolio.adapters.published_securities import ADDED_COLUMNS, read_securities
 from modules.portfolio.adapters.published_securities import COLUMNS as SECURITY_COLUMNS
 from scripts.market_data import sources
+from scripts.market_data.american_missing_reports import MissingFigure
 from scripts.market_data.record_checks import (
     Check,
     check_american_quarters,
@@ -43,6 +44,7 @@ from scripts.market_data.record_checks import (
     count_tracked_ideas,
 )
 from scripts.market_data.sources import Source
+from scripts.market_data.taiwan_sales import read_archive
 from shared.typed_json import LARGEST_CONTENT, LARGEST_FILE, NewerVersion
 
 _PART = "{part}"
@@ -71,7 +73,8 @@ class Family:
         check: Contrôle du contenu d'un fichier JSON. Sans lui, ce fichier n'est pas publiable.
         count: Nombre de lignes d'un fichier JSON, pour voir s'il en perd : ses entrées, sauf
             mention contraire.
-        reread: Lecture d'un tableau par l'application elle-même. Lève `ValueError`.
+        reread: Lecture stricte d'un tableau, par l'application ou par la nuit suivante. Lève
+            `ValueError`.
         numbers: Colonnes qui contiennent toujours un nombre positif.
         days: Colonnes qui contiennent toujours une date.
         completed: Vrai si chaque nuit complète le fichier de la veille au lieu de le refaire.
@@ -198,6 +201,16 @@ AMERICAN_QUARTERS = Family(
     check=check_american_quarters,
     night_only=True,
 )
+# Rapports absents de la page de leur société, lus à part : une seule fois chacun.
+AMERICAN_MISSING_REPORTS = Family(
+    "missing-reports-us.csv.gz",
+    sources.SEC_ACCOUNTS,
+    MissingFigure._fields,
+    numbers=("company", "reading"),
+    days=("filed",),
+    completed=True,
+    night_only=True,
+)
 # Les mêmes comptes, rangés par métier : chaque PC n'en prend qu'un morceau. Une société qui change
 # de métier vide d'un coup le quart d'un petit fichier.
 COMPANY_GROUPS = Family(
@@ -257,6 +270,18 @@ PRESS_COUNTS = Family(
     completed=True,
     night_only=True,
 )
+# Les bourses ne donnent que le dernier mois : un mois perdu ici ne se retrouve pas. Des ventes
+# peuvent être nulles ou négatives, et celles d'un an avant absentes : `read_archive` les contrôle,
+# et non `numbers`.
+TAIWAN_SALES = Family(
+    "taiwan-sales.csv.gz",
+    sources.TAIWAN_SALES,
+    ("month", "market", "company", "name", "business", "sales", "sales_year_before"),
+    days=("month",),
+    completed=True,
+    reread=read_archive,
+    night_only=True,
+)
 NEWS = Family("news.json.gz", sources.NEWS, check=check_news)
 # Une source en panne n'efface pas ce qu'elle avait donné : le fichier de la veille est complété.
 ECONOMY = Family("economy.json.gz", sources.ECONOMY, completed=True, check=check_economy)
@@ -306,6 +331,7 @@ FAMILIES = (
     FRENCH_ACCOUNTS,
     AMERICAN_ACCOUNTS,
     AMERICAN_QUARTERS,
+    AMERICAN_MISSING_REPORTS,
     COMPANY_GROUPS,
     COMPANY_DIRECTORY,
     AMERICAN_RELEASES,
@@ -314,6 +340,7 @@ FAMILIES = (
     IDEAS,
     TRENDS,
     PRESS_COUNTS,
+    TAIWAN_SALES,
     NEWS,
     ECONOMY,
     EXCHANGE_RATES,
@@ -396,7 +423,7 @@ def _check_table(text: str, family: Family) -> Content:
         try:
             family.reread(text)
         except ValueError as error:
-            raise InvalidDataset(f"refusé par l'application : {error}") from error
+            raise InvalidDataset(f"refusé à la relecture : {error}") from error
     return Content(records, min(days, default=""), max(days, default=""))
 
 

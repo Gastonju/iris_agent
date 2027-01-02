@@ -27,19 +27,21 @@ from modules.portfolio.entities.company_accounts import (
 )
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
-from modules.portfolio.entities.idea import Candidate, Market, Region, Theme
+from modules.portfolio.entities.idea import Candidate, Listing, Market, Region, Theme
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from scripts.market_data import ecb_rates, french_accounts, sparcero_accounts, world_companies
 from scripts.market_data.publish import write_accounts, write_json
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sparcero_accounts import Profile
 from scripts.market_data.web import DownloadError
-from tests._ideas import FRENCH_DOCUMENT, book, prices, tracked
+from tests._ideas import FRENCH_DOCUMENT, LAST_DAY, book, prices, tracked
 from tests._market_samples import DAMAGED_GZIP, american_years, french_years
 from tests._statements import TODAY
 
 _KEY = "cle-de-test"
 _TOTAL, _SAP, _TOYOTA, _APPLE = "FR0000120271", "DE0007164600", "JP3633400001", "US0378331005"
+# Une société inventée, cotée à New York et enregistrée en Irlande.
+_IRISH, _OTHER_IRISH = "IE00TEST0000", "IE00TEST0018"
 _M = 1e6
 
 
@@ -418,10 +420,18 @@ class _Night:
         self.dollars: dict[date, float] = {}
         self.accounts: dict[str, FiledAccounts] = {}
         self.documents: dict[tuple[str, ...], list[french_accounts.Filing]] = {}
+        self.without_isin: set[str] = set()
+        self.new_york: dict[str, Listing] = {}
+        self.lists_asked = 0
         self.priced: list[str] = []
         self.asked: list[str] = []
         self.asked_documents: list[list[str]] = []
         self.report = SourceReport()
+
+    def download_profiles(self, key: str) -> list[Profile]:
+        assert key == _KEY
+        self.lists_asked += 1
+        return self.profiles
 
     def download_prices(
         self, key: str, codes: Mapping[str, Any], since: date, today: date, _: SourceReport
@@ -450,10 +460,19 @@ class _Night:
 
     def run(self) -> dict[str, Candidate]:
         found = world_companies.read_candidates(
-            _KEY, self.directory, TODAY, self.report, self.dollars
+            _KEY,
+            self.directory,
+            TODAY,
+            self.report,
+            self.dollars,
+            self.without_isin,
+            self.new_york,
         )
-        assert len({candidate.company for candidate in found}) == len(found)
-        return {candidate.company: candidate for candidate in found}
+        companies = {candidate.company: candidate for candidate in found}
+        assert len(companies) == len(found)
+        # Une société n'est jamais jugée deux fois, ici et avec les américaines.
+        assert companies.keys().isdisjoint(known.isin for known in self.new_york.values())
+        return companies
 
 
 @pytest.fixture
@@ -461,8 +480,7 @@ def night(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Night:
     """Trois sociétés, toutes en chute, sans aucun compte officiel pour les contredire."""
     made = _Night(tmp_path)
     monkeypatch.setattr(world_companies, "_FEWEST_PRICED", 1)
-    monkeypatch.setattr(world_companies, "download_profiles", lambda _: made.profiles)
-    for name in ("download_prices", "download_half_years"):
+    for name in ("download_profiles", "download_prices", "download_half_years"):
         monkeypatch.setattr(world_companies, name, getattr(made, name))
     monkeypatch.setattr(french_accounts, "list_documents", made.list_documents)
     return made
@@ -575,6 +593,89 @@ class TestCandidates:
         with pytest.raises(ValueError, match="3 sociétés avec un cours"):
             night.run()
         assert not night.asked
+
+
+class TestListedInNewYork:
+    """La SEC a les comptes de ces sociétés enregistrées ailleurs, mais ne dit pas leur ISIN."""
+
+    @pytest.fixture(autouse=True)
+    def _irish_company(self, night: _Night) -> None:
+        self._filed(night, {"1234": {"tickers": ["ABC", "ABC-PA"]}})
+        night.profiles.append(_profile(_IRISH, "Ireland", ticker="ABC", cik=1234))
+        night.without_isin = {"ABC", "XYZ"}
+        night.falls[_IRISH] = night.falls[_OTHER_IRISH] = 60.0
+
+    @staticmethod
+    def _filed(night: _Night, quarters: dict[str, Any]) -> None:
+        write_json(night.directory / "quarters-us.json.gz", quarters)
+
+    def test_the_list_gives_its_title_and_its_prices(self, night: _Night) -> None:
+        found = night.run()
+        listing = night.new_york.pop("1234")
+        assert (listing.ticker, listing.isin) == ("ABC", _IRISH)
+        assert max(listing.prices) == LAST_DAY
+        assert not night.new_york
+        # Elle a déjà ses comptes : ni une seconde société, ni une demande de plus, qui sont rares.
+        assert set(found) == set(night.asked) == {_TOTAL, _SAP, _TOYOTA}
+        assert night.lists_asked == 1
+        assert night.report.coverage == {"new_york_asked": 1, "new_york_priced": 1}
+
+    def test_a_bank_is_left_to_the_same_rules_as_the_american_ones(self, night: _Night) -> None:
+        night.profiles[-1] = replace(night.profiles[-1], sector="Financials")
+        night.run()
+        assert set(night.new_york) == {"1234"}
+
+    @pytest.mark.parametrize(
+        "changes",
+        [{"ticker": "XYZ"}, {"ticker": "ABC-PA"}, {"ticker": ""}, {"cik": 99}, {"cik": None}],
+        ids=["autre code", "numéro américain", "sans code", "inconnue", "sans numéro"],
+    )
+    def test_a_doubt_on_the_title_leaves_it_out(
+        self, night: _Night, changes: dict[str, Any]
+    ) -> None:
+        night.profiles[-1] = replace(night.profiles[-1], **changes)
+        night.run()
+        assert not night.new_york
+
+    @pytest.mark.parametrize("changes", [{"isin": _OTHER_IRISH}, {"cik": None}, {"cik": 99}])
+    def test_a_company_or_a_title_listed_twice_is_left_out(
+        self, night: _Night, changes: dict[str, Any]
+    ) -> None:
+        night.profiles.append(replace(night.profiles[-1], **changes))
+        night.run()
+        assert not night.new_york
+
+    def test_without_quarters_it_stays_with_the_rest_of_the_world(self, night: _Night) -> None:
+        self._filed(night, {})
+        assert _IRISH in night.run()
+        assert not night.new_york
+
+    def test_no_price_in_europe(self, night: _Night) -> None:
+        del night.falls[_IRISH]
+        assert len(night.run()) == 3
+        assert not night.new_york
+        assert night.report.coverage == {"new_york_asked": 1, "new_york_priced": 0}
+
+    def test_accounts_refused_tonight_do_not_lose_its_prices(
+        self, night: _Night, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Une seconde nuit le même jour n'a plus droit aux comptes. Elle n'en demande pas ici."""
+
+        def refuse(*_: object) -> dict[str, FiledAccounts]:
+            raise DownloadError("demandes du jour épuisées")
+
+        monkeypatch.setattr(world_companies, "download_half_years", refuse)
+        with pytest.raises(DownloadError):
+            night.run()
+        assert set(night.new_york) == {"1234"}
+
+    def test_it_does_not_hide_that_prices_are_missing(
+        self, night: _Night, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(world_companies, "_FEWEST_PRICED", 4)
+        with pytest.raises(ValueError, match="3 sociétés avec un cours"):
+            night.run()
+        assert not night.new_york
 
 
 class TestOfficialCheck:

@@ -26,7 +26,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from scripts.market_data import legacy
-from scripts.market_data.datasets import IDEAS, family_of
+from scripts.market_data.datasets import IDEAS, TAIWAN_SALES, family_of
 from scripts.market_data.manifest import (
     MANIFEST_FILE,
     ManifestError,
@@ -47,6 +47,7 @@ _KEPT_GENERATIONS = 7
 # GitHub en accepte mille par version.
 _MAX_ASSETS = 1_000
 _IDEAS = IDEAS.file_name().partition(".")[0]
+_TAIWAN_SALES = TAIWAN_SALES.file_name().partition(".")[0]
 _ARCHIVED_MANIFEST = re.compile(r"manifest-(\d{8}T\d{6}Z)\.json")
 _UPLOADS_AT_ONCE = 50
 
@@ -148,7 +149,8 @@ def rollback(generation: str, moment: datetime, with_its_ideas: bool = False) ->
     """Remet en service une édition précédente, dont les fichiers sont encore en ligne.
 
     Son contenu devient une édition nouvelle, mise en place comme celle d'une nuit : une coupure
-    laisse l'ancienne ou la nouvelle, jamais rien, et la nuit suivante repart de la bonne.
+    laisse l'ancienne ou la nouvelle, jamais rien, et la nuit suivante repart de la bonne. Les
+    ventes de Taïwan restent celles en service : un mois perdu ne se redemande pas.
 
     Args:
         generation: Son nom, comme `20261226T041755Z`.
@@ -171,10 +173,11 @@ def rollback(generation: str, moment: datetime, with_its_ideas: bool = False) ->
         _download([name], Path(folder))
         manifest = _read_archived(Path(folder) / name)
         latest = _latest_readable(assets, Path(folder))
-        if not with_its_ideas and (ideas := latest["datasets"].get(_IDEAS)):
-            manifest["datasets"][_IDEAS] = ideas
+        stays = (_TAIWAN_SALES,) if with_its_ideas else (_TAIWAN_SALES, _IDEAS)
+        if kept := {name: latest["datasets"][name] for name in stays if name in latest["datasets"]}:
+            manifest["datasets"] |= kept
             # L'édition reprise ne connaît pas forcément leurs sources : sans elles, l'application
-            # refuserait ces idées.
+            # refuserait les idées.
             manifest["sources"] = latest["sources"] | manifest["sources"]
         manifest |= {"generation": current, "previous_generation": latest["generation"]}
         path = Path(folder) / MANIFEST_FILE

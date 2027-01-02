@@ -17,7 +17,14 @@ from datetime import date, timedelta
 
 from modules.portfolio.use_cases.measure_arrival import Debut
 from scripts.market_data.run_report import SourceReport
-from scripts.market_data.sec import ARCHIVES, HOST, MAX_LIST_BYTES, Deposit, read_register
+from scripts.market_data.sec import (
+    ARCHIVES,
+    HOST,
+    MAX_LIST_BYTES,
+    NEW_REGISTER_DAYS,
+    Deposit,
+    read_register,
+)
 from scripts.market_data.web import download
 
 _REGISTER_URL = f"{ARCHIVES}/full-index/{{year}}/QTR{{quarter}}/master.gz"
@@ -30,8 +37,6 @@ _FORMS = _PROSPECTUSES | _LISTING_REQUESTS | _REPORTS
 _RECENT = timedelta(days=730)
 # Il faut voir au moins un an avant : toute société cotée y a déposé un rapport.
 _LOOK_BACK = _RECENT + timedelta(days=370)
-# Le registre d'un trimestre tout neuf n'existe pas encore le premier jour.
-_USUAL_DELAY = timedelta(days=3)
 # Mesuré : presque toujours deux jours, deux mois au plus.
 _BETWEEN_BOTH = timedelta(days=90)
 # Une coquille vide, créée pour racheter une autre société. Son prospectus ne dit rien d'elle.
@@ -85,7 +90,7 @@ def read_registers(contact: str, today: date, report: SourceReport) -> Registers
     """
     trails: dict[int, _Trail] = defaultdict(_Trail)
     quarters = 0
-    for text in _download(contact, today - _LOOK_BACK, today - _USUAL_DELAY):
+    for text in _download(contact, today - _LOOK_BACK, today - timedelta(NEW_REGISTER_DAYS)):
         quarters += 1
         for deposit in read_register(text, _FORMS):
             trails[deposit.cik].follow(deposit)

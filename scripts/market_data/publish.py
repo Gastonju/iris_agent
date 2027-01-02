@@ -9,6 +9,7 @@ import json
 import logging
 import zlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import astuple
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -25,12 +26,14 @@ from modules.portfolio.entities.daily_price import DailyPrice, replace_prices
 from modules.portfolio.entities.quote import ShareKind
 from modules.portfolio.entities.security import Security
 from scripts.market_data.american_companies import CompanyProfile
+from scripts.market_data.american_missing_reports import MissingFigure
 from scripts.market_data.american_prices import ReferencePrice
 from scripts.market_data.american_results import ReleaseDay
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import (
     AMERICAN_COMPANIES,
     AMERICAN_JUMPS,
+    AMERICAN_MISSING_REPORTS,
     AMERICAN_QUARTERS,
     AMERICAN_RELEASES,
     AMERICAN_SHARE_KINDS,
@@ -38,10 +41,12 @@ from scripts.market_data.datasets import (
     PRESS_COUNTS,
     SEC_REFERENCE_PRICES,
     SECURITIES,
+    TAIWAN_SALES,
     Family,
 )
 from scripts.market_data.record_checks import READING, SCOPE, check_release, filing_number
 from scripts.market_data.run_report import SourceReport
+from scripts.market_data.taiwan_sales import MonthlySales, read_archive
 
 logger = logging.getLogger(__name__)
 
@@ -229,6 +234,25 @@ def published_press_counts(reading: int, directory: Path) -> dict[date, dict[str
     return counts
 
 
+def write_taiwan_sales(found: Iterable[MonthlySales], directory: Path) -> Path:
+    """Complète les ventes mensuelles des sociétés de Taïwan. Aucun mois gardé ne disparaît.
+
+    Une société n'a qu'une ligne par mois : relue, elle remplace l'ancienne, même si la société a
+    changé de bourse entre-temps.
+
+    Args:
+        found: Ventes lues cette nuit.
+        directory: Dossier de sortie.
+
+    Raises:
+        ValueError: Le fichier de la veille est abîmé. Il n'est pas remplacé.
+    """
+    path = directory / TAIWAN_SALES.file_name()
+    known = read_archive(_unpack(path)) if path.exists() else []
+    rows = {(sales.month, sales.company): sales for sales in (*known, *found)}
+    return _write_table(path, TAIWAN_SALES, (astuple(rows[key]) for key in sorted(rows)))
+
+
 def write_securities(day: date, securities: Iterable[Security], directory: Path) -> Path:
     """Remplace la liste des titres échangés en Europe.
 
@@ -336,14 +360,21 @@ def only_valid(
     return [report for report in reports if report.company not in wrong]
 
 
-def write_accounts(reports: Iterable[CompanyReport], path: Path) -> Path:
+def write_accounts(
+    reports: Iterable[CompanyReport], path: Path, of_others: Iterable[str] = ()
+) -> Path:
     """Ajoute les nouveaux comptes au fichier existant, sans perdre ceux des nuits passées.
 
     Args:
         reports: Comptes lus cette nuit.
         path: Fichier à écrire, avec le contenu de la veille s'il existe.
+        of_others: Rapports publiés au nom d'une société avant de savoir qu'ils donnent les comptes
+            d'une autre : ceux-là ne sont pas gardés.
     """
-    companies = read_json(path)
+    wrong = set(of_others)
+    companies = {
+        company: known for company, known in read_json(path).items() if known["source"] not in wrong
+    }
     for report in reports:
         known = companies.get(report.company)
         if known is None or report.published.isoformat() >= known["published"]:
@@ -371,6 +402,25 @@ def write_quarters(reports: Iterable[CompanyReport], path: Path) -> Path:
         path: Fichier à écrire.
     """
     return write_json(path, {report.company: _company(report, annual=False) for report in reports})
+
+
+def write_missing_reports(figures: Iterable[MissingFigure], directory: Path) -> Path:
+    """Écrit les chiffres des rapports américains lus à part, pour ne jamais les relire.
+
+    Args:
+        figures: Ceux de cette nuit et ceux d'avant.
+        directory: Dossier de sortie.
+    """
+    path = directory / AMERICAN_MISSING_REPORTS.file_name()
+    return _write_table(path, AMERICAN_MISSING_REPORTS, figures)
+
+
+def published_missing_reports(directory: Path) -> list[MissingFigure]:
+    """Chiffres des rapports américains lus à part les nuits passées."""
+    path = directory / AMERICAN_MISSING_REPORTS.file_name()
+    # Une colonne de plus, écrite par une version plus récente, arrêterait toute la nuit.
+    known = len(MissingFigure._fields)
+    return [MissingFigure(*row[:known]) for row in _read_table(path)]
 
 
 def _company(report: CompanyReport, *, annual: bool) -> dict[str, Any]:
