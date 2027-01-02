@@ -1192,7 +1192,7 @@ class _EndlessReader:
         self.started = 0
         self.still_open = 0
 
-    def __call__(self, _question: bytes, _longest_s: float, cancelled: threading.Event) -> bytes:
+    def __call__(self, _question: bytes, cancelled: threading.Event) -> bytes:
         if not cancelled.is_set():
             self.started += 1
             self.still_open += 1

@@ -2069,6 +2069,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "This PDF is made of images, and Iris can't make out any text in it. Paste the text of the "
         "course instead."
     ),
+    "Ce PDF est trop long à lire. Sélectionne plutôt le passage qui t'intéresse.": (
+        "This PDF takes too long to read. Select the passage you are interested in instead."
+    ),
+    "Il manque à Iris la pièce qui lit les PDF. Réinstalle Iris, ou sélectionne un passage.": (
+        "Iris is missing the part that reads PDFs. Reinstall Iris, or select a passage."
+    ),
     "Ce PDF est trop long à lire. Essaie un fichier plus court, ou colle le texte du cours.": (
         "This PDF takes too long to read. Try a shorter file, or paste the text of the course."
     ),

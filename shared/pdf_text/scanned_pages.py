@@ -11,7 +11,6 @@ import platform
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from threading import Event
 from typing import Any, Protocol
 
 from PySide6.QtCore import QRectF
@@ -95,15 +94,12 @@ def picture_reader() -> PictureReader | None:
     return None if engine is None else _WindowsPictureReader(engine.recognizer_language)
 
 
-def read_scanned_pages(
-    document: QPdfDocument, pages: Sequence[int], cancelled: Event | None = None
-) -> dict[int, PrintedText]:
+def read_scanned_pages(document: QPdfDocument, pages: Sequence[int]) -> dict[int, PrintedText]:
     """Lit des pages comme des images. Bloquant : jamais sur le fil Qt.
 
     Args:
         document: PDF ouvert.
         pages: Pages à lire, la première est 0.
-        cancelled: Arrête la lecture en cours de route.
 
     Returns:
         Le texte de chaque page lue, vide si rien n'y est écrit, et ses places en points.
@@ -118,8 +114,6 @@ def read_scanned_pages(
             return texts
         # Par petits groupes : 300 pages dessinées d'avance rempliraient la mémoire.
         for start in range(0, len(pages), _AT_ONCE):
-            if cancelled is not None and cancelled.is_set():
-                break
             group = pages[start : start + _AT_ONCE]
             scales = [_scale_of(document, page) for page in group]
             pictures = [

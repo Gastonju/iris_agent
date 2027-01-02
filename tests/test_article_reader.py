@@ -23,7 +23,7 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea, QWidget
 
-from modules.article_reader import groq_reader, open_pdf
+from modules.article_reader import groq_reader, open_pdf, reading_view
 from modules.article_reader.article_reader import ArticleReader
 from modules.article_reader.chat_view import ExchangeView, QuestionBar
 from modules.article_reader.document_watcher import DocumentWatcher
@@ -31,7 +31,12 @@ from modules.article_reader.formula_text import FormulaText
 from modules.article_reader.groq_reader import GroqReader, Progress
 from modules.article_reader.notebook import Notebook
 from modules.article_reader.open_article import OpenArticle
-from modules.article_reader.open_pdf import OpenPdf, ReaderWindow, read_pdf_file
+from modules.article_reader.open_pdf import (
+    OpenPdf,
+    ReaderWindow,
+    read_passage,
+    read_pdf_file,
+)
 from modules.article_reader.passages import relevant_passages, split_text
 from modules.article_reader.reading import (
     Answer,
@@ -46,7 +51,7 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from modules.article_reader.reading_view import MessageView, ReadingView, WaitingView
-from shared import figure_explainer, pdf_answers
+from shared import figure_explainer, pdf_answers, pdf_program
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import translator
@@ -55,6 +60,7 @@ from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.module_status import ModuleStatus
 from shared.page_corner.page_corner import PageCorner
+from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.side_panel.ai_off_view import AiOffView
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX, SidePanel
 from shared.text_selection.selection import Selection, SelectionAction
@@ -446,6 +452,27 @@ def test_an_unreadable_pdf_is_explained(
     with pytest.raises(ReadingError) as error:
         read_pdf_file(path, Event())
     assert error.value.problem is problem
+
+
+@pytest.mark.parametrize("problem", PdfProblem)
+def test_each_reason_not_to_read_a_pdf_has_its_own_words(
+    monkeypatch: pytest.MonkeyPatch, problem: PdfProblem
+) -> None:
+    def run(*_: object) -> bytes:
+        raise PdfError(problem)
+
+    monkeypatch.setattr(pdf_program, "_run", run)
+    with pytest.raises(ReadingError) as error:
+        read_pdf_file(Path("cours.pdf"), Event())
+    assert error.value.problem.value == problem.value
+    assert error.value.problem in reading_view._PROBLEM_MESSAGES
+
+
+def test_a_whole_book_is_read(tmp_path: Path) -> None:
+    """Un cours s'arrête à trois cents pages."""
+    path = write_pdf(tmp_path / "livre.pdf", *[sentence("The Solow model explains it.")] * 301)
+    assert len(read_pdf_file(path, Event()).pages) == 301
+    assert len(pdf_program.read_pdf_safely(path)) == 300
 
 
 def test_a_browser_address_gives_the_local_file_only(tmp_path: Path) -> None:
@@ -939,7 +966,7 @@ def test_a_failure_can_be_retried(make_bench: Callable[..., Bench]) -> None:
 
 def test_retry_is_only_offered_when_it_can_help() -> None:
     offered = {p for p in Problem if MessageView(p, lambda: None).findChildren(QPushButton)}
-    assert set(Problem) - offered == {Problem.SCANNED, Problem.PROTECTED}
+    assert set(Problem) - offered == {Problem.SCANNED, Problem.PROTECTED, Problem.NO_READER}
 
 
 def _choose_on_page(bench: Bench, label: str) -> None:
@@ -1097,7 +1124,45 @@ def test_a_formula_selected_in_an_open_pdf_is_read_in_order(
     assert r"$Y(t) = \frac{K(t)}{L}$" in bench.ai.received[0][0]
 
 
+def test_a_trapped_pdf_leaves_the_selected_text_as_it_was_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copied = _course(tmp_path / "Cours.pdf")
+    monkeypatch.setattr(pdf_program, "_run", lambda *_: b"")
+    assert read_passage(copied, tmp_path / "Cours.pdf") == read_passage(copied)
+
+
 _WEB_PDF = "https://example.test/a.pdf"
+
+
+@pytest.mark.parametrize("way", ["file", "site", "selection"])
+def test_closing_the_panel_stops_the_reading_of_the_pdf(
+    make_bench: Callable[..., Bench], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    """Et le navigateur n'est pas relu à la place."""
+    path = tmp_path / "Cours.pdf"
+    copied = _course(path)
+    use_web_site(monkeypatch, {_WEB_PDF: path.read_bytes()})
+    pdf = OpenPdf(7, address=_WEB_PDF) if way == "site" else OpenPdf(7, path=path)
+    bench = make_bench(pdf=pdf)
+    stopped: list[bool] = []
+
+    def run(_question: bytes, cancelled: Event) -> bytes:
+        bench.module.panel.dismiss()
+        stopped.append(cancelled.is_set())
+        raise PdfError(PdfProblem.UNREADABLE)
+
+    monkeypatch.setattr(pdf_program, "_run", run)
+    monkeypatch.setattr(bench.windows, "read_text", lambda *_: pytest.fail("navigateur relu"))
+    if way == "selection":
+        bench.module.watcher.poll()
+        bench.select(copied)
+        bench.executor.run_all()
+    else:
+        _choose_on_page(bench, "Résumer")
+    assert stopped == [True]
+    assert bench.ai.received == []
+    assert not bench.module.panel.isVisible()
 
 
 def test_a_web_pdf_is_read_like_a_file(
@@ -1790,6 +1855,8 @@ def test_every_text_of_the_panel_is_translated() -> None:
             assert "Iris n'" not in view.findChildren(QLabel)[0].text()
             assert "Réessa" not in view.findChildren(QLabel)[0].text()
             assert "affiché" not in view.findChildren(QLabel)[0].text()
+            french = reading_view._PROBLEM_MESSAGES.get(problem)
+            assert view.findChildren(QLabel)[0].text() != french
     finally:
         translator.set_language("fr")
 

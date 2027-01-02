@@ -1,6 +1,6 @@
 """Ce que le petit programme `iris_pdf.py` répond aux questions de `pdf_program.py`.
 
-C'est le seul endroit où Iris ouvre un relevé ou un cours en PDF. Tout ce qui peut grandir sans fin
+C'est le seul endroit où Iris ouvre un PDF. Tout ce qui peut grandir sans fin
 y est borné avant de revenir à Iris.
 """
 
@@ -21,6 +21,7 @@ from PySide6.QtPdf import QPdfDocument
 from shared.pdf_program import PdfQuestion
 from shared.pdf_text.figures import draw_figure, find_figures
 from shared.pdf_text.pdf_file import PdfError, PdfProblem, load_pdf, read_pdf
+from shared.pdf_text.pdf_formulas import ordered_passage
 from shared.pdf_text.pdf_table import read_pdf_table
 from shared.pdf_text.pdf_words import pages_without_words
 
@@ -28,8 +29,8 @@ _MOST_STATEMENT_PAGES = 60
 _MOST_STATEMENT_SIGNS = 1_000_000
 # Autant que dans un classeur (`table_file.py`).
 _MOST_CELLS = 1_000_000
-# Un cours de 300 pages bien remplies en a moins d'un million.
-_MOST_COURSE_SIGNS = 3_000_000
+# Un livre de mille pages bien remplies en a trois fois moins.
+_MOST_SIGNS = 10_000_000
 # De quoi savoir de quoi parle une page.
 _MOST_CONTEXT_SIGNS = 500
 
@@ -67,8 +68,11 @@ def _statement(_pdf: Path | bytes, asked: Mapping[str, Any]) -> dict[str, object
 
 
 def _text(pdf: Path | bytes, asked: Mapping[str, Any]) -> dict[str, object]:
-    pages = read_pdf(pdf, with_formulas=asked["with_formulas"])
-    _check_length(pages, _MOST_COURSE_SIGNS)
+    if asked["every_page"]:
+        pages = read_pdf(pdf, with_formulas=asked["with_formulas"], max_pages=None)
+    else:
+        pages = read_pdf(pdf, with_formulas=asked["with_formulas"])
+    _check_length(pages, _MOST_SIGNS)
     return {"pages": pages}
 
 
@@ -89,11 +93,17 @@ def _drawings(pdf: Path | bytes, asked: Mapping[str, Any]) -> dict[str, object]:
     return {"drawings": drawings}
 
 
+def _passage(pdf: Path | bytes, asked: Mapping[str, Any]) -> dict[str, object]:
+    with _opened(pdf) as document:
+        return {"text": ordered_passage(document, asked["passage"])}
+
+
 _ANSWERS: Mapping[PdfQuestion, _Answer] = {
     PdfQuestion.STATEMENT: _statement,
     PdfQuestion.TEXT: _text,
     PdfQuestion.FIGURES: _figures,
     PdfQuestion.DRAWINGS: _drawings,
+    PdfQuestion.PASSAGE: _passage,
 }
 
 

@@ -22,7 +22,7 @@ from PySide6.QtGui import QImage
 from shared.ai_models import MAX_PICTURES
 from shared.figure_explainer import MAX_FIGURES, MAX_WAIT_S, explain_figures, with_note
 from shared.figure_sheets import FigureDrawing, rooms
-from shared.pdf_program import LONGEST_COURSE_S, PdfQuestion, ask_pdf_program
+from shared.pdf_program import PdfQuestion, ask_pdf_program
 from shared.pdf_text.figures import Figure
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 
@@ -109,7 +109,6 @@ class PdfFigures:
             PdfQuestion.FIGURES,
             self._pdf,
             _figures_of_answer,
-            longest_s=LONGEST_COURSE_S,
             cancelled=cancelled,
             pages=pages,
         )
@@ -123,7 +122,6 @@ class PdfFigures:
             PdfQuestion.DRAWINGS,
             self._pdf,
             _drawings_of_answer,
-            longest_s=LONGEST_COURSE_S,
             cancelled=cancelled,
             figures=[
                 [figure.page, figure.area.getRect(), [room.width(), room.height()]]

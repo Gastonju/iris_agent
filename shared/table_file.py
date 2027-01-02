@@ -62,7 +62,7 @@ def read_table_file(path: Path) -> list[list[Cell]]:
 def open_table(
     path: Path, today: date | None = None, cancelled: Event | None = None
 ) -> OpenedTable:
-    """Lit un fichier. Bloquant, deux minutes au plus pour un PDF : jamais sur le fil Qt.
+    """Lit un fichier. Bloquant : jamais sur le fil Qt.
 
     Args:
         path: Fichier choisi par la personne.

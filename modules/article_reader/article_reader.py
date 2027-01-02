@@ -14,7 +14,6 @@ from collections.abc import Callable
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from functools import partial
-from pathlib import Path
 from threading import Event
 from typing import Protocol
 
@@ -328,7 +327,7 @@ class ArticleReader(QObject):
     def _read_selection(self, mode: ReadingMode, selection: Selection) -> None:
         document = self._document
         path = document.path if isinstance(document, OpenPdf) else None
-        load = partial(_load_passage, selection.text, path)
+        load = partial(read_passage, selection.text, path)
         title = path.name if path is not None else _page_title(self._windows.foreground())
         self._ask(_Request(mode, _SELECTION_FOOTER, load, title))
 
@@ -362,7 +361,7 @@ class ArticleReader(QObject):
             return source
         # Le site ne le donne qu'au navigateur : son texte suffit, sans les images.
         future = self._window_executor.submit(self._windows.read_text, pdf, cancelled)
-        source = checked_source(read_passage(future.result(), None))
+        source = checked_source(read_passage(future.result()))
         return replace(source, figures_missing=True)
 
     def _load_article(self, article: OpenArticle, cancelled: Event) -> SourceText:
@@ -423,7 +422,7 @@ class ArticleReader(QObject):
         if not text.strip():
             self._show_problem(request, Problem.UNREADABLE)
             return
-        self._submit(request, lambda _cancelled: checked_source(read_passage(text, None)))
+        self._submit(request, lambda _cancelled: checked_source(read_passage(text)))
 
     def _submit(self, request: _Request, load: Callable[[Event], SourceText]) -> None:
         self._reading_executor.submit(
@@ -563,10 +562,6 @@ def _shortened(title: str) -> str:
     if len(title) <= _MAX_TITLE_CHARS:
         return title
     return f"{title[: _MAX_TITLE_CHARS - 1].rstrip()}…"
-
-
-def _load_passage(passage: str, path: Path | None, _cancelled: Event) -> SourceText:
-    return read_passage(passage, path)
 
 
 def _load_picture(jpeg: bytes, language: str, cancelled: Event) -> SourceText:

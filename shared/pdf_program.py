@@ -7,6 +7,9 @@ petit programme qui tombe, et Iris répond que le fichier ne se lit pas.
 Iris et lui se parlent en JSON, par l'entrée et la sortie du petit programme : le nom du fichier ne
 se voit pas dans la liste des programmes ouverts, et rien n'est écrit sur le disque. Ce qu'il sait
 faire est dans `pdf_answers.py`.
+
+Pendant qu'il travaille, il envoie une ligne vide par seconde. Pris dans un piège, il ne le peut
+plus : son silence le distingue d'un long document sur un PC lent.
 """
 
 from __future__ import annotations
@@ -18,25 +21,35 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from enum import StrEnum
 from pathlib import Path
-from threading import Event, Lock
-from typing import Any, TypeVar
+from queue import Empty, SimpleQueue
+from threading import Event, Lock, Thread
+from typing import IO, Any, TypeVar, cast
 
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
+from shared.process_limits import tie_to_this_process
 
 logger = logging.getLogger(__name__)
 
 READER_PROGRAM = "iris-pdf"
 _SCRIPT = Path(__file__).resolve().parents[1] / "iris_pdf.py"
-# Mesuré : un cours de 300 pages scannées prend une minute et demie sur un PC rapide.
-LONGEST_COURSE_S = 300.0
+# Sans un signe de vie pendant ce temps, il est pris dans un piège. Mesuré sur des documents
+# honnêtes : 4 s au plus, 13 s pour la même page sur un PC ralenti.
+_LONGEST_SILENCE_S = 60.0
+# Même s'il avance. Mesuré : un cours de 300 pages scannées prend une minute et demie sur un PC
+# rapide, et un PC lent peut mettre dix fois plus.
+LONGEST_READING_S = 30 * 60.0
 # Le temps qu'un abandon met à arrêter le petit programme, au plus.
 _GLANCE_S = 0.2
+# Sa sortie fermée, il n'a plus qu'à finir de s'arrêter.
+_LAST_BREATH_S = 5.0
 # Les petits programmes ouverts. Une seule porte pour en lancer un et pour les fermer tous : sans
 # elle, une lecture qui attendait son tour en lancerait un pendant qu'Iris quitte.
 _DOOR = Lock()
-_readers: set[subprocess.Popen[bytes]] = set()
+# Avec ce qui lie chacun à Iris, à garder tant qu'il travaille.
+_readers: dict[subprocess.Popen[bytes], object] = {}
 _is_quitting = Event()
 
 _T = TypeVar("_T")
@@ -49,6 +62,7 @@ class PdfQuestion(StrEnum):
     TEXT = "text"
     FIGURES = "figures"
     DRAWINGS = "drawings"
+    PASSAGE = "passage"
 
 
 def ask_pdf_program(
@@ -56,7 +70,6 @@ def ask_pdf_program(
     pdf: Path | bytes,
     understand: Callable[[Any], _T],
     *,
-    longest_s: float,
     cancelled: Event | None = None,
     **details: object,
 ) -> _T:
@@ -66,7 +79,6 @@ def ask_pdf_program(
         question: Ce qu'il faut y lire.
         pdf: Fichier, ou son contenu.
         understand: Range la réponse. Une erreur de valeur, de type ou de clé la fait refuser.
-        longest_s: Au-delà, le petit programme est arrêté.
         cancelled: Arrête le petit programme aussitôt. Déjà levé, rien n'est lancé.
         details: Ce qui précise la question, en JSON.
 
@@ -76,7 +88,7 @@ def ask_pdf_program(
     is_file = isinstance(pdf, Path)
     header = {"question": question, "path": str(pdf) if is_file else None, **details}
     content = b"" if isinstance(pdf, Path) else pdf
-    reply = _run(json.dumps(header).encode() + b"\n" + content, longest_s, cancelled or Event())
+    reply = _run(json.dumps(header).encode() + b"\n" + content, cancelled or Event())
     try:
         found = json.loads(reply)
         if "problem" in found:
@@ -87,13 +99,18 @@ def ask_pdf_program(
 
 
 def read_pdf_safely(
-    pdf: Path | bytes, *, with_formulas: bool = True, cancelled: Event | None = None
+    pdf: Path | bytes,
+    *,
+    with_formulas: bool = True,
+    every_page: bool = False,
+    cancelled: Event | None = None,
 ) -> tuple[str, ...]:
-    """Comme `read_pdf`, dans le petit programme : 300 pages et cinq minutes au plus.
+    """Comme `read_pdf`, dans le petit programme.
 
     Args:
         pdf: Fichier à lire, ou son contenu.
         with_formulas: Remet les formules dans l'ordre, ce qui prend presque tout le temps.
+        every_page: Lit aussi les pages au-delà de la trois-centième.
         cancelled: Arrête la lecture.
 
     Raises:
@@ -104,23 +121,26 @@ def read_pdf_safely(
         PdfQuestion.TEXT,
         pdf,
         lambda found: tuple(str(page) for page in found["pages"]),
-        longest_s=LONGEST_COURSE_S,
         cancelled=cancelled,
         with_formulas=with_formulas,
+        every_page=every_page,
     )
 
 
-def _run(question: bytes, longest_s: float, cancelled: Event) -> bytes:
+def _run(question: bytes, cancelled: Event) -> bytes:
     """Lance le petit programme, et attend sa réponse. Il ne survit jamais à cette fonction."""
     reader = _start(cancelled)
     try:
-        reply = _reply_of(reader, question, longest_s, cancelled)
+        reply = _reply_of(reader, question, cancelled)
+        if not reply:
+            with suppress(subprocess.TimeoutExpired):
+                reader.wait(_LAST_BREATH_S)
     finally:
         reader.kill()
-        reader.communicate()
+        reader.wait()
         with _DOOR:
-            _readers.discard(reader)
-    if reader.returncode != 0:
+            del _readers[reader]
+    if not reply:
         logger.warning("Le lecteur de PDF s'est arrêté : code %#x.", reader.returncode & 0xFFFFFFFF)
         raise PdfError(PdfProblem.UNREADABLE)
     return reply
@@ -146,7 +166,7 @@ def _start(cancelled: Event) -> subprocess.Popen[bytes]:
             # Un antivirus l'a peut-être retiré : le fichier, lui, n'y est pour rien.
             logger.warning("Le lecteur de PDF ne démarre pas : %s.", type(error).__name__)
             raise PdfError(PdfProblem.NO_READER) from error
-        _readers.add(reader)
+        _readers[reader] = tie_to_this_process(reader.pid)
     return reader
 
 
@@ -159,19 +179,40 @@ def _stop_all() -> None:
             reader.kill()
 
 
-def _reply_of(
-    reader: subprocess.Popen[bytes], question: bytes, longest_s: float, cancelled: Event
-) -> bytes:
-    deadline = time.monotonic() + longest_s
-    unsent: bytes | None = question
+def _reply_of(reader: subprocess.Popen[bytes], question: bytes, cancelled: Event) -> bytes:
+    """Sa réponse, vide s'il s'est arrêté sans en donner."""
+    lines: SimpleQueue[bytes] = SimpleQueue()
+    to_reader, from_reader = cast(IO[bytes], reader.stdin), cast(IO[bytes], reader.stdout)
+    # À part : il peut ne jamais lire sa question, ni rien répondre.
+    Thread(target=_give, args=(to_reader, question), name="pdf-question", daemon=True).start()
+    Thread(target=_hear, args=(from_reader, lines), name="pdf-reply", daemon=True).start()
+    started = last_sign = time.monotonic()
     while True:
         try:
-            return reader.communicate(unsent, timeout=_GLANCE_S)[0]
-        except subprocess.TimeoutExpired:
-            # La question ne se donne qu'une fois.
-            unsent = None
+            line = lines.get(timeout=_GLANCE_S)
+        except Empty:
+            pass
+        else:
+            if line.strip() or not line:
+                return line
+            last_sign = time.monotonic()
         if cancelled.is_set():
             raise PdfError(PdfProblem.UNREADABLE)
-        if time.monotonic() > deadline:
-            logger.warning("Lecture d'un PDF arrêtée au bout de %.0f s.", longest_s)
+        now = time.monotonic()
+        if now - last_sign > _LONGEST_SILENCE_S or now - started > LONGEST_READING_S:
+            logger.warning("Lecture d'un PDF arrêtée au bout de %.0f s.", now - started)
             raise PdfError(PdfProblem.TOO_LONG)
+
+
+def _give(to_reader: IO[bytes], question: bytes) -> None:
+    # Arrêté avant d'avoir tout lu : rien à faire de plus.
+    with suppress(OSError), to_reader:
+        to_reader.write(question)
+
+
+def _hear(from_reader: IO[bytes], lines: SimpleQueue[bytes]) -> None:
+    """Passe chaque ligne reçue, puis rien quand le petit programme s'est arrêté."""
+    with from_reader:
+        for line in from_reader:
+            lines.put(line)
+    lines.put(b"")

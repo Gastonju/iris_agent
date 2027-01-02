@@ -1,20 +1,25 @@
-"""Borne la mémoire et la durée du programme qui l'appelle.
+"""Borne la mémoire et la durée du programme qui l'appelle, et le lie à celui qui l'a lancé.
 
-C'est le système qui compte et qui arrête : un calcul pris dans une bibliothèque, d'où Python ne
-reprend jamais la main, est arrêté lui aussi.
+Tout s'arrête de l'extérieur : un calcul pris dans une bibliothèque, d'où Python ne reprend jamais
+la main, est arrêté lui aussi.
 """
 
 from __future__ import annotations
 
 import sys
 
+# Entre deux regards du gardien (voir `_watch_from_outside`).
+_GLANCE_S = 0.2
+
 
 def limit_this_process(memory: int, seconds: int) -> None:
-    """Le système arrêtera ce programme s'il dépasse l'une des bornes, sans fenêtre d'erreur.
+    """Ce programme sera arrêté s'il dépasse l'une des bornes, sans fenêtre d'erreur.
+
+    Hors de Windows, il le sera aussi quand le programme qui l'a lancé se ferme, même de force ;
+    sous Windows, c'est à celui-ci d'appeler `tie_to_this_process`. À appeler avant de créer un fil.
 
     Args:
-        memory: Mémoire réservée au plus, en octets. Sans effet sur un Mac, qui ne sait pas la
-            borner.
+        memory: Mémoire au plus, en octets.
         seconds: Temps de calcul au plus, tous fils réunis. Attendre ne compte pas.
     """
     if sys.platform == "win32":
@@ -44,3 +49,59 @@ def limit_this_process(memory: int, seconds: int) -> None:
             allowed = resource.getrlimit(kind)[1]
             least = most if allowed == resource.RLIM_INFINITY else min(most, allowed)
             resource.setrlimit(kind, (least, least))
+        _watch_from_outside(memory)
+
+
+def tie_to_this_process(pid: int) -> object:
+    """Windows arrêtera le programme `pid` dès que celui-ci se ferme, même de force.
+
+    Returns:
+        Ce qui les lie, à garder tant que `pid` travaille : le jeter l'arrête. `None` ailleurs que
+        sous Windows, ou si `pid` est déjà arrêté.
+    """
+    if sys.platform != "win32":
+        return None
+    import pywintypes
+    import win32api
+    import win32con
+    import win32job
+
+    # Un par programme : Windows refuse de réunir après coup deux programmes déjà bornés.
+    job = win32job.CreateJobObject(None, "")
+    limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+    limits["BasicLimitInformation"]["LimitFlags"] = win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
+    try:
+        rights = win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE
+        win32job.AssignProcessToJobObject(job, win32api.OpenProcess(rights, False, pid))
+    except pywintypes.error:
+        return None
+    return job
+
+
+if sys.platform != "win32":
+
+    def _watch_from_outside(memory: int) -> None:
+        """Lance un gardien, qui arrête ce programme si sa mémoire déborde ou si Iris n'est plus là.
+
+        Un Mac ne sait pas borner la mémoire, et un fil de ce programme serait bloqué avec lui.
+        """
+        import os
+        import signal
+        import time
+
+        import psutil
+
+        iris, watched = os.getppid(), psutil.Process()
+        if os.fork():
+            return
+        try:
+            # Iris attend que la sortie de ce programme se ferme : le gardien n'en garde rien.
+            for stream in range(3):
+                os.close(stream)
+            while os.getppid() == watched.pid:
+                if watched.ppid() != iris or watched.memory_info().rss > memory:
+                    os.kill(watched.pid, signal.SIGKILL)
+                time.sleep(_GLANCE_S)
+        finally:
+            os._exit(0)

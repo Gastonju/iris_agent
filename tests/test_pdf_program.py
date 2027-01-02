@@ -1,24 +1,29 @@
-"""Relevés et cours en PDF sont lus dans un programme à part : un fichier piégé n'emporte pas Iris.
+"""Tous les PDF sont lus dans un programme à part : un fichier piégé n'emporte pas Iris.
 
 Les seuls essais qui lancent le vrai petit programme. Ailleurs, `conftest.py` le remplace.
 """
 
 from __future__ import annotations
 
+import io
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+from queue import Empty
 from threading import Event
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import psutil
 import pytest
 
+from modules.article_reader.open_pdf import read_passage, read_pdf_file, read_web_pdf
 from modules.tutor import course
 from modules.tutor.page import Page
 from modules.tutor.study_page import as_written_in_pdf, exercises_of
-from shared import pdf_answers, pdf_program, pdf_statement
+from shared import pdf_answers, pdf_program
 from shared.pdf_figures import PdfFigures
 from shared.pdf_program import read_pdf_safely
 from shared.pdf_statement import PdfStatement, read_pdf_statement
@@ -69,6 +74,31 @@ def _nested_drawings(path: Path, levels: int) -> Path:
             f"/Resources << /XObject << /X {len(objects) + 2} 0 R >> >> "
             f"/Length {len(drawing)} >>\nstream\n{drawing}endstream"
         )
+    return _write_objects(path, objects)
+
+
+def _nested_patterns(path: Path) -> Path:
+    """Un PDF de 1 Ko dont chaque motif en répète un autre partout : des heures, sans mémoire."""
+    fill = "/Pattern cs /P scn 0 0 595 842 re f"
+    inner = "0 0 1 1 re f"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+        "/Resources << /Pattern << /P 5 0 R >> >> >>",
+        f"<< /Length {len(fill)} >>\nstream\n{fill}\nendstream",
+    ]
+    for following, drawing in ((6, fill), (7, fill), (None, inner)):
+        resources = f"/Pattern << /P {following} 0 R >>" if following else ""
+        objects.append(
+            "<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 595 842] "
+            f"/XStep 3 /YStep 3 /Resources << {resources} >> "
+            f"/Length {len(drawing)} >>\nstream\n{drawing}\nendstream"
+        )
+    return _write_objects(path, objects)
+
+
+def _write_objects(path: Path, objects: list[str]) -> Path:
     numbered = "".join(f"{n} 0 obj\n{body}\nendobj\n" for n, body in enumerate(objects, start=1))
     # Sans table des objets : Qt la refait en lisant le fichier.
     path.write_text(f"%PDF-1.4\n{numbered}trailer\n<< /Root 1 0 R >>\n%%EOF", encoding="ascii")
@@ -101,7 +131,6 @@ def test_the_program_says_why_a_file_cannot_be_read(tmp_path: Path) -> None:
     assert _problem(endless) is FileProblem.TOO_LONG
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="Un Mac ne borne pas la mémoire.")
 @pytest.mark.usefixtures("program")
 def test_a_file_made_to_fill_the_memory_stops_the_program_and_not_iris(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -113,7 +142,6 @@ def test_a_file_made_to_fill_the_memory_stops_the_program_and_not_iris(
     assert "s'est arrêté" in caplog.text and path.name not in caplog.text
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="Un Mac ne borne pas la mémoire.")
 def test_a_trapped_course_stops_the_program_and_not_iris(
     program: list[subprocess.Popen[bytes]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,13 +203,78 @@ def test_an_unexpected_error_stops_the_program_without_a_word() -> None:
     assert (done.returncode, done.stdout, done.stderr) == (1, b"", b"")
 
 
-def test_a_reading_that_lasts_too_long_is_stopped(
+def test_a_file_made_to_last_for_hours_is_stopped_once_it_falls_silent(
     program: list[subprocess.Popen[bytes]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pdf_statement, "_LONGEST_S", 0)
-    path = write_pdf(tmp_path / "releve.pdf", sentence("Bonjour"))
-    assert _problem(path) is FileProblem.TOO_LONG
+    """Le vrai petit programme, pris dans un vrai piège, ne donne plus signe de vie."""
+    monkeypatch.setattr(pdf_program, "_LONGEST_SILENCE_S", 5)
+    monkeypatch.setattr(pdf_program, "LONGEST_READING_S", 60)
+    started = time.monotonic()
+    with pytest.raises(PdfError) as caught:
+        read_pdf_safely(_nested_patterns(tmp_path / "cours.pdf"))
+    assert caught.value.problem is PdfProblem.TOO_LONG
+    assert time.monotonic() - started < 40
     assert program[0].returncode not in (None, 0)
+
+
+_SIGN = b"\r\n"
+
+
+@pytest.mark.parametrize(
+    ("heard", "reply"),
+    [
+        # Quinze minutes sur un PC lent, avec des signes de vie irréguliers.
+        ([_SIGN, None, _SIGN] * 15 + [b"{}\n"], b"{}\n"),
+        # Muet.
+        ([_SIGN, None, None, None, b"{}\n"], None),
+        # Jamais un mot, dès le départ.
+        ([None, None, None, b"{}\n"], None),
+        # Il avance, mais n'en finit pas.
+        ([_SIGN] * 90 + [b"{}\n"], None),
+        # Tombé sans répondre.
+        ([_SIGN, b""], b""),
+    ],
+)
+def test_a_reading_goes_on_as_long_as_it_gives_signs_of_life(
+    monkeypatch: pytest.MonkeyPatch, heard: list[bytes | None], reply: bytes | None
+) -> None:
+    """Chaque attente dure ici vingt-cinq secondes."""
+    clock = SimpleNamespace(now=0.0)
+
+    class Lines:
+        def put(self, _line: bytes) -> None:
+            """Ce que dit le faux lecteur est écrit d'avance."""
+
+        def get(self, timeout: float) -> bytes:
+            del timeout
+            clock.now += 25
+            line = heard.pop(0)
+            if line is None:
+                raise Empty
+            return line
+
+    monkeypatch.setattr(pdf_program, "SimpleQueue", Lines)
+    monkeypatch.setattr(pdf_program, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    silent = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO())
+    reader = cast("subprocess.Popen[bytes]", silent)
+    if reply is not None:
+        assert pdf_program._reply_of(reader, b"", Event()) == reply
+        return
+    with pytest.raises(PdfError) as caught:
+        pdf_program._reply_of(reader, b"", Event())
+    assert caught.value.problem is PdfProblem.TOO_LONG
+
+
+def test_a_sign_of_life_never_cuts_the_answer() -> None:
+    code = (
+        "import iris_pdf, time; iris_pdf._BEAT_S = 0; "
+        "iris_pdf.answer = lambda _: time.sleep(0.3) or b'x' * 10**7; iris_pdf.main()"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=_ROOT, input=b"", capture_output=True, timeout=60
+    )
+    *signs_of_life, reply = done.stdout.splitlines()
+    assert set(signs_of_life) == {b""} and reply == b"x" * 10**7
 
 
 def test_a_reading_given_up_stops_the_program_at_once(
@@ -218,25 +311,36 @@ def test_a_reading_given_up_stops_the_program_at_once(
     assert course.pdf_pages(path) == ("The Solow model explains growth.",)
 
 
-def test_quitting_iris_stops_the_program(tmp_path: Path) -> None:
-    """Un programme quitte pour de vrai, pendant une lecture qui n'en finit pas."""
+@pytest.mark.parametrize("end", ["", "os.kill(os.getpid(), 9)"])
+def test_the_program_never_outlives_iris(tmp_path: Path, end: str) -> None:
+    """Iris quitte, ou est arrêtée de force, pendant une lecture qui n'en finit pas."""
     endless = tmp_path / "endless.py"
-    endless.write_text("import time; time.sleep(60)", encoding="utf-8")
+    endless.write_text(
+        f"""
+import os, sys, time
+sys.path.insert(0, {str(_ROOT)!r})
+from shared.process_limits import limit_this_process
+limit_this_process(10**9, 60)
+print(os.getpid(), file=open({str(tmp_path / "started")!r}, "w"), flush=True)
+time.sleep(60)
+""",
+        encoding="utf-8",
+    )
     iris = f"""
-import threading, time
+import os, threading, time
 from pathlib import Path
 from shared import pdf_program
-pdf_program._SCRIPT = Path({str(endless)!r})
-read = threading.Thread(target=pdf_program.read_pdf_safely, args=(b"",), daemon=True)
-read.start()
-while not pdf_program._readers:
+pdf_program._SCRIPT, started = Path({str(endless)!r}), Path({str(tmp_path / "started")!r})
+threading.Thread(target=pdf_program.read_pdf_safely, args=(b"",), daemon=True).start()
+while not (pdf_program._readers and started.exists() and started.read_text()):
     time.sleep(0.01)
-print(*(reader.pid for reader in pdf_program._readers))
+{end}
 """
     done = subprocess.run(
-        [sys.executable, "-c", iris], cwd=_ROOT, capture_output=True, timeout=60, check=True
+        [sys.executable, "-c", iris], cwd=_ROOT, capture_output=True, timeout=60, check=False
     )
-    left = int(done.stdout)
+    assert bool(done.returncode) is bool(end), done.stderr
+    left = int((tmp_path / "started").read_text())
     deadline = time.monotonic() + 5
     while psutil.pid_exists(left) and time.monotonic() < deadline:
         time.sleep(0.05)
@@ -247,8 +351,12 @@ def test_no_program_starts_while_iris_quits(
     program: list[subprocess.Popen[bytes]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """La création d'un cours attend la lecture en cours, et prendrait sa place."""
+    stopped: list[bool] = []
+    reading = SimpleNamespace(kill=lambda: stopped.append(True))
+    monkeypatch.setattr(pdf_program, "_readers", {"reading": reading}.values())
     monkeypatch.setattr(pdf_program, "_is_quitting", Event())
     pdf_program._stop_all()
+    assert stopped == [True]
     with pytest.raises(PdfError):
         read_pdf_safely(write_pdf(tmp_path / "cours.pdf", sentence("Bonjour")))
     assert program == []
@@ -271,6 +379,40 @@ def test_the_tutor_opens_no_pdf_inside_iris(
     assert len(program) == 3
     assert course.course_from_pdf("TD 1", path).is_numbered
     assert len(program) == 4
+
+
+def test_the_reading_help_opens_no_pdf_inside_iris(
+    program: list[subprocess.Popen[bytes]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chaque façon de lire un document lance le petit programme."""
+    path = write_pdf(tmp_path / "Livre.pdf", *[sentence("The Solow model explains growth.")] * 2)
+    address = "https://cours.test/livre.pdf"
+    use_web_site(monkeypatch, {address: path.read_bytes()})
+    assert len(read_pdf_file(path, Event()).pages) == 2
+    # Le texte, puis les schémas.
+    assert len(program) == 2
+    source = read_web_pdf(address, Event())
+    assert source is not None and len(source.pages) == 2
+    assert len(program) == 4
+    assert read_passage("Y( )t = K( )t\r\nL", path).pages
+    assert len(program) == 5
+    # Sans formule à remettre dans l'ordre, rien n'est ouvert.
+    assert read_passage("Une phrase.", path).pages == ("Une phrase.",)
+    assert len(program) == 5
+
+
+def test_no_other_file_opens_a_pdf() -> None:
+    """Une nouvelle lecture passe par `pdf_program.py`, sinon le piège revient."""
+    opens_a_pdf = re.compile(r"QtPdf|\bread_pdf\(")
+    allowed = {"shared/pdf_answers.py", *(f.as_posix() for f in Path("shared/pdf_text").glob("*"))}
+    sources = [
+        file.relative_to(_ROOT).as_posix()
+        for folder in ("modules", "shared")
+        for file in (_ROOT / folder).rglob("*.py")
+        if opens_a_pdf.search(file.read_text(encoding="utf-8"))
+    ]
+    assert "shared/pdf_answers.py" in sources
+    assert [file for file in sources if file not in allowed] == []
 
 
 @pytest.mark.usefixtures("program")
@@ -319,9 +461,9 @@ def test_a_page_with_endless_text_is_too_long(
     with pytest.raises(TableFileError) as caught:
         read_pdf_statement(path, None)
     assert caught.value.problem is FileProblem.TOO_LONG
-    # Un cours peut être plus long, pas sans fin.
+    # Un cours ou un livre peut être plus long, pas sans fin.
     assert len(read_pdf_safely(path)) == 1
-    monkeypatch.setattr(pdf_answers, "_MOST_COURSE_SIGNS", 30)
+    monkeypatch.setattr(pdf_answers, "_MOST_SIGNS", 30)
     with pytest.raises(PdfError) as refused:
         read_pdf_safely(path)
     assert refused.value.problem is PdfProblem.TOO_LONG
@@ -354,7 +496,7 @@ def test_the_system_stops_a_program_that_works_too_long() -> None:
     assert _limited(10**9, "pow(7, 10**9)") != 0
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="Un Mac ne borne pas la mémoire.")
-def test_the_system_refuses_too_much_memory() -> None:
-    assert _limited(300 * 10**6, "bytearray(100 * 10**6)") == 0
-    assert _limited(300 * 10**6, "bytearray(400 * 10**6)") != 0
+def test_a_program_that_takes_too_much_memory_is_stopped() -> None:
+    assert _limited(300 * 10**6, "b'x' * (100 * 10**6)") == 0
+    # Windows et Linux refusent aussitôt ; sur un Mac, le gardien arrête le programme.
+    assert _limited(300 * 10**6, "a = b'x' * (400 * 10**6); import time; time.sleep(5)") != 0

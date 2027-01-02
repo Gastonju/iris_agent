@@ -1,7 +1,6 @@
-"""Lit un fichier PDF, page par page.
+"""Lit un fichier PDF, page par page : 6 secondes pour 70 pages pleines de formules.
 
-Bloquant (6 secondes pour 70 pages pleines de formules, autant pour 40 pages scannées) :
-jamais sur le fil Qt.
+Jamais dans Iris, qu'un PDF piégé emporterait : passer par `read_pdf_safely` (`pdf_program.py`).
 """
 
 from __future__ import annotations
@@ -10,7 +9,6 @@ import logging
 import re
 from enum import StrEnum
 from pathlib import Path
-from threading import Event
 from urllib.parse import unquote, urlsplit
 
 from PySide6.QtCore import QBuffer, QIODevice
@@ -72,7 +70,6 @@ def read_pdf(
     *,
     with_formulas: bool = True,
     max_pages: int | None = _MAX_PAGES,
-    cancelled: Event | None = None,
 ) -> tuple[str, ...]:
     """Lit le texte de chaque page, même scannée. Vide pour une page sans texte.
 
@@ -80,7 +77,6 @@ def read_pdf(
         pdf: Fichier à lire, ou son contenu.
         with_formulas: Remet les formules dans l'ordre, ce qui prend presque tout le temps.
         max_pages: Pages lues au plus, `None` pour toutes.
-        cancelled: Laisse vides les pages scannées qui restent à lire.
 
     Raises:
         PdfError: Fichier absent, abîmé, protégé, ou sans aucun texte lisible.
@@ -100,7 +96,7 @@ def read_pdf(
     is_scan = all(len(text) < _MAX_CAPTION_CHARS for text in pages)
     enough = _MAX_CAPTION_CHARS if is_scan else _MIN_PAGE_CHARS
     pictures = [page for page, text in enumerate(pages) if len(text) < enough]
-    for page, printed in read_scanned_pages(document, pictures, cancelled).items():
+    for page, printed in read_scanned_pages(document, pictures).items():
         if len(printed.text) > _MIN_GAIN * len(pages[page]):
             pages[page] = _clean(printed.text)
     document.close()

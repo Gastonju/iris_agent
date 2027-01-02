@@ -12,8 +12,6 @@ from shared.pdf_program import PdfQuestion, ask_pdf_program
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.table_problem import FileProblem, TableFileError
 
-# Mesuré : 60 pages de 90 opérations prennent 36 s.
-_LONGEST_S = 120.0
 _PROBLEMS = {
     PdfProblem.PROTECTED: FileProblem.PROTECTED,
     PdfProblem.TOO_LONG: FileProblem.TOO_LONG,
@@ -33,7 +31,7 @@ class PdfStatement:
 def read_pdf_statement(
     path: Path, today: date | None, cancelled: Event | None = None
 ) -> PdfStatement:
-    """Lit un relevé en PDF. Bloquant, deux minutes au plus : jamais sur le fil Qt.
+    """Lit un relevé en PDF. Bloquant : jamais sur le fil Qt.
 
     Args:
         path: Le PDF.
@@ -50,7 +48,6 @@ def read_pdf_statement(
             PdfQuestion.STATEMENT,
             path,
             _statement_of,
-            longest_s=_LONGEST_S,
             cancelled=cancelled,
             today=None if today is None else today.isoformat(),
         )

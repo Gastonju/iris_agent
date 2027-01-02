@@ -44,6 +44,9 @@ _PROBLEM_MESSAGES = {
     Problem.PROTECTED: "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.",
     Problem.NOT_ALLOWED: "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.",
     Problem.SCANNED: "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte.",
+    Problem.TOO_LONG: "Ce PDF est trop long à lire. Sélectionne plutôt le passage qui t'intéresse.",
+    Problem.NO_READER: "Il manque à Iris la pièce qui lit les PDF. Réinstalle Iris, ou sélectionne "
+    "un passage.",
 }
 _FROM_PAGE_FIGURE = (
     "D'après un schéma de la page {page}. Vérifie-le : Iris peut mal lire un dessin."
@@ -64,7 +67,7 @@ _UNSORTED = (
 )
 _EXCERPT = "Le site ne montre que le début de cet article : la suite n'est pas prise en compte."
 # Réessayer donnerait le même résultat.
-_FINAL_PROBLEMS = frozenset({Problem.PROTECTED, Problem.SCANNED})
+_FINAL_PROBLEMS = frozenset({Problem.PROTECTED, Problem.SCANNED, Problem.NO_READER})
 
 
 class WaitingView(ThemedView):

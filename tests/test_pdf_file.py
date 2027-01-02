@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
-from threading import Event
 
 import pytest
 from PySide6.QtPdf import QPdfDocument
@@ -38,9 +37,7 @@ def _read_as_pictures(monkeypatch: pytest.MonkeyPatch, text: str) -> list[int]:
     """Donne `text` à chaque page lue comme une image, et note lesquelles le sont."""
     read: list[int] = []
 
-    def read_scanned(
-        _: QPdfDocument, pages: Sequence[int], __: Event | None
-    ) -> dict[int, PrintedText]:
+    def read_scanned(_: QPdfDocument, pages: Sequence[int]) -> dict[int, PrintedText]:
         read.extend(pages)
         return dict.fromkeys(pages, PrintedText(text))
 

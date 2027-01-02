@@ -70,6 +70,11 @@ def ordered_text(document: QPdfDocument, page: int, start: int = 0, end: int | N
     return _with_formulas(text, start, _rewrite)
 
 
+def has_shuffled_formulas(text: str) -> bool:
+    """Le texte d'un PDF a peut-être des formules en désordre."""
+    return _SHUFFLED_PAGE_RE.search(text) is not None
+
+
 def without_shuffled_formulas(text: str) -> str:
     """Texte copié d'un PDF dont on n'a pas le fichier : rien ne dit l'ordre de ses formules."""
     return _with_formulas(text, 0, lambda _first, _last: None)
@@ -102,7 +107,7 @@ def ordered_passage(document: QPdfDocument, passage: str) -> str | None:
         Le même passage, ou `None` s'il n'a rien en désordre ou n'est pas dans ce PDF.
     """
     wanted = _LAYOUT_RE.sub("", passage)
-    if not _SHUFFLED_PAGE_RE.search(passage) or not wanted:
+    if not has_shuffled_formulas(passage) or not wanted:
         return None
     kept: list[str] = []
     places: list[tuple[int, int]] = []
@@ -129,7 +134,7 @@ def ordered_passage(document: QPdfDocument, passage: str) -> str | None:
 
 def _shuffled_formulas(text: str, start: int) -> Iterator[tuple[int, int]]:
     """Début et fin des suites de lignes sans aucun mot, dont les signes sont en désordre."""
-    if not _SHUFFLED_PAGE_RE.search(text):
+    if not has_shuffled_formulas(text):
         return
     first = last = start
     for line in _LINE_RE.finditer(text, start):
