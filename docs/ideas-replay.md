@@ -441,35 +441,40 @@ critères durent plus longtemps qu'une chute de l'action.
 - **Départ principal** : la liste du 31 décembre 2015, puis celle de chaque 31 décembre. Le même
   essai part aussi des onze autres mois, car un seul mois ne prouve rien.
 - **Condition pour R1, écrite avant son résultat** : devant le fonds, et devant les sociétés jugées
-  sur les mêmes chiffres, pour au moins 10 départs sur 12.
+  sur les mêmes chiffres, pour au moins 10 départs sur 12, avec et sans GameStop.
 
 Ce que deviennent 10 000 dollars après dix ans :
 
 | | Liste du 31 décembre | Douze départs | Départ du milieu | Devant le fonds |
 |---|---|---|---|---|
 | Fonds S&P 500 | 34 590 | 31 772 à 37 017 | 35 011 | |
-| Toutes les sociétés lisibles | 25 843 | 23 121 à 36 458 | 27 327 | 2 sur 12 |
+| Toutes les sociétés lisibles | 25 237 | 22 578 à 35 613 | 26 656 | 1 sur 12 |
 | **Tri de l'application** | **1 967** | 288 à 24 334 | 6 497 | **0 sur 12** |
-| Le même, sociétés sans nouvelles gardées | 13 161 | 698 à 109 485 | 13 893 | 1 sur 12 |
+| Le même, sociétés sans nouvelles gardées | 15 516 | 764 à 114 229 | 13 862 | 2 sur 12 |
 | Le même, 10 % au plus par société | 21 928 | 21 928 à 34 855 | 27 955 | 0 sur 12 |
 | Ventes en hausse et action en chute, avant les contrôles | 6 357 | 6 357 à 49 295 | 20 112 | 3 sur 12 |
 | **R1, tout le meilleur cinquième** | **28 020** | 19 779 à 67 303 | 32 210 | **5 sur 12** |
-| La même, sociétés sans nouvelles gardées | 25 538 | 20 727 à 34 379 | 26 201 | 0 sur 12 |
+| La même, sociétés sans nouvelles gardées | 26 946 | 17 866 à 35 637 | 26 609 | 0 sur 12 |
 | R1, les dix premières | 16 072 | 16 072 à 37 575 | 25 243 | 1 sur 12 |
-| La même, sociétés sans nouvelles gardées | 17 894 | 11 907 à 29 978 | 18 552 | 0 sur 12 |
+| La même, sociétés sans nouvelles gardées | 18 526 | 12 286 à 30 405 | 19 146 | 0 sur 12 |
 
 **Le tri de l'application perd presque tout.** Il achète 24 sociétés au départ principal, la moitié
-gagnantes, mais certaines années n'en ont qu'une ou deux, et les perdantes perdent beaucoup.
-« 10 % au plus par société » met le reste dans le fonds : c'est moins brutal, et toujours derrière.
+gagnantes, mais certaines années n'en ont qu'une ou deux, et les perdantes perdent beaucoup. Trois de
+ses dix listes sont vides, et 50 sur 120 en comptant les douze départs : sans le fonds pour attendre,
+il resterait 1 209. « 10 % au plus par société » met le reste dans le fonds : c'est moins brutal, et
+toujours derrière. Autant de sociétés tirées au hasard font mieux 93 fois sur 100.
 
 **R1 échoue.** Devant les sociétés jugées sur les mêmes chiffres, elle ne l'est qu'une fois sur 12.
-Celles-ci, toutes achetées à parts égales et sans compter de frais, donnent 38 192 au départ
-principal.
+Sans GameStop, elle est devant le fonds 4 fois sur 12, et toujours une seule fois devant elles. Ces
+sociétés, toutes achetées à parts égales et sans compter de frais, donnent 38 192 au départ principal.
+Ce n'est pas un tri gagnant : elles battent le fonds 12 fois sur 12 dans la première façon de compter,
+5 fois sur 12 quand les sociétés sans nouvelles sont gardées. Au départ principal, autant de sociétés
+tirées au hasard parmi elles font mieux que R1 72 fois sur 100.
 
-**Garder une société tant qu'elle reste dans la liste** ne sert à rien avec le tri actuel : sur 207
-cas de 2012 à 2025, aucune n'y était encore un an après, même si la moitié environ ne pouvait pas être
-jugée ce jour-là. Il faudrait une nouvelle chute de 30 % en six mois. Avec R1, 70 % de celles que l'on
-peut encore juger un an après y sont toujours.
+**Garder une société tant qu'elle reste dans la liste** ne sert à rien avec le tri actuel. Sur 200 cas
+de 2012 à 2024, 104 pouvaient être jugés un an après : aucun n'était encore dans la liste. L'action
+chutait encore de 30 % dans 39 cas, les ventes montaient encore d'un quart dans 17, et les deux à la
+fois dans 2. Avec R1, 70 % de celles que l'on peut encore juger un an après y sont toujours.
 
 **Ce qui a changé après les premiers résultats :**
 
@@ -478,12 +483,18 @@ peut encore juger un an après y sont toujours.
   des 2 413 sorties de R1. Une société est maintenant gardée tant que son action a des cours, et vendue
   seulement si elle est jugée et n'est plus dans la liste. Les hausses de plus de 40 % d'un cours au
   suivant, que le rejeu ne compte pas quand il ne sait pas les expliquer, le sont aussi en dessous de
-  90 %. Elles changent peu le résultat.
+  90 %. Elles changent R1 de 2 % au plus, et le tri de l'application de 32 % au plus.
+- **Ces trois lignes suivent le portefeuille sans interruption**, d'une liste à la suivante. Le fonds
+  suivi de même donne 33 987 au départ principal. Les deux départs où le tri de l'application passe
+  devant sont fragiles : l'un tient à 1,5 %, et s'inverse si l'on vend une action remplacée après une
+  faillite.
 - **« 10 % au plus par société » aussi.**
 
-**Limites.** Ce sont deux essais de plus sur des années déjà beaucoup regardées. Les listes sont
-courtes, et ne portent que sur une partie des sociétés américaines. Le meilleur départ du tri de
-l'application, 109 485, tient à deux années avec une ou deux sociétés en tout. Les règles ont été
+**Limites.** Ce sont deux essais de plus sur des années déjà beaucoup regardées, et les douze départs
+partagent presque les mêmes années : ce ne sont pas douze preuves. Les listes sont courtes, et ne
+portent que sur une partie des sociétés américaines : 1 774 lisibles à la fin de 2015, 215 à la fin de
+2024, dont 277 puis 66 jugées par R1. Le meilleur départ du tri de l'application, 114 229, tient à deux
+années avec une ou deux sociétés en tout. Les règles ont été
 écrites avant chaque résultat, mais pas enregistrées dans le projet, et le calcul a été fait à part :
 la commande de la partie 9 ne l'affiche pas.
 
