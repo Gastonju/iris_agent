@@ -265,9 +265,9 @@ TRENDS = Source(
 PRESS = Source(
     "press",
     "The GDELT Project",
-    "https://www.gdeltproject.org/data.html",
+    "https://gdeltproject.org/data.html",
     Licence.RESTRICTED,
-    "https://www.gdeltproject.org/about.html",
+    "https://gdeltproject.org/about.html",
     date(2026, 12, 26),
     gdelt.NOTICE,
     caveat="Titles belong to their publishers. Iris counts them and links to a few articles, whose"

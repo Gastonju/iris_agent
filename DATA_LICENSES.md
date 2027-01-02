@@ -434,7 +434,7 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 ## Titres de presse relevés par GDELT : `press`
 
 - **Statut** : `restricted`, vérifié le 2026-12-26.
-- **Preuve** : https://www.gdeltproject.org/about.html
+- **Preuve** : https://gdeltproject.org/about.html
 - **Ce que le texte permet** : « *unlimited and unrestricted use for any academic, commercial, or
   governmental use of any kind without fee* », et redonner les données, avec la mention et un lien.
 - **Données** : les relevés publics GKG 2.1, déposés toutes les quinze minutes, sans clé. Iris en lit
