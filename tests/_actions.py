@@ -179,6 +179,8 @@ class FakeTalker:
         # Les langues installées. Vide : celle d'Iris.
         self.languages = {"", "fr", "en"}
         self.errands: list[Errand] = []
+        # Combien de fois on a attendu que l'appel soit raccroché : la fenêtre se fige pendant.
+        self.waited = 0
         self.dial: Callable[[], bool] = lambda: False
         self._on_ended: Callable[[CallResult], None] = lambda _result: None
 
@@ -199,10 +201,15 @@ class FakeTalker:
         self.is_busy = False
         self._on_ended(CallResult(end, text))
 
-    def stop(self) -> None:
+    def hang_up(self) -> None:
         """Voir `Talker`."""
         if self.is_busy:
             self.end(CallEnd.STOPPED)
+
+    def stop(self) -> None:
+        """Voir `Talker`."""
+        self.waited += 1
+        self.hang_up()
 
 
 class ActionsBench:

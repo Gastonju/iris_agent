@@ -167,10 +167,19 @@ class AutonomousActions(QObject):
     # ─── Marche, arrêt et réglages ────────────────────────────────────────────
 
     def stop(self) -> None:
-        """N'attend plus rien, raccroche et ferme le micro. Le réglage ne change pas."""
-        self._forget_request()
+        """N'attend plus rien et ferme le micro, une fois l'appel raccroché. Avant de fermer Iris.
+
+        Le réglage ne change pas.
+        """
+        self._pause()
         if self._talker is not None:
             self._talker.stop()
+
+    def _pause(self) -> None:
+        """Sans attendre : raccrocher prend plusieurs secondes, et figerait la fenêtre."""
+        self._forget_request()
+        if self._talker is not None:
+            self._talker.hang_up()
         if self._voice is not None:
             self._voice.cancel()
 
@@ -185,7 +194,7 @@ class AutonomousActions(QObject):
         if self._settings is not None:
             self._settings.set(_ENABLED_SETTING, enabled)
         if not enabled:
-            self.stop()
+            self._pause()
         self.changed.emit()
 
     @property
@@ -200,7 +209,7 @@ class AutonomousActions(QObject):
             self._forget_request()
             if self._talker is not None:
                 # Sans l'IA, Iris ne ferait que s'excuser auprès de quelqu'un.
-                self._talker.stop()
+                self._talker.hang_up()
         self.changed.emit()
 
     @property

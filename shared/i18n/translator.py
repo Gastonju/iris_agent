@@ -871,12 +871,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Bluetooth on."
     ),
     (
-        "Déconnecte ton casque Bluetooth de ce PC : avec lui, le son de l'appel reste sur ton "
-        "téléphone, et Iris n'entend rien."
-    ): (
-        "Disconnect your Bluetooth headset from this PC: with it, the sound of the call stays on "
-        "your phone, and Iris hears nothing."
-    ),
+        "Déconnecte ton casque Bluetooth de ce PC : « Mobile connecté » ne sait pas appeler avec "
+        "lui."
+    ): ("Disconnect your Bluetooth headset from this PC: Phone Link cannot make calls with it."),
     (
         "Ton micro est coupé dans Windows (Paramètres, Système, Son) : réactive-le, sinon Iris "
         "n'entend rien de l'appel. Il ne sera pas transmis."
@@ -895,10 +892,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Pour parler toi-même, efface « Quoi dire ».": "To talk yourself, clear “What to say”.",
     (
-        "L'appel n'est pas parti. Vérifie que ton téléphone est relié à « Mobile connecté », puis "
+        "Iris n'a pas lancé l'appel. Si tu l'as lancé toi-même, à toi de parler. Sinon, vérifie "
+        "que ton micro n'est pas coupé et que ton téléphone est relié à « Mobile connecté », puis "
         "réessaie."
     ): (
-        "The call did not go out. Check that your phone is connected to Phone Link, then try again."
+        "Iris did not start the call. If you started it yourself, you do the talking. Otherwise, "
+        "check that your microphone is not muted and that your phone is connected to Phone Link, "
+        "then try again."
     ),
     "Personne n'a répondu.": "Nobody answered.",
     (
@@ -921,19 +921,21 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "A call is already going on in Phone Link. End it, then try again."
     ),
     (
-        "Iris n'arrive plus à entendre ou à parler. Si l'appel dure encore, continue toi-même : "
-        "ton micro est de retour."
+        "Iris n'arrive plus à entendre ou à parler. Si l'appel dure encore, continue toi-même, et "
+        "vérifie que ton micro n'est pas coupé dans Windows : plus rien ne s'entendrait."
     ): (
-        "Iris can no longer hear or talk. If the call is still going, carry on yourself: your "
-        "microphone is back."
+        "Iris can no longer hear or talk. If the call is still going, carry on yourself, and check "
+        "that your microphone is not muted in Windows: nothing would be heard."
     ),
     "Iris se prépare à appeler {topic}": "Iris is getting ready to call {topic}",
     (
         "Encore quelques secondes. Pendant l'appel, tu entendras la personne, mais elle "
-        "n'entendra qu'Iris : ton micro n'est pas transmis."
+        "n'entendra qu'Iris. Ne coupe pas le micro de ce PC : il n'est pas transmis, et Iris "
+        "n'entendrait plus rien."
     ): (
         "A few more seconds. During the call you will hear the other person, but they will only "
-        "hear Iris: your microphone is not sent."
+        "hear Iris. Do not mute the microphone of this PC: it is not sent, and Iris would no "
+        "longer hear anything."
     ),
     "Iris appelle {topic}": "Iris is calling {topic}",
     "Ça sonne. Dès que quelqu'un répond, Iris dit pour qui elle appelle, et que c'est une IA.": (
@@ -950,12 +952,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "L'autre": "The other person",
     "{who} : {words}": "{who}: {words}",
+    "L'appel à {topic} se termine": "The call to {topic} is ending",
+    "Iris raccroche.": "Iris is hanging up.",
     "Appel à {topic} terminé": "Call to {topic} finished",
     "Appel à {topic}": "Call to {topic}",
     "Raccroche toi-même": "Hang up yourself",
     (
-        "Iris n'a pas réussi à raccrocher. Fais-le dans « Mobile connecté » ou sur ton téléphone."
-    ): "Iris could not hang up. Do it in Phone Link or on your phone.",
+        "Iris n'a pas réussi à raccrocher, et l'autre t'entend de nouveau. Raccroche dans « Mobile "
+        "connecté » ou sur ton téléphone."
+    ): (
+        "Iris could not hang up, and the other person can hear you again. Hang up in Phone Link or "
+        "on your phone."
+    ),
     "cette personne": "this person",
     "Reprendre la main": "Take over",
     "Raccrocher": "Hang up",

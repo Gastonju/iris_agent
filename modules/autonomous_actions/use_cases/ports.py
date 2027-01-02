@@ -73,8 +73,12 @@ class Talker(Protocol):
         """
         ...
 
+    def hang_up(self) -> None:
+        """Se tait et raccroche, sans attendre que ce soit fait."""
+        ...
+
     def stop(self) -> None:
-        """Se tait et raccroche."""
+        """Comme `hang_up`, en attendant que ce soit fait. Bloquant."""
         ...
 
 

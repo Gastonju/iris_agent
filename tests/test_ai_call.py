@@ -55,11 +55,15 @@ class FakeLine:
 
     def __init__(self, done: list[str]) -> None:
         self.sounds = [SILENCE, SPEECH, SILENCE]
-        self.is_closed = self.has_hung_up = self.is_broken = self.is_deaf = False
+        self.is_heard = self.is_closed = False
+        self.has_hung_up = self.is_broken = self.is_deaf = False
         self.said = 0
         self._done = done
 
     def hear(self) -> bytes:
+        if not self.is_heard:
+            self.is_heard = True
+            self._done.append("muette")
         if self.is_broken:
             raise OSError("Thomas")
         time.sleep(0.001)
@@ -80,7 +84,7 @@ class FakeLine:
         return not self.is_deaf
 
     def close(self) -> None:
-        if not self.is_closed:
+        if self.is_heard and not self.is_closed:
             self._done.append("entendue")
         self.is_closed = True
 
@@ -88,7 +92,7 @@ class FakeLine:
 class FakeDevices:
     """La ligne et le bouton pour raccrocher : chaque geste se note.
 
-    La personne est « muette » pour l'autre tant que la ligne est ouverte, puis « entendue ».
+    La personne est « muette » pour l'autre dès qu'Iris y écoute, puis « entendue ».
     """
 
     def __init__(self) -> None:
@@ -104,7 +108,6 @@ class FakeDevices:
 
     def open_line(self, stopped: Event) -> FakeLine:
         del stopped
-        self.done.append("muette")
         return self.line
 
     def hang_up(self) -> bool:
@@ -146,7 +149,7 @@ class FakeVoice:
 
     def __init__(self) -> None:
         self.languages = {"fr"}
-        self.is_missing = self.is_mute = self.is_open = False
+        self.is_missing = self.is_mute = self.is_empty = self.is_open = False
         self.opened = 0
         self.said: list[str] = []
 
@@ -163,7 +166,7 @@ class FakeVoice:
         if self.is_mute:
             raise VoiceError("Thomas")
         self.said.append(text)
-        yield b"son"
+        yield b"" if self.is_empty else b"son"
 
     def close(self) -> None:
         self.is_open = False
@@ -206,8 +209,8 @@ class Scene:
         return self.replies.pop(0)
 
     def _dial(self) -> bool:
-        # D'abord : l'autre ne doit jamais entendre la pièce.
-        assert self.devices.done == ["muette"]
+        # Rien avant : un appel serait celui de la personne, et elle y serait muette.
+        assert self.devices.done == []
         self.dialed += 1
         return self.is_app_there
 
@@ -356,8 +359,8 @@ def test_iris_never_hangs_up_a_call_she_did_not_start(is_pressed: bool) -> None:
     scene.phone.has_called = is_pressed
     scene.phone.finished.emit(False)
     assert scene.end().end is CallEnd.NOT_CALLED
-    assert ("raccroché" in scene.devices.done) is is_pressed
-    assert scene.devices.done[-1] == "entendue"
+    # On l'entend dans son propre appel : Iris n'y a pas touché.
+    assert scene.devices.done == (["raccroché"] if is_pressed else [])
 
 
 def test_an_app_that_never_answers_does_not_call_later(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -368,7 +371,7 @@ def test_an_app_that_never_answers_does_not_call_later(monkeypatch: pytest.Monke
     assert scene.phone.stopped == 1
     # Sa réponse arrive après : l'appel n'est plus celui d'Iris.
     scene.phone.finished.emit(True)
-    assert "L'appel n'est pas parti" in scene.card
+    assert "Iris n'a pas lancé l'appel" in scene.card
 
 
 def test_a_call_of_the_person_is_left_alone() -> None:
@@ -382,13 +385,27 @@ def test_a_call_of_the_person_is_left_alone() -> None:
     assert "Un appel est déjà en cours" in scene.card
 
 
-@pytest.mark.parametrize("cause", ["voix", "voix muette", "appel en cours ?", "appli", "bouton"])
+@pytest.mark.parametrize(
+    "cause",
+    [
+        "voix",
+        "voix muette",
+        "voix sans un son",
+        "appel en cours ?",
+        "micro coupé",
+        "appli",
+        "bouton",
+    ],
+)
 def test_a_call_that_does_not_leave(cause: str) -> None:
     scene = Scene()
     scene.voice.is_missing, scene.voice.is_mute = cause == "voix", cause == "voix muette"
+    scene.voice.is_empty = cause == "voix sans un son"
     scene.devices.is_readable = cause != "appel en cours ?"
+    # Pendant qu'Iris se préparait, après le clic.
+    scene.devices.need = TalkNeed.MICROPHONE if cause == "micro coupé" else None
     scene.is_app_there = cause != "appli"
-    is_ready = cause in ("appli", "bouton")
+    is_ready = cause in ("micro coupé", "appli", "bouton")
     # Pas prête, Iris n'ouvre pas la ligne.
     scene.devices.line.is_closed = not is_ready
     scene.start()
@@ -396,9 +413,9 @@ def test_a_call_that_does_not_leave(cause: str) -> None:
         _wait(lambda: scene.dialed == 1)
         scene.phone.finished.emit(False)
     assert scene.end() == CallResult(CallEnd.NOT_CALLED if is_ready else CallEnd.NOT_READY)
-    assert scene.devices.done == (["muette", "entendue"] if is_ready else [])
-    said = "L'appel n'est pas parti" if is_ready else "Personne n'a été appelé"
-    assert said in scene.card and scene.devices.line.said == 0
+    assert scene.devices.done == [] and scene.devices.line.said == 0
+    said = "Iris n'a pas lancé l'appel" if is_ready else "Personne n'a été appelé"
+    assert said in scene.card and (scene.dialed == 1) is (cause in ("appli", "bouton"))
 
 
 def test_when_iris_goes_deaf_the_person_carries_on(caplog: pytest.LogCaptureFixture) -> None:
@@ -427,6 +444,26 @@ def test_iris_says_when_she_cannot_hang_up(has_hung_up: bool) -> None:
     scene.ring()
     assert scene.end().end is CallEnd.DONE
     assert ("Raccroche toi-même" in scene.card) is not has_hung_up
+
+
+def test_it_is_too_late_to_take_over_while_iris_hangs_up() -> None:
+    """Cinq à six secondes dans un vrai appel : « À toi de parler », puis tout se coupait."""
+    scene = Scene()
+    is_gone = Event()
+    hang_up = scene.devices.hang_up
+
+    def slowly() -> bool:
+        assert is_gone.wait(5)
+        return hang_up()
+
+    scene.devices.hang_up = slowly  # type: ignore[method-assign]
+    scene.ring()
+    _wait(lambda: "L'appel à Thomas se termine" in scene.card)
+    with pytest.raises(KeyError):
+        scene.click("Reprendre la main")
+    scene.click("Fermer")
+    is_gone.set()
+    assert scene.end().end is CallEnd.DONE and "Libre {samedi}." in scene.card
 
 
 def test_closing_iris_hangs_up_first() -> None:

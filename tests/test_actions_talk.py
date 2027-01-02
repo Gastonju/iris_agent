@@ -145,15 +145,22 @@ def test_one_call_at_a_time(scene: Scene) -> None:
 def test_turning_the_module_off_hangs_up(scene: Scene) -> None:
     step_id = scene.bench.confirm(CALL)
     scene.actions.set_enabled(False)
-    assert not scene.actions.is_talking
+    # Sans attendre : la fenêtre se figerait jusqu'à dix secondes.
+    assert not scene.actions.is_talking and scene.talker.waited == 0
     assert scene.bench.step(step_id).status is StepStatus.DRAFT
+
+
+def test_closing_iris_waits_until_it_is_hung_up(scene: Scene) -> None:
+    scene.bench.confirm(CALL)
+    scene.actions.stop()
+    assert not scene.actions.is_talking and scene.talker.waited == 1
 
 
 def test_taking_the_ai_consent_back_hangs_up(scene: Scene) -> None:
     """Sans l'IA, Iris ne ferait que déranger quelqu'un pour s'excuser."""
     step_id = scene.bench.confirm(CALL)
     scene.actions.set_ai_consent(False)
-    assert not scene.actions.is_talking
+    assert not scene.actions.is_talking and scene.talker.waited == 0
     assert scene.bench.step(step_id).status is StepStatus.DRAFT
 
 

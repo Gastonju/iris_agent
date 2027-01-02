@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import time
 from collections.abc import Callable, Generator, Iterable
-from contextlib import closing, suppress
+from contextlib import closing
 from ctypes import POINTER, byref, c_int, c_int64, c_uint32, c_uint64, c_void_p, c_wchar_p
 from ctypes.wintypes import BOOL, DWORD, WORD
 from functools import partial
@@ -18,6 +19,8 @@ from comtypes import CLSCTX_ALL, COMMETHOD, GUID, HRESULT, IUnknown
 
 from shared.voice import voice
 from shared.voice.ear import SAMPLE_BYTES, SAMPLE_RATE
+
+logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
@@ -48,8 +51,9 @@ _STUCK_S = 3.0
 _MUTE_S = 1.0
 # Un programme se sert d'un appareil en ce moment. Le numéro zéro : les sons de Windows.
 _ACTIVE, _SYSTEM = 1, 0
-# À quelle vitesse faire taire un programme qui se met à jouer.
-_SILENCE_EVERY_S = 0.1
+# À quelle vitesse faire taire un programme qui se met à jouer, et depuis combien de temps Windows
+# refuse quand il faut renoncer.
+_SILENCE_EVERY_S, _REFUSED_S = 0.1, 2.0
 
 
 class _WaveFormat(ctypes.Structure):
@@ -289,17 +293,18 @@ def is_alone(device: str) -> bool:
     return _with_devices(lambda devices: all(one.GetMute() for one in _others(devices, device)))
 
 
-def silence_others(device: str, stopped: Event) -> None:
-    """Fait taire les autres programmes dans une sortie, et les rend à la fin. Bloquant.
+def silence_others(find: Callable[[], Iterable[str]], stopped: Event) -> None:
+    """Fait taire les autres programmes dans des sorties, puis leur rend la parole. Bloquant.
 
     Args:
-        device: Identifiant de la sortie, celui de Windows.
+        find: Ces sorties, par leur identifiant dans Windows. Redemandées à chaque regard : celle
+            d'un téléphone disparaît et revient.
         stopped: Levé pour qu'on les entende de nouveau.
 
     Raises:
-        OSError: La sortie n'existe plus, ou Windows refuse.
+        OSError: Windows refuse : l'un d'eux s'entend peut-être.
     """
-    _with_devices(partial(_silence_others, name=device, stopped=stopped))
+    _with_devices(partial(_silence_others, find=find, stopped=stopped))
 
 
 def _with_devices(work: Callable[[Any], _T]) -> _T:
@@ -378,20 +383,62 @@ def _others(devices: Any, name: str) -> list[Any]:
     return found
 
 
-def _silence_others(devices: Any, name: str, stopped: Event) -> None:
+def _silence_others(devices: Any, find: Callable[[], Iterable[str]], stopped: Event) -> None:
     silenced: list[Any] = []
+    end = time.monotonic() + _REFUSED_S
     try:
         while not stopped.is_set():
-            for one in _others(devices, name):
-                if not one.GetMute():
-                    silenced.append(one)
-                    one.SetMute(True, None)
+            playing, refusal = _silence(devices, find())
+            # Sans attendre la fin : la sortie de qui s'arrête a peut-être disparu d'ici là.
+            _give_back(one for one in silenced if not _is_playing(one))
+            silenced = playing
+            if not refusal:
+                end = time.monotonic() + _REFUSED_S
+            elif time.monotonic() > end:
+                raise OSError(f"silence refusé ({refusal:#x})")
             stopped.wait(_SILENCE_EVERY_S)
     finally:
-        # Même partis : Windows retient qu'un programme était muet, et il le resterait.
-        for one in silenced:
-            with suppress(comtypes.COMError):
-                one.SetMute(False, None)
+        _give_back(silenced)
+
+
+def _silence(devices: Any, names: Iterable[str]) -> tuple[list[Any], int]:
+    """Fait taire qui joue dans ces sorties. Un refus n'empêche pas de faire taire les autres.
+
+    Returns:
+        Le volume de chacun, même déjà muet : Windows retient parfois qu'un programme l'était, et
+        il le resterait. Puis le code du dernier refus, ou zéro.
+    """
+    playing: list[Any] = []
+    refusal = 0
+    for name in names:
+        try:
+            playing += _others(devices, name)
+        except comtypes.COMError as error:
+            refusal = _code(error)
+    for one in playing:
+        try:
+            if not one.GetMute():
+                one.SetMute(True, None)
+                logger.info("Un programme ne s'entend plus.")
+        except comtypes.COMError as error:
+            refusal = _code(error)
+    return playing, refusal
+
+
+def _is_playing(one: Any) -> bool:
+    try:
+        return bool(one.QueryInterface(_Session).GetState() == _ACTIVE)
+    except comtypes.COMError:
+        return False
+
+
+def _give_back(silenced: Iterable[Any]) -> None:
+    for one in silenced:
+        try:
+            one.SetMute(False, None)
+            logger.info("Un programme s'entend de nouveau.")
+        except comtypes.COMError as error:
+            logger.warning("Un programme est peut-être resté muet (%#x).", _code(error))
 
 
 def _client_of(device: Any) -> Any:

@@ -32,13 +32,14 @@ class PhoneSound:
     from_other: str
 
 
-def linked_phone() -> PhoneSound | None:
-    """Le téléphone relié en ce moment. Sa liaison se coupe et revient souvent d'elle-même."""
+def linked_phones() -> list[PhoneSound]:
+    """Les téléphones reliés en ce moment. Une liaison se coupe et revient souvent d'elle-même."""
     outputs = {origin: name for origin, name, is_there in _found(_OUTPUTS) if is_there}
-    for origin, name, is_there in _found(_INPUTS):
-        if is_there and origin in outputs:
-            return PhoneSound(outputs[origin], name)
-    return None
+    return [
+        PhoneSound(outputs[origin], name)
+        for origin, name, is_there in _found(_INPUTS)
+        if is_there and origin in outputs
+    ]
 
 
 def has_phone() -> bool:

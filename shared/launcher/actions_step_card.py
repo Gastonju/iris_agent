@@ -185,8 +185,8 @@ NEED_TEXTS = {
         "sur ce PC, Bluetooth allumé."
     ),
     TalkNeed.HEADSET: (
-        "Déconnecte ton casque Bluetooth de ce PC : avec lui, le son de l'appel reste sur ton "
-        "téléphone, et Iris n'entend rien."
+        "Déconnecte ton casque Bluetooth de ce PC : « Mobile connecté » ne sait pas appeler avec "
+        "lui."
     ),
     TalkNeed.MICROPHONE: (
         "Ton micro est coupé dans Windows (Paramètres, Système, Son) : réactive-le, sinon Iris "

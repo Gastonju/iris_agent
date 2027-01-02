@@ -65,7 +65,8 @@ PARTLY_READ = (
 # Pourquoi un appel où Iris parlait n'a pas abouti.
 CALL_PROBLEMS = {
     StepProblem.NOT_CALLED: (
-        "L'appel n'est pas parti. Vérifie que ton téléphone est relié à « Mobile connecté », puis "
+        "Iris n'a pas lancé l'appel. Si tu l'as lancé toi-même, à toi de parler. Sinon, vérifie "
+        "que ton micro n'est pas coupé et que ton téléphone est relié à « Mobile connecté », puis "
         "réessaie."
     ),
     StepProblem.NO_ANSWER: "Personne n'a répondu.",
@@ -78,8 +79,8 @@ CALL_PROBLEMS = {
         "L'IA n'a pas répondu à temps. Iris s'est excusée et a dit que tu rappellerais."
     ),
     StepProblem.CALL_BROKEN: (
-        "Iris n'arrive plus à entendre ou à parler. Si l'appel dure encore, continue toi-même : "
-        "ton micro est de retour."
+        "Iris n'arrive plus à entendre ou à parler. Si l'appel dure encore, continue toi-même, et "
+        "vérifie que ton micro n'est pas coupé dans Windows : plus rien ne s'entendrait."
     ),
     StepProblem.NOT_READY: (
         "Iris n'a pas réussi à se préparer. Personne n'a été appelé. Réessaie, ou redémarre Iris."

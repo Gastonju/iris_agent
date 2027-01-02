@@ -17,7 +17,12 @@ from queue import Empty, SimpleQueue
 from threading import Event, Thread
 
 from modules.autonomous_actions.adapters.phone_link import AppNotReady, OngoingCall
-from modules.autonomous_actions.adapters.phone_sound import has_headset, has_phone, linked_phone
+from modules.autonomous_actions.adapters.phone_sound import (
+    PhoneSound,
+    has_headset,
+    has_phone,
+    linked_phones,
+)
 from shared.launcher.actions_controls import TalkNeed
 from shared.voice.ear import BYTES_PER_S
 from shared.voice.phone_tone import loudness
@@ -42,6 +47,8 @@ _SETTLES_S = 0.6
 _GIVE_BACK_S = 1.0
 # Une voix est dix fois plus forte. En dessous, la liaison n'a transmis que du vide.
 _AUDIBLE = 0.005
+# Regards de suite où le micro est coupé, avant de renoncer : il l'est parfois par erreur.
+_MUTED_LOOKS = 3
 
 
 class WindowsCall:
@@ -94,12 +101,14 @@ class _Line:
         self._said_at = 0.0
         self._sounds: SimpleQueue[bytes] = SimpleQueue()
         self._kept = b""
-        self._has_failed = self._is_over = False
+        # Plus rien ne s'entend, ou la personne s'entend encore : à elle de continuer l'appel.
+        self._has_failed = False
+        self._is_over = False
         self._opened_at = time.monotonic()
         # Le téléphone donne du son, même vide : il n'en donne que pendant un appel.
         self._is_flowing = False
+        self._silencing: Thread | None = None
         self._start(self._watch)
-        self._silencing = self._start(self._silence_the_person)
 
     def _start(self, work: Callable[[], None]) -> Thread:
         thread = Thread(target=work, name="call-line", daemon=True)
@@ -108,9 +117,11 @@ class _Line:
 
     def hear(self) -> bytes:
         if not self._heard_at:
-            # Seulement une fois l'appel parti : avant, le téléphone n'a rien à faire entendre.
+            # Seulement une fois l'appel parti : avant, un appel serait celui de la personne, et
+            # Iris la rendrait muette. Son micro n'y arrive que trois secondes après l'appui.
             self._heard_at = time.monotonic()
             self._note("Iris écoute")
+            self._silencing = self._start(self._silence_the_person)
             self._start(self._listen)
         sound, self._kept = self._kept + self._waiting(), b""
         if sound:
@@ -129,18 +140,22 @@ class _Line:
     def play(self, sound: Iterable[bytes]) -> None:
         """Attend le téléphone si sa liaison se coupe un instant, et reprend la phrase.
 
-        Ne dit rien tant que le micro de la personne y passe encore.
+        Ne dit rien tant que l'autre entend encore la personne.
         """
         from shared.voice.windows_sound import is_alone, play
 
         rest = self._noted(sound)
         self._said_at = time.monotonic()
         while not (self._is_over or self._stopped.is_set()):
+            if self._has_failed:
+                raise OSError("appel perdu")
+            phone = _phone_on_call()
             with suppress(OSError):
-                if (phone := linked_phone()) is not None and is_alone(phone.to_other):
+                if phone is not None and is_alone(phone.to_other):
                     play(rest, phone.to_other, self._stopped)
                     return
             if time.monotonic() > self._said_at + _LINK_S:
+                self._note("il ne passe plus par ce PC" if phone is None else "Iris n'y parle plus")
                 raise OSError("téléphone perdu")
             self._stopped.wait(_RETRY_S)
 
@@ -157,8 +172,9 @@ class _Line:
 
     def close(self) -> None:
         self._closed.set()
-        # Une fois revenu de là, on entend de nouveau la personne.
-        self._silencing.join(_GIVE_BACK_S)
+        if self._silencing is not None:
+            # Une fois revenu de là, on entend de nouveau la personne.
+            self._silencing.join(_GIVE_BACK_S)
 
     def _waiting(self) -> bytes:
         sound = bytearray()
@@ -167,28 +183,28 @@ class _Line:
         return bytes(sound)
 
     def _silence_the_person(self) -> None:
-        """Tant que la ligne est ouverte, l'autre n'entend qu'Iris."""
+        """Tant que la ligne est ouverte, l'autre n'entend qu'Iris, quel que soit le téléphone."""
         from shared.voice.windows_sound import silence_others
 
-        while not self._closed.is_set():
-            if (phone := linked_phone()) is not None:
-                with suppress(OSError):
-                    silence_others(phone.to_other, self._closed)
-            self._closed.wait(_RETRY_S)
+        try:
+            silence_others(lambda: [phone.to_other for phone in linked_phones()], self._closed)
+        except Exception as error:
+            # Toutes : sinon l'autre entendrait la personne, et la carte dirait le contraire.
+            logger.error("La personne s'entend peut-être dans l'appel : %s.", repr(error))
+            self._has_failed = True
 
     def _listen(self) -> None:
         """Écoute le téléphone, et le reprend si sa liaison se coupe un instant.
 
-        Seulement pendant que Windows s'en sert lui-même : c'est qu'il fait passer l'appel par ce
-        PC. Tant que rien ne s'est entendu, c'est à la conversation de dire quand renoncer.
+        Tant que rien ne s'est entendu, c'est à la conversation de dire quand renoncer.
         """
-        from shared.voice.windows_sound import is_used, listen_to
+        from shared.voice.windows_sound import listen_to
 
         while not self._closed.is_set() and not self._is_lost():
-            with suppress(OSError):
-                if (phone := linked_phone()) is not None and is_used(phone.from_other):
-                    self._note("il passe par ce PC")
-                    self._closed.wait(_SETTLES_S)
+            if (phone := _phone_on_call()) is not None:
+                self._note("il passe par ce PC")
+                self._closed.wait(_SETTLES_S)
+                with suppress(OSError):
                     listen_to(phone.from_other, self._on_sound, self._closed)
             if self._is_flowing and not self._closed.is_set():
                 self._is_flowing = False
@@ -229,8 +245,13 @@ class _Line:
             logger.error("L'appel n'est plus suivi : %s.", type(error).__name__)
 
     def _follow(self, call: OngoingCall) -> None:
-        was_on, misses, is_shown = False, 0, False
+        was_on, misses, is_shown, muted = False, 0, False, 0
         while not self._closed.wait(_WATCH_EVERY_S):
+            # Coupé, Windows ne laisse plus rien entendre : Iris croirait que personne ne répond.
+            muted = muted + 1 if self._heard_at and _is_microphone_muted() else 0
+            if muted == _MUTED_LOOKS:
+                self._note("le micro de ce PC est coupé")
+                self._has_failed = True
             try:
                 is_on = call.is_on()
             except AppNotReady:
@@ -247,6 +268,20 @@ class _Line:
             if is_over and not self._is_over:
                 self._note("fini")
             self._is_over = is_over
+
+
+def _phone_on_call() -> PhoneSound | None:
+    """Le téléphone dont Windows se sert lui-même : il fait passer l'appel par ce PC.
+
+    Deux peuvent être reliés, et un seul appelle.
+    """
+    from shared.voice.windows_sound import is_used
+
+    for phone in linked_phones():
+        with suppress(OSError):
+            if is_used(phone.from_other):
+                return phone
+    return None
 
 
 def _is_microphone_muted() -> bool:

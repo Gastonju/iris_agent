@@ -9,7 +9,7 @@ import time
 from array import array
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -24,13 +24,15 @@ from modules.autonomous_actions.adapters.phone_sound import (
     PhoneSound,
     has_headset,
     has_phone,
-    linked_phone,
+    linked_phones,
 )
 from modules.autonomous_actions.adapters.windows_call import WindowsCall, create_windows_call
 from shared.launcher.actions_controls import TalkNeed
 from shared.voice.ear import BYTES_PER_S
 
 PHONE = PhoneSound("vers lui", "de lui")
+# Relié aussi, mais ce n'est pas lui qui appelle.
+OTHER = PhoneSound("vers l'autre", "de l'autre")
 
 
 class FakeSound:
@@ -41,8 +43,11 @@ class FakeSound:
         self.is_muted: bool | None = False
         # Windows fait passer l'appel par ce PC, et le micro de la personne dans l'appel.
         self.is_here = self.is_person_heard = True
-        # Combien de fois Windows refuse de faire taire ce micro dans l'appel.
-        self.refusals = 0
+        # Windows refuse de faire taire ce micro dans l'appel.
+        self.is_refused = False
+        # Combien de regards avant qu'il se taise, et les sorties du dernier.
+        self.looks = 0
+        self.silenced: set[str] = set()
         self.sounds: list[bytes] = []
         self.played: list[tuple[str, bytes]] = []
         self.listened: list[str] = []
@@ -60,20 +65,20 @@ class FakeSound:
         return self.is_muted
 
     def is_used(self, device: str) -> bool:
-        assert device == PHONE.from_other
-        return self.is_here
+        assert device in (PHONE.from_other, OTHER.from_other)
+        return self.is_here and device == PHONE.from_other
 
     def is_alone(self, device: str) -> bool:
         assert device == PHONE.to_other
         return not self.is_person_heard
 
-    def silence_others(self, device: str, stopped: Event) -> None:
-        assert device == PHONE.to_other
-        if self.refusals:
-            self.refusals -= 1
-            raise OSError
-        self.is_person_heard = False
-        stopped.wait(5)
+    def silence_others(self, find: Callable[[], Iterable[str]], stopped: Event) -> None:
+        if self.is_refused:
+            raise OSError("refus")
+        while not stopped.wait(0.001):
+            self.silenced, self.looks = set(find()), self.looks - 1
+            if PHONE.to_other in self.silenced and self.looks < 0:
+                self.is_person_heard = False
         self.is_person_heard = True
 
     def listen_to(self, device: str, on_sound: Callable[[bytes], None], stopped: Event) -> None:
@@ -123,7 +128,7 @@ def sound(monkeypatch: pytest.MonkeyPatch) -> FakeSound:
     monkeypatch.setattr(windows_call, "_WATCH_EVERY_S", 0.001)
     monkeypatch.setattr(windows_call, "_RETRY_S", 0.001)
     monkeypatch.setattr(windows_call, "_HANG_UP_S", 0.05)
-    monkeypatch.setattr(windows_call, "_GONE_S", 0.05)
+    monkeypatch.setattr(windows_call, "_GONE_S", 0.3)
     monkeypatch.setattr(windows_call, "_SETTLES_S", 0.001)
     monkeypatch.setattr(windows_call, "_HEAR_S", 0.05)
     monkeypatch.setattr(windows_call, "_LINK_S", 0.05)
@@ -132,11 +137,15 @@ def sound(monkeypatch: pytest.MonkeyPatch) -> FakeSound:
 
 
 def _link(monkeypatch: pytest.MonkeyPatch, *seen: PhoneSound | None) -> None:
-    """Le téléphone relié : ce que chaque regard y voit."""
-    left = list(seen)
-    monkeypatch.setattr(
-        windows_call, "linked_phone", lambda: left.pop(0) if len(left) > 1 else left[0]
-    )
+    """Le téléphone relié : ce que chaque regard y voit. Plusieurs fils regardent."""
+    left, lock = list(seen), Lock()
+
+    def linked() -> list[PhoneSound]:
+        with lock:
+            phone = left.pop(0) if len(left) > 1 else left[0]
+        return [] if phone is None else [phone]
+
+    monkeypatch.setattr(windows_call, "linked_phones", linked)
 
 
 def _show(monkeypatch: pytest.MonkeyPatch, *seen: bool | None) -> None:
@@ -188,35 +197,44 @@ class FakeRegistry:
 
 
 @pytest.mark.parametrize(
-    ("outputs", "inputs", "phone", "is_known"),
+    ("outputs", "inputs", "phones", "is_known"),
     [
         (
             {"{haut}": ("", _THERE), "{a}": (_HEADSET, _THERE), "{b}": (_PIXEL, _THERE)},
             {"{c}": (_HEADSET, _THERE), "{d}": (_PIXEL, _THERE)},
-            PhoneSound("{0.0.0.00000000}.{b}", "{0.0.1.00000000}.{d}"),
+            [PhoneSound("{0.0.0.00000000}.{b}", "{0.0.1.00000000}.{d}")],
             True,
         ),
         # Sa liaison dort : il est connu, et reviendra pour l'appel.
-        ({"{b}": (_PIXEL, _GONE)}, {"{d}": (_PIXEL, _GONE)}, None, True),
+        ({"{b}": (_PIXEL, _GONE)}, {"{d}": (_PIXEL, _GONE)}, [], True),
         # Les deux bouts du même téléphone, jamais ceux de deux.
-        ({"{b}": (_PIXEL, _THERE)}, {"{d}": (_OLD_PHONE, _THERE)}, None, True),
-        ({"{a}": (_HEADSET, _THERE)}, {"{c}": (_HEADSET, _THERE)}, None, False),
-        ({}, {}, None, False),
+        ({"{b}": (_PIXEL, _THERE)}, {"{d}": (_OLD_PHONE, _THERE)}, [], True),
+        (
+            {"{b}": (_PIXEL, _THERE), "{e}": (_OLD_PHONE, _THERE)},
+            {"{f}": (_OLD_PHONE, _THERE), "{d}": (_PIXEL, _THERE)},
+            [
+                PhoneSound("{0.0.0.00000000}.{e}", "{0.0.1.00000000}.{f}"),
+                PhoneSound("{0.0.0.00000000}.{b}", "{0.0.1.00000000}.{d}"),
+            ],
+            True,
+        ),
+        ({"{a}": (_HEADSET, _THERE)}, {"{c}": (_HEADSET, _THERE)}, [], False),
+        ({}, {}, [], False),
     ],
-    ids=["relié", "en veille", "deux téléphones", "casque", "rien"],
+    ids=["relié", "en veille", "un bout de chacun", "deux téléphones", "casque", "rien"],
 )
-def test_the_linked_phone_is_found(
+def test_the_linked_phones_are_found(
     sound: FakeSound,
     monkeypatch: pytest.MonkeyPatch,
     outputs: dict[str, tuple[str, int]],
     inputs: dict[str, tuple[str, int]],
-    phone: PhoneSound | None,
+    phones: list[PhoneSound],
     is_known: bool,
 ) -> None:
     del sound
     monkeypatch.setattr(phone_sound.sys, "platform", "win32")
     monkeypatch.setitem(sys.modules, "winreg", FakeRegistry(outputs, inputs))
-    assert (linked_phone(), has_phone()) == (phone, is_known)
+    assert (linked_phones(), has_phone()) == (phones, is_known)
     is_headset_there = any(_HEADSET in values for values in inputs.values())
     assert has_headset() is is_headset_there
     need = TalkNeed.HEADSET if is_headset_there else None
@@ -249,8 +267,44 @@ def test_a_muted_microphone_is_said_before_the_call(
     assert WindowsCall().need is (TalkNeed.MICROPHONE if is_muted else None)
 
 
+@pytest.mark.parametrize(("seen", "is_lost"), [((True,), True), ((True, True, False), False)])
+def test_a_microphone_muted_during_the_call_ends_it(
+    sound: FakeSound,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    seen: tuple[bool, ...],
+    is_lost: bool,
+) -> None:
+    """Sinon Iris croirait que personne ne parle, et raccrocherait au nez de quelqu'un."""
+    del sound
+    caplog.set_level(logging.INFO)
+    left = list(seen)
+    look = lambda: left.pop(0) if len(left) > 1 else left[0]  # noqa: E731
+    monkeypatch.setattr(windows_call, "_is_microphone_muted", look)
+    line = WindowsCall().open_line(Event())
+    time.sleep(0.03)
+    # Avant l'appel, la fiche le dit déjà : il sera peut-être rouvert d'ici là.
+    assert not line._has_failed and len(left) == len(seen)
+    line.hear()
+    if is_lost:
+        _wait(lambda: line._has_failed)
+        with pytest.raises(OSError, match="perdue"):
+            line.hear()
+    else:
+        # Un appui de trop sur une touche, aussitôt repris.
+        _wait(lambda: len(left) == 1)
+        time.sleep(0.03)
+        assert line.hear() and not line._has_failed
+    line.close()
+    assert ("le micro de ce PC est coupé" in caplog.text) is is_lost
+
+
 def test_the_other_only_hears_iris_until_the_line_closes(sound: FakeSound) -> None:
     line = WindowsCall().open_line(Event())
+    time.sleep(0.02)
+    # L'appel n'est pas parti : en ce moment, ce serait celui de la personne.
+    assert sound.is_person_heard and sound.silenced == set()
+    line.hear()
     _wait(lambda: not sound.is_person_heard)
     line.close()
     # Tout de suite : la personne a repris la main, et parle déjà.
@@ -259,24 +313,66 @@ def test_the_other_only_hears_iris_until_the_line_closes(sound: FakeSound) -> No
     assert sound.is_person_heard
 
 
+def test_a_line_never_listened_to_closes(sound: FakeSound) -> None:
+    WindowsCall().open_line(Event()).close()
+    assert sound.is_person_heard and sound.listened == []
+
+
 def test_iris_waits_until_the_person_is_no_longer_heard(
     sound: FakeSound, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Sinon l'autre entendrait deux voix, et la pièce."""
     monkeypatch.setattr(windows_call, "_LINK_S", 5)
-    sound.refusals = 3
+    sound.looks = 20
     line = WindowsCall().open_line(Event())
+    line.hear()
     line.play([b"son"])
-    assert sound.played == [(PHONE.to_other, b"son")] and sound.refusals == 0
+    assert sound.played == [(PHONE.to_other, b"son")] and sound.looks < 0
     line.close()
 
 
-def test_iris_never_talks_over_the_person(sound: FakeSound) -> None:
-    sound.refusals = 10_000
+def test_iris_never_talks_over_the_person(
+    sound: FakeSound, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Windows dit oui, et on l'entend quand même."""
+    caplog.set_level(logging.INFO)
+    sound.looks = 1_000_000
     line = WindowsCall().open_line(Event())
+    line.hear()
     with pytest.raises(OSError, match="perdu"):
         line.play([b"son"])
-    assert sound.played == []
+    line.close()
+    assert sound.played == [] and "Iris n'y parle plus" in caplog.text
+
+
+def test_a_person_who_cannot_be_silenced_gets_the_call(
+    sound: FakeSound, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """La carte dit le contraire : ne pas attendre de devoir parler pour s'arrêter."""
+    monkeypatch.setattr(windows_call, "_LINK_S", 60)
+    sound.is_refused = True
+    line = WindowsCall().open_line(Event())
+    with pytest.raises(OSError, match="perdue"):
+        for _ in range(100):
+            line.hear()
+    with pytest.raises(OSError, match="appel perdu"):
+        line.play([b"son"])
+    line.close()
+    assert sound.played == [] and "La personne s'entend peut-être dans l'appel" in caplog.text
+
+
+def test_only_the_phone_on_the_call_is_used(
+    sound: FakeSound, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deux téléphones reliés au PC : le micro ne doit partir par aucun des deux."""
+    monkeypatch.setattr(windows_call, "linked_phones", lambda: [OTHER, PHONE])
+    monkeypatch.setattr(windows_call, "_LINK_S", 5)
+    sound.sounds = [b"abcd"]
+    line = WindowsCall().open_line(Event())
+    _wait(lambda: line.hear() == b"abcd")
+    line.play([b"son"])
+    assert sound.listened == [PHONE.from_other] and sound.played == [(PHONE.to_other, b"son")]
+    assert sound.silenced == {PHONE.to_other, OTHER.to_other}
     line.close()
 
 
@@ -297,12 +393,45 @@ def test_iris_only_listens_once_the_call_is_on_this_pc(
     line.close()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
+@pytest.mark.parametrize("is_muted", [True, False])
+def test_the_microphone_looked_at_is_the_one_for_calls(
+    monkeypatch: pytest.MonkeyPatch, is_muted: bool
+) -> None:
+    """Un PC a souvent deux micros, et Windows en retient un pour les appels."""
+    from shared.voice import windows_sound
+
+    asked: list[tuple[int, int]] = []
+
+    def default(side: int, use: int) -> str:
+        asked.append((side, use))
+        return "micro"
+
+    def opened(device: str, kind: object) -> SimpleNamespace:
+        assert (device, kind) == ("micro", windows_sound._Volume)
+        return SimpleNamespace(GetMute=lambda: is_muted)
+
+    devices = SimpleNamespace(GetDefaultAudioEndpoint=default)
+    monkeypatch.setattr(windows_sound, "_with_devices", lambda work: work(devices))
+    monkeypatch.setattr(windows_sound, "_opened", opened)
+    assert windows_sound.is_microphone_muted() is is_muted
+    # Une entrée, et pour les appels : les numéros de Windows.
+    assert asked == [(1, 2)]
+
+
+def _refused() -> Exception:
+    import comtypes
+
+    return comtypes.COMError(-2147024891, "", (None,) * 5)
+
+
 class FakeSession:
     """Un programme qui se sert d'un appareil, vu par Windows."""
 
     def __init__(self, program: int, state: int = 1, *, is_muted: bool = False) -> None:
         self.program, self.state, self.is_muted = program, state, is_muted
-        self.is_lost = False
+        # Combien de fois Windows refuse de le faire taire, ou de lui rendre la parole.
+        self.refusals = 0
 
     def QueryInterface(self, _kind: object) -> FakeSession:  # noqa: N802
         return self
@@ -317,64 +446,170 @@ class FakeSession:
         return self.is_muted
 
     def SetMute(self, is_muted: bool, _context: None) -> None:  # noqa: N802
-        if self.is_lost:
-            import comtypes
-
-            raise comtypes.COMError(-1, "", (None,) * 5)
+        if self.refusals:
+            self.refusals -= 1
+            raise _refused()
         self.is_muted = is_muted
 
 
+Sessions = dict[str, list[FakeSession]]
+
+
 @pytest.fixture
-def sessions(monkeypatch: pytest.MonkeyPatch) -> list[FakeSession]:
-    """Ce qui joue dans le téléphone, pour le vrai code du son de Windows."""
+def sessions(monkeypatch: pytest.MonkeyPatch) -> Sessions:
+    """Qui se sert de chaque appareil présent, pour le vrai code du son de Windows."""
     from shared.voice import windows_sound
 
-    found: list[FakeSession] = []
-    there = SimpleNamespace(GetCount=lambda: len(found), GetSession=found.__getitem__)
-    manager = SimpleNamespace(GetSessionEnumerator=lambda: there)
-    monkeypatch.setattr(windows_sound, "_opened", lambda _device, _kind: manager)
+    found: Sessions = {"téléphone": []}
+
+    def opened(device: str, _kind: object) -> SimpleNamespace:
+        if device not in found:
+            raise _refused()
+        return SimpleNamespace(GetSessionEnumerator=lambda: listed(list(found[device])))
+
+    def listed(there: list[FakeSession]) -> SimpleNamespace:
+        return SimpleNamespace(GetCount=lambda: len(there), GetSession=there.__getitem__)
+
+    monkeypatch.setattr(windows_sound, "_opened", opened)
     monkeypatch.setattr(windows_sound, "_SILENCE_EVERY_S", 0.001)
     devices = SimpleNamespace(GetDevice=lambda name: name)
     monkeypatch.setattr(windows_sound, "_with_devices", lambda work: work(devices))
     return found
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
-def test_only_another_program_at_work_counts(sessions: list[FakeSession]) -> None:
+@contextmanager
+def _silencing(find: Callable[[], Iterable[str]]) -> Iterator[None]:
+    """Fait taire les autres le temps du bloc, avec le vrai code."""
     from shared.voice import windows_sound
 
+    stopped = Event()
+    work = Thread(target=windows_sound.silence_others, args=(find, stopped))
+    work.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        work.join(5)
+    assert not work.is_alive()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
+def test_only_another_program_at_work_counts(sessions: Sessions) -> None:
+    from shared.voice import windows_sound
+
+    there = sessions["téléphone"]
     # Iris elle-même, les sons de Windows, et un programme arrêté.
-    sessions += [FakeSession(os.getpid()), FakeSession(0), FakeSession(7, state=0)]
+    there += [FakeSession(os.getpid()), FakeSession(0), FakeSession(7, state=0)]
     assert not windows_sound.is_used("téléphone") and windows_sound.is_alone("téléphone")
-    sessions.append(FakeSession(8, is_muted=True))
+    there.append(FakeSession(8, is_muted=True))
     assert windows_sound.is_used("téléphone") and windows_sound.is_alone("téléphone")
-    sessions.append(FakeSession(9))
+    there.append(FakeSession(9))
     assert not windows_sound.is_alone("téléphone")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
-def test_what_iris_silences_is_given_back(sessions: list[FakeSession]) -> None:
+def test_what_iris_silences_is_given_back(
+    sessions: Sessions, caplog: pytest.LogCaptureFixture
+) -> None:
     """Windows retient qu'un programme était muet : le prochain appel de la personne le serait."""
+    caplog.set_level(logging.INFO)
+    iris, person = FakeSession(os.getpid()), FakeSession(7)
+    # Il revient déjà muet, après une liaison coupée : il resterait muet pour toujours.
+    back = FakeSession(8, is_muted=True)
+    sessions["téléphone"] += [iris, person, back]
+    with _silencing(lambda: ["téléphone"]):
+        _wait(lambda: person.is_muted)
+        # Il repart sans le dire, et un autre arrive.
+        person.is_muted = False
+        newcomer = FakeSession(9)
+        sessions["téléphone"].append(newcomer)
+        _wait(lambda: person.is_muted and newcomer.is_muted)
+    assert not (iris.is_muted or person.is_muted or back.is_muted or newcomer.is_muted)
+    # De quoi savoir, après un vrai appel, si la personne s'entendait.
+    assert caplog.text.count("ne s'entend plus") == 3
+    assert caplog.text.count("s'entend de nouveau") == 3
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
+def test_a_program_that_stops_is_given_back_at_once(sessions: Sessions) -> None:
+    """Relevé dans six appels : Windows s'arrête avant la fin, et la liaison peut se couper."""
+    person = FakeSession(7)
+    sessions["téléphone"].append(person)
+    with _silencing(lambda: ["téléphone"]):
+        _wait(lambda: person.is_muted)
+        person.state = 0
+        _wait(lambda: not person.is_muted)
+        # Il reprend : on le fait taire encore.
+        person.state = 1
+        _wait(lambda: person.is_muted)
+    assert not person.is_muted
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
+def test_every_phone_is_silenced_even_one_that_comes_back(sessions: Sessions) -> None:
+    first, second = FakeSession(7), FakeSession(7)
+    sessions["téléphone"].append(first)
+    sessions["autre téléphone"] = [second]
+    # Parti entre le moment où on l'a trouvé et le regard.
+    there = ["disparu", "téléphone", "autre téléphone"]
+    with _silencing(lambda: list(there)):
+        _wait(lambda: first.is_muted and second.is_muted)
+        there.remove("disparu")
+        there.remove("téléphone")
+        del sessions["téléphone"]
+        back = FakeSession(7)
+        time.sleep(0.01)
+        assert not back.is_muted and second.is_muted
+        sessions["téléphone"] = [back]
+        there.append("téléphone")
+        _wait(lambda: back.is_muted)
+    assert not (back.is_muted or second.is_muted)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
+@pytest.mark.parametrize("refusals", [3, 1_000_000])
+def test_a_refusal_that_lasts_is_said(
+    sessions: Sessions, monkeypatch: pytest.MonkeyPatch, refusals: int
+) -> None:
+    """Un essai raté ne compte pas. S'il dure, la personne s'entend, et il faut le dire."""
     from shared.voice import windows_sound
 
-    iris, person = FakeSession(os.getpid()), FakeSession(7)
-    # La personne l'a coupé elle-même : ce n'est pas à Iris de le rendre.
-    quiet = FakeSession(8, is_muted=True)
-    sessions += [iris, person, quiet]
-    stopped = Event()
-    work = Thread(target=windows_sound.silence_others, args=("téléphone", stopped))
-    work.start()
-    _wait(lambda: person.is_muted)
-    # Il repart sans le dire, et un autre arrive ; un troisième n'est déjà plus là à la fin.
-    person.is_muted = False
-    newcomer, lost = FakeSession(9), FakeSession(10)
-    sessions += [lost, newcomer]
-    _wait(lambda: person.is_muted and lost.is_muted and newcomer.is_muted)
-    sessions.clear()
-    lost.is_lost = True
-    stopped.set()
-    work.join(5)
-    assert not (iris.is_muted or person.is_muted or newcomer.is_muted) and quiet.is_muted
+    monkeypatch.setattr(windows_sound, "_REFUSED_S", 0.1)
+    stubborn, other = FakeSession(7), FakeSession(8)
+    stubborn.refusals = refusals
+    sessions["téléphone"] += [stubborn, other]
+    if refusals == 3:
+        with _silencing(lambda: ["téléphone"]):
+            _wait(lambda: stubborn.is_muted)
+            time.sleep(0.15)
+            assert stubborn.is_muted
+    else:
+        looks: list[bool] = []
+
+        def find() -> list[str]:
+            looks.append(other.is_muted)
+            return ["téléphone"]
+
+        with pytest.raises(OSError, match="refusé"):
+            windows_sound.silence_others(find, Event())
+        # Un seul refuse : l'autre s'est tu quand même.
+        assert all(looks[1:])
+    assert not (stubborn.is_muted or other.is_muted)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="son de Windows")
+def test_a_person_left_silent_is_noted(
+    sessions: Sessions, caplog: pytest.LogCaptureFixture
+) -> None:
+    person, other = FakeSession(7), FakeSession(8)
+    sessions["téléphone"] += [person, other]
+    with _silencing(lambda: ["téléphone"]):
+        _wait(lambda: person.is_muted and other.is_muted)
+        sessions.clear()
+        person.refusals = 1_000_000
+    # L'autre retrouve la parole malgré tout.
+    assert person.is_muted and not other.is_muted
+    assert "resté muet (0x80070005)" in caplog.text
 
 
 # ─── L'appel ──────────────────────────────────────────────────────────────────
@@ -547,6 +782,7 @@ def test_a_sentence_goes_on_after_a_short_cut(
     _link(monkeypatch, None, None, PHONE)
     sound.cuts = 1
     line = WindowsCall().open_line(Event())
+    line.hear()
     line.play([b"son", b"suite"])
     assert [piece for _, piece in sound.played] == [b"son", b"suite"]
     line.close()
@@ -634,6 +870,27 @@ def test_hanging_up_waits_for_the_button(
     del sound
     _show(monkeypatch, *seen)
     assert WindowsCall().hang_up() is is_done
+
+
+def test_hanging_up_takes_longer_than_pressing(
+    sound: FakeSound, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Relevé dans six appels : le bouton ne part que quatre à six secondes après l'appui."""
+    del sound
+    monkeypatch.setattr(windows_call, "_GONE_S", 5)
+    pressed: list[float] = []
+
+    class Slow:
+        def hang_up(self) -> bool:
+            pressed.append(time.monotonic())
+            return True
+
+        def is_on(self) -> bool:
+            # Plus que `_HANG_UP_S`.
+            return time.monotonic() < pressed[0] + 0.15
+
+    monkeypatch.setattr(windows_call, "OngoingCall", Slow)
+    assert WindowsCall().hang_up() and len(pressed) == 1
 
 
 def test_an_app_that_cannot_be_read_does_not_break_the_end(
